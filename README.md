@@ -350,6 +350,8 @@ Signing checks certificate validity at issuance and rejects JWT lifetimes extend
 
 Regression coverage and the original findings are recorded in [OIDC_AUTHORIZATION_CODE_REVIEW.md](docs/OIDC_AUTHORIZATION_CODE_REVIEW.md). Passing local tests is not OpenID conformance certification.
 
+Postman collections that exercise each flow against a running server are in [scripts/postman](scripts/postman/README.md).
+
 ### Administrative activity monitoring
 
 The admin sidebar has one **Activity** menu entry, with tabs for protocol activity and initial access tokens. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. The admin dashboard summarizes these records and shows the 10 newest records plus user/client totals. Regular users receive a personal dashboard and cannot see or request administrative activity.

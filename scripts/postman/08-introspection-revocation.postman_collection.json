@@ -1,0 +1,1397 @@
+{
+  "info": {
+    "_postman_id": "7cf4d3b7-cec8-485a-80cb-a707fc56adb5",
+    "name": "OpenID Connect Server - 08 Token introspection and revocation",
+    "description": "A resource server checks a user's access token, then the app revokes it.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Setup",
+      "item": [
+        {
+          "name": "Read discovery document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const doc = pm.response.json();",
+                  "pm.test(\"Published issuer matches the configured issuer\", () => pm.expect(doc.issuer).to.eql(pm.variables.get(\"issuer\")));",
+                  "Object.keys(doc).filter(key => key.endsWith(\"_endpoint\") || key === \"jwks_uri\").forEach(key => vars.set(key, doc[key]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{issuer}}/.well-known/openid-configuration",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                ".well-known",
+                "openid-configuration"
+              ]
+            },
+            "description": "Supplies every protocol endpoint used by the later requests."
+          },
+          "response": []
+        },
+        {
+          "name": "Sign in as admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"admin_username_json\", JSON.stringify(pm.variables.get(\"admin_username\")));",
+                  "pm.variables.set(\"admin_password_json\", JSON.stringify(pm.variables.get(\"admin_password\")));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "const cookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value.split(\";\")[0]).filter(c => !c.endsWith(\"=\"));",
+                  "",
+                  "pm.test(\"Not rate limited (10 sign-ins per account every 15 minutes)\", () => pm.expect(pm.response.code).to.not.eql(429));",
+                  "pm.test(\"Admin signed in\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().user.role).to.eql(\"admin\");",
+                  "});",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    vars.set(\"admin_cookie\", cookies.join(\"; \"));",
+                  "    vars.set(\"admin_csrf\", pm.response.json().csrfToken);",
+                  "    vars.set(\"run_id\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/auth/login",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": {{admin_username_json}},\n  \"password\": {{admin_password_json}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Stops the run when sign-in fails; nothing has been created at that point. The server allows 10 sign-ins per account every 15 minutes."
+          },
+          "response": []
+        },
+        {
+          "name": "Create app client",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const client = pm.response.json();",
+                  "vars.set(\"client_id\", client.client_id);",
+                  "pm.test(\"Secret is returned on creation\", () => pm.expect(client.client_secret).to.be.a(\"string\").and.not.empty);",
+                  "vars.set(\"client_secret\", client.client_secret);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_name\": \"Postman app client {{run_id}}\",\n  \"redirect_uris\": [\n    \"https://relying-party.test/callback\"\n  ],\n  \"token_endpoint_auth_method\": \"client_secret_basic\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create resource server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const client = pm.response.json();",
+                  "vars.set(\"inspector_id\", client.client_id);",
+                  "pm.test(\"Secret is returned on creation\", () => pm.expect(client.client_secret).to.be.a(\"string\").and.not.empty);",
+                  "vars.set(\"inspector_secret\", client.client_secret);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_name\": \"Postman resource server {{run_id}}\",\n  \"grant_types\": [\n    \"client_credentials\"\n  ],\n  \"token_endpoint_auth_method\": \"client_secret_basic\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create test user",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "const random = () => CryptoJS.lib.WordArray.random(32).toString(CryptoJS.enc.Base64).replace(/\\+/g, \"-\").replace(/\\//g, \"_\").replace(/=+$/, \"\");",
+                  "vars.set(\"user_password\", random());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "vars.set(\"user_id\", pm.response.json().id);",
+                  "vars.set(\"user_email\", pm.response.json().email);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/users",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Test User\",\n  \"email\": \"postman-{{run_id}}@example.test\",\n  \"password\": \"{{user_password}}\",\n  \"role\": \"user\",\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Flow",
+      "item": [
+        {
+          "name": "Start authorization",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "const random = () => CryptoJS.lib.WordArray.random(32).toString(CryptoJS.enc.Base64).replace(/\\+/g, \"-\").replace(/\\//g, \"_\").replace(/=+$/, \"\");",
+                  "",
+                  "const verifier = random();",
+                  "vars.set(\"code_verifier\", verifier);",
+                  "vars.set(\"code_challenge\", CryptoJS.SHA256(verifier).toString(CryptoJS.enc.Base64).replace(/\\+/g, \"-\").replace(/\\//g, \"_\").replace(/=+$/, \"\"));",
+                  "vars.set(\"state\", random());",
+                  "vars.set(\"nonce\", random());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "const cookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value.split(\";\")[0]).filter(c => !c.endsWith(\"=\"));",
+                  "",
+                  "const location = pm.response.headers.get(\"Location\") || \"\";",
+                  "pm.test(\"Redirects to sign-in\", () => {",
+                  "    pm.response.to.have.status(302);",
+                  "    pm.expect(location).to.match(/^\\/login\\?redirect=/);",
+                  "});",
+                  "const match = decodeURIComponent(location).match(/[?&]tx=([^&]+)/);",
+                  "vars.set(\"transaction_id\", match ? match[1] : \"\");",
+                  "vars.set(\"binding_cookie\", cookies.find(c => c.includes(\"binding\")) || \"\");"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": ""
+              }
+            ],
+            "url": {
+              "raw": "{{authorization_endpoint}}?response_type=code&client_id={{client_id}}&redirect_uri=https://relying-party.test/callback&scope=openid profile email&state={{state}}&nonce={{nonce}}&code_challenge={{code_challenge}}&code_challenge_method=S256",
+              "host": [
+                "{{authorization_endpoint}}"
+              ],
+              "query": [
+                {
+                  "key": "response_type",
+                  "value": "code"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{client_id}}"
+                },
+                {
+                  "key": "redirect_uri",
+                  "value": "https://relying-party.test/callback"
+                },
+                {
+                  "key": "scope",
+                  "value": "openid profile email"
+                },
+                {
+                  "key": "state",
+                  "value": "{{state}}"
+                },
+                {
+                  "key": "nonce",
+                  "value": "{{nonce}}"
+                },
+                {
+                  "key": "code_challenge",
+                  "value": "{{code_challenge}}"
+                },
+                {
+                  "key": "code_challenge_method",
+                  "value": "S256"
+                }
+              ]
+            },
+            "description": "Creates fresh state, nonce and PKCE values. Redirects are not followed, so the result can be inspected."
+          },
+          "response": []
+        },
+        {
+          "name": "Sign in as test user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "const cookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value.split(\";\")[0]).filter(c => !c.endsWith(\"=\"));",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "vars.set(\"user_cookie\", cookies.join(\"; \"));",
+                  "vars.set(\"user_csrf\", pm.response.json().csrfToken);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/auth/login",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Read consent request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Consent is required for the requested scopes\", () => {",
+                  "    const view = pm.response.json();",
+                  "    pm.expect(view.status).to.eql(\"consent_required\");",
+                  "    pm.expect(view.scopes.map(s => s.scope)).to.have.members([\"openid\",\"profile\",\"email\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{user_cookie}}; {{binding_cookie}}"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/user/authorization/{{transaction_id}}",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "authorization",
+                "{{transaction_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Approve consent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const view = pm.response.json();",
+                  "const query = {};",
+                  "((view.redirectTo || \"\").split(\"?\")[1] || \"\").split(\"&\").filter(Boolean).forEach(pair => {",
+                  "    const [key, value] = pair.split(\"=\");",
+                  "    query[key] = decodeURIComponent((value || \"\").replace(/\\+/g, \" \"));",
+                  "});",
+                  "",
+                  "pm.test(\"Callback carries a code and the original state\", () => {",
+                  "    pm.expect(view.status).to.eql(\"complete\");",
+                  "    pm.expect(view.redirectTo).to.match(/^https:\\/\\/relying-party\\.test\\/callback\\?/);",
+                  "    pm.expect(query.code).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(query.state).to.eql(vars.get(\"state\"));",
+                  "});",
+                  "vars.set(\"code\", query.code || \"\");"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{user_cookie}}; {{binding_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{user_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/user/authorization/{{transaction_id}}/decision",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "authorization",
+                "{{transaction_id}}",
+                "decision"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approve\": true,\n  \"scopes\": [\n    \"openid\",\n    \"profile\",\n    \"email\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Exchange code for tokens",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const tokens = pm.response.json();",
+                  "pm.test(\"Token response is a non-cacheable Bearer response\", () => {",
+                  "    pm.expect(tokens.token_type).to.eql(\"Bearer\");",
+                  "    pm.expect(tokens.access_token).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\");",
+                  "});",
+                  "vars.set(\"access_token\", tokens.access_token);",
+                  "",
+                  "const decode = part => JSON.parse(CryptoJS.enc.Base64.parse(part.replace(/-/g, \"+\").replace(/_/g, \"/\")).toString(CryptoJS.enc.Utf8));",
+                  "pm.test(\"ID token claims match this sign-in\", () => {",
+                  "    const [header, claims] = tokens.id_token.split(\".\").slice(0, 2).map(decode);",
+                  "    pm.expect(header.alg).to.eql(\"RS256\");",
+                  "    pm.expect(claims.iss).to.eql(pm.variables.get(\"issuer\"));",
+                  "    pm.expect([].concat(claims.aud)).to.eql([vars.get(\"client_id\")]);",
+                  "    pm.expect(claims.nonce).to.eql(vars.get(\"nonce\"));",
+                  "    pm.expect(claims.exp).to.be.above(Date.now() / 1000);",
+                  "    vars.set(\"subject\", claims.sub);",
+                  "});",
+                  "vars.set(\"id_token\", tokens.id_token);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{token_endpoint}}",
+              "host": [
+                "{{token_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "authorization_code",
+                  "type": "text"
+                },
+                {
+                  "key": "code",
+                  "value": "{{code}}",
+                  "type": "text"
+                },
+                {
+                  "key": "redirect_uri",
+                  "value": "https://relying-party.test/callback",
+                  "type": "text"
+                },
+                {
+                  "key": "code_verifier",
+                  "value": "{{code_verifier}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{client_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Introspect without permission",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Introspection needs admin approval\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "    pm.expect(pm.response.json().error).to.eql(\"access_denied\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{introspection_endpoint}}",
+              "host": [
+                "{{introspection_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{inspector_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{inspector_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Allow introspection",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients/{{inspector_id}}/oauth-policy",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients",
+                "{{inspector_id}}",
+                "oauth-policy"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"introspectionEnabled\": true,\n  \"introspectionAudiences\": [\n    \"userinfo\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Introspect active token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Token is active and belongs to the app client\", () => {",
+                  "    const result = pm.response.json();",
+                  "    pm.expect(result.active).to.be.true;",
+                  "    pm.expect(result.client_id).to.eql(vars.get(\"client_id\"));",
+                  "    pm.expect(result.aud).to.eql(\"userinfo\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{introspection_endpoint}}",
+              "host": [
+                "{{introspection_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{inspector_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{inspector_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke from another client",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{revocation_endpoint}}",
+              "host": [
+                "{{revocation_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{inspector_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{inspector_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Read UserInfo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Claims belong to the test user\", () => {",
+                  "    pm.expect(pm.response.json().sub).to.eql(vars.get(\"subject\"));",
+                  "    pm.expect(pm.response.json().email).to.eql(vars.get(\"user_email\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{userinfo_endpoint}}",
+              "host": [
+                "{{userinfo_endpoint}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{revocation_endpoint}}",
+              "host": [
+                "{{revocation_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{client_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Introspect revoked token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Only reports that the token is inactive\", () => pm.expect(pm.response.json()).to.eql({ active: false }));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{introspection_endpoint}}",
+              "host": [
+                "{{introspection_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{inspector_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{inspector_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Use revoked token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"A revoked token is rejected\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{userinfo_endpoint}}",
+              "host": [
+                "{{userinfo_endpoint}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Cleanup",
+      "description": "Runs even when a flow step fails.",
+      "item": [
+        {
+          "name": "Delete app client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Skip when an earlier step did not create this.",
+                  "if (!pm.collectionVariables.get(\"client_id\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients/{{client_id}}",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients",
+                "{{client_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete resource server",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Skip when an earlier step did not create this.",
+                  "if (!pm.collectionVariables.get(\"inspector_id\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients/{{inspector_id}}",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients",
+                "{{inspector_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete test user",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Skip when an earlier step did not create this.",
+                  "if (!pm.collectionVariables.get(\"user_id\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/users/{{user_id}}",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sign out admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.clear();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/auth/logout",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Ends the admin session and removes every value created during the run."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const missing = [\"issuer\",\"admin_username\",\"admin_password\"].filter(key => !pm.variables.get(key));",
+          "if (missing.length) {",
+          "    pm.execution.setNextRequest(null);",
+          "    throw new Error(\"Set these environment values first: \" + missing.join(\", \"));",
+          "}",
+          "// The server publishes its issuer without a trailing slash.",
+          "pm.variables.set(\"issuer\", pm.variables.get(\"issuer\").replace(/\\/+$/, \"\"));"
+        ]
+      }
+    }
+  ]
+}
