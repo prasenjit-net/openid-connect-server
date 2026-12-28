@@ -5,7 +5,6 @@ import ActivityPage from "./pages/Activity";
 import { activityKinds } from "./lib/activity";
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
 import { AdminGuard, AuthGuard } from "./components/AuthGuard";
-import ComponentsPage from "./pages/Components";
 import DashboardPage from "./pages/Dashboard";
 import LoginPage from "./pages/Login";
 import OIDCContinuePage from "./pages/OIDCContinue";
@@ -43,8 +42,7 @@ const oidcContinueRoute = createRoute({
 const protectedRoute = createRoute({ getParentRoute: () => rootRoute, id: "authenticated", component: AuthGuard, notFoundComponent: NotFoundPage });
 const dashboardRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/", component: DashboardPage });
 const dashboardAlias = createRoute({ getParentRoute: () => protectedRoute, path: "/dashboard", beforeLoad: () => { throw redirect({ to: "/", replace: true }); } });
-const componentsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/components", component: ComponentsPage });
-const settingsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/settings", component: SettingsPage });
+const settingsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/settings", component: () => <AdminGuard><SettingsPage /></AdminGuard> });
 const profileRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/profile", component: ProfilePage });
 const usersRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/users", component: () => <AdminGuard><UserSearchProvider><Outlet /></UserSearchProvider></AdminGuard> });
 
@@ -66,7 +64,7 @@ const sessionActivityRoutes = sessionKinds.map(kind => createRoute({getParentRou
 const activityRoutes = activityKinds.map(kind => createRoute({ getParentRoute: () => protectedRoute, path: `/activity/${kind}`, component: () => <AdminGuard><ActivityPage key={kind} kind={kind} /></AdminGuard> }));
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, ...sessionActivityRoutes, ...activityRoutes, initialTokensRoute, dashboardRoute, dashboardAlias, componentsRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
+  routeTree: rootRoute.addChildren([loginRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, ...sessionActivityRoutes, ...activityRoutes, initialTokensRoute, dashboardRoute, dashboardAlias, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
 });
 declare module "@tanstack/react-router" { interface Register { router: typeof router; } }

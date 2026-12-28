@@ -49,6 +49,16 @@ describe("authentication UI", () => {
     expect(api.users).not.toHaveBeenCalled();
     expect(within(screen.getByRole("navigation")).queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
   });
+  it("takes regular users to their profile after login", async () => {
+    vi.mocked(api.session).mockRejectedValue(new ApiError("UNAUTHORIZED", 401, "Sign in"));
+    vi.spyOn(api, "login").mockResolvedValue(session(regular));
+    const { testRouter } = setup("/");
+    await userEvent.type(await screen.findByLabelText("Email"), regular.email);
+    await userEvent.type(screen.getByLabelText("Password"), "a long safe password");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Change password" })).toBeInTheDocument();
+    expect(testRouter.state.location.pathname).toBe("/profile");
+  });
   it("clears private cached data when the server rejects the session", async () => {
     const { client } = setup("/users");
     await screen.findByRole("link", { name: "Add user" });

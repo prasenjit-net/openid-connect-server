@@ -153,7 +153,7 @@ APP_UI_DEV_PROXY_URL=http://localhost:5173
 
 The UI uses React 19, TanStack Router, and Tailwind CSS 4. Theme tokens and shared styles live in `ui/src/styles/index.css`. The responsive sidebar, components, and light/dark/system modes are copied from Lizard, with this app’s own branding and browser preference keys.
 
-Routes: `/login`, `/` (dashboard), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/components` (local style previews), `/settings`, and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
+Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
 
 Set `ui.defaultTheme` to `auto`, `light`, or `dark` and `ui.repoURL` in `config.yaml`. `app.name` and `app.description` supply the visible branding. The server injects the default theme before the first paint; a saved browser preference takes priority.
 

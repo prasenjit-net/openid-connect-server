@@ -7,7 +7,7 @@ test("regular users cannot see administrative OAuth controls or edit their own r
   const password = "regular authorization test password";
   const user = await admin.createUser({ name: "Regular OAuth User", email: `guard-${randomUUID()}@example.test`, password });
   const client = await admin.createClient({ redirect_uris: [RELYING_PARTY_REDIRECT_URI], token_endpoint_auth_method: "none" });
-  await page.goto("/login"); await fillLoginForm(page, user.email, password); await page.waitForURL(url => url.pathname === "/");
+  await page.goto("/login"); await fillLoginForm(page, user.email, password); await page.waitForURL(url => url.pathname === "/profile");
   await expect(page.getByRole("link", { name: "Users", exact: true })).toHaveCount(0);
   const session = await (await page.request.get("/api/auth/session")).json();
   for (const path of ["/api/admin/oauth", `/api/admin/clients/${client.client_id}/oauth-policy`, `/api/admin/users/${user.id}/oauth-access`, "/api/admin/activity/refresh"]) {

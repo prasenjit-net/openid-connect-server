@@ -107,10 +107,10 @@ describe("admin activity monitoring", () => {
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Activity unavailable");
  });
- it("keeps the regular-user dashboard free of administrative requests", async () => {
+ it("sends regular users from the dashboard to their profile without administrative requests", async () => {
   vi.mocked(api.session).mockResolvedValue({ user: { ...admin, role: "user" }, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
   setup("/");
-  expect(await screen.findByText("Manage your profile and account security.")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Change password" })).toBeInTheDocument();
   expect(api.activityOverview).not.toHaveBeenCalled();
  });
 });
