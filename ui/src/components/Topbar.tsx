@@ -16,6 +16,7 @@ const TITLES: Record<string, string> = {
  "/activity/consents": "Consents",
   "/": "Dashboard",
   "/dashboard": "Dashboard",
+  "/metadata": "Server metadata",
   "/settings": "Settings",
   "/profile": "My profile",
   "/users": "Users",

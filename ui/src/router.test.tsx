@@ -49,6 +49,11 @@ describe("routes for regular users", () => {
     expect(navLabels()).toEqual(["Your sessions", "My profile"]);
   });
 
+  it("denies access to server metadata", async () => {
+    renderRoute("/metadata");
+    expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
+  });
+
   it("denies access to settings and links to the profile", async () => {
     const testRouter = renderRoute("/settings");
     expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
@@ -71,7 +76,7 @@ describe("routes for admins", () => {
   it("opens settings directly and shows the full navigation", async () => {
     renderRoute("/settings");
     expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
-    expect(navLabels()).toEqual(["Dashboard", "Users", "Clients", "Activity", "Your sessions", "My profile", "Settings"]);
+    expect(navLabels()).toEqual(["Dashboard", "Users", "Clients", "Activity", "Server metadata", "Your sessions", "My profile", "Settings"]);
   });
 
   it("keeps the dashboard at / and supports its previous URL", async () => {

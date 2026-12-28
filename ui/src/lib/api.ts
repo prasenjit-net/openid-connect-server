@@ -4,6 +4,7 @@ import type { InitialToken, InitialTokenList, RegistrationSettings } from "./reg
 import type { ActivityKind, ActivityList, ActivityOverview } from "./activity";
 import type { ClientMetadata, ClientList, ClientResult, OIDCClient } from "./clients";
 import type { TransactionView } from "./oidc";
+import type { JsonWebKeySet, ServerMetadata } from "./metadata";
 export interface UiConfig {
   appName: string;
   tagline: string;
@@ -93,6 +94,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+ // The public protocol documents. "no-cache" revalidates, because the server lets clients cache them for up to an hour.
+ openidMetadata: () => request<ServerMetadata>("/.well-known/openid-configuration", { cache: "no-cache" }),
+ oauthMetadata: () => request<ServerMetadata>("/.well-known/oauth-authorization-server", { cache: "no-cache" }),
+ jwks: () => request<JsonWebKeySet>("/jwks", { cache: "no-cache" }),
  endUserSessions: (id: string, password: string, revokeOffline: boolean) => request<LogoutResult>(`/api/admin/users/${encodeURIComponent(id)}/sessions/logout`, {method:"POST", body:JSON.stringify({scope:"all", password, revokeOffline})}),
  sessionActivity: (kind: SessionKind, admin: boolean, params: {q: string; status: string; page: number}, signal?: AbortSignal) => request<SessionList>(`/api/${admin ? "admin/activity" : "user/session-activity"}/${kind}?${new URLSearchParams({...params, page: String(params.page)})}`, {signal}),
  endSession: (kind: SessionKind, id: string, admin: boolean, input: {scope?: string; password?: string; revokeOffline?: boolean} = {}) => request<LogoutResult>(admin ? `/api/admin/session-activity/${kind}/${encodeURIComponent(id)}/logout` : `/api/user/${kind === "app-sessions" ? "app-sessions" : "sessions"}${id ? "/" + encodeURIComponent(id) : ""}/logout`, {method: "POST", body: JSON.stringify(input)}),
