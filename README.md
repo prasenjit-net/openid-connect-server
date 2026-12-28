@@ -1,3 +1,5 @@
+<img src="ui/public/favicon.svg" alt="" width="72" height="72">
+
 # OpenID Connect Server
 
 OpenID Connect Server is a Go application with an embedded React administration console. The console includes cookie-based login, admin user management, profiles, password changes, appearance settings, and the Grove theme from Lizard.
