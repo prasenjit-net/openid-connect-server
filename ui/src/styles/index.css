@@ -44,6 +44,10 @@
 
   --scrim: rgba(43, 41, 56, 0.45);
   --grid-line: rgba(16, 185, 129, 0.05);
+
+  /* Shared control heights, so inputs, selects and buttons line up. */
+  --control-h: 40px;
+  --control-h-sm: 34px;
 }
 
 :root[data-theme="dark"] {
@@ -154,7 +158,7 @@
    directly in the components. */
 @layer components {
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-(--control-h) cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-4 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
@@ -174,11 +178,11 @@
   }
 
   .btn-sm {
-    @apply px-3 py-1.5 text-[0.8rem];
+    @apply h-(--control-h-sm) px-3 text-[0.8rem];
   }
 
   .icon-btn {
-    @apply inline-flex size-[34px] shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink;
+    @apply inline-flex size-(--control-h-sm) shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink;
   }
 
   .icon-btn.danger {
@@ -186,7 +190,12 @@
   }
 
   .input {
-    @apply min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-[0.9rem] text-ink transition-colors placeholder:text-ink-faint focus:border-accent focus:ring-[3px] focus:ring-accent-soft focus:outline-none;
+    @apply h-(--control-h) min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-[0.9rem] text-ink transition-colors placeholder:text-ink-faint focus:border-accent focus:ring-[3px] focus:ring-accent-soft focus:outline-none;
+  }
+
+  /* Multi-line fields grow with their rows instead of using the fixed height. */
+  textarea.input {
+    @apply h-auto min-h-(--control-h);
   }
 
   .card {
