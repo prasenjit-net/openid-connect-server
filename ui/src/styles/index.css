@@ -202,6 +202,12 @@
     @apply rounded-xl border border-line bg-surface p-5 shadow-sm;
   }
 
+  /* Native <dialog> opened with showModal(). Tailwind's reset clears the
+     browser's centering margin, so m-auto puts it back. */
+  .modal {
+    @apply m-auto max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-line bg-surface p-5 text-ink shadow-xl backdrop:bg-scrim sm:p-6;
+  }
+
   .card-head {
     @apply mb-4 flex items-baseline gap-3;
   }
