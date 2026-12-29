@@ -2,6 +2,8 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,4 +289,46 @@ func TestStorageBackendConfiguration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEnvironmentAloneConfiguresDatabasesAndLists(t *testing.T) {
+	fromEnvironment := func(t *testing.T) Config {
+		t.Helper()
+		v := viper.New()
+		SetDefaults(v)
+		v.SetEnvPrefix("APP")
+		v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+		v.AutomaticEnv()
+		cfg, err := Load(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	t.Run("postgres", func(t *testing.T) {
+		t.Setenv("APP_STORAGE_BACKEND", "postgres")
+		t.Setenv("APP_STORAGE_POSTGRES_DSN", "postgres://db.example.com/identity")
+		if got := fromEnvironment(t).Storage.Postgres.DSN; got != "postgres://db.example.com/identity" {
+			t.Fatalf("unexpected DSN %q", got)
+		}
+	})
+	t.Run("mongodb", func(t *testing.T) {
+		t.Setenv("APP_STORAGE_BACKEND", "mongodb")
+		t.Setenv("APP_STORAGE_MONGODB_URI", "mongodb://db.example.com")
+		if got := fromEnvironment(t).Storage.MongoDB.URI; got != "mongodb://db.example.com" {
+			t.Fatalf("unexpected URI %q", got)
+		}
+	})
+	t.Run("lists", func(t *testing.T) {
+		t.Setenv("APP_OIDC_ENABLED", "true")
+		t.Setenv("APP_OIDC_ALLOWEDORIGINS", "https://a.example.com,https://b.example.com")
+		t.Setenv("APP_OIDC_LOGOUTALLOWEDCIDRS", "10.0.0.0/8,192.168.0.0/16")
+		cfg := fromEnvironment(t)
+		if !slices.Equal(cfg.OIDC.AllowedOrigins, []string{"https://a.example.com", "https://b.example.com"}) {
+			t.Fatalf("unexpected origins %q", cfg.OIDC.AllowedOrigins)
+		}
+		if !slices.Equal(cfg.OIDC.LogoutAllowedCIDRs, []string{"10.0.0.0/8", "192.168.0.0/16"}) {
+			t.Fatalf("unexpected CIDRs %q", cfg.OIDC.LogoutAllowedCIDRs)
+		}
+	})
 }

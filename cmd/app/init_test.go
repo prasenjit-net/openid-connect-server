@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -223,5 +224,38 @@ func TestInitProjectOptionsRequireScopedAudience(t *testing.T) {
 	}
 	if !options.EnablesOIDC() || len(options.Resources) != 1 || len(options.Resources[0].Scopes) != 2 {
 		t.Fatalf("unexpected init options: %+v", options)
+	}
+}
+
+func TestInitSkipConfigWritesOnlyStorage(t *testing.T) {
+	oldPath, oldEmail, oldName, oldStdin, oldForce, oldSkip, oldDir, oldConfig := initPath, adminEmail, adminName, passwordStdin, initForce, initSkipConfig, dataDir, cfgFile
+	t.Cleanup(func() {
+		initPath, adminEmail, adminName, passwordStdin, initForce, initSkipConfig, dataDir, cfgFile = oldPath, oldEmail, oldName, oldStdin, oldForce, oldSkip, oldDir, oldConfig
+	})
+	initPath = t.TempDir()
+	adminEmail = "admin@example.com"
+	adminName = "Admin"
+	passwordStdin = true
+	initForce = false
+	initSkipConfig = true
+	dataDir = filepath.Join(t.TempDir(), "storage")
+	cfgFile = ""
+	command := &cobra.Command{}
+	command.SetContext(context.Background())
+	command.SetIn(strings.NewReader("a private admin password\n"))
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	if err := runInit(command, nil); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(initPath); err != nil || len(entries) != 0 {
+		t.Fatalf("expected an untouched project directory, got %v (%v)", entries, err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "identity.json")); err != nil {
+		t.Fatal(err)
+	}
+	initForce = true
+	if err := runInit(command, nil); err == nil {
+		t.Fatal("expected --skip-config with --force to be rejected")
 	}
 }

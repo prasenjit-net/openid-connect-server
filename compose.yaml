@@ -1,0 +1,46 @@
+# Example: the server with PostgreSQL, for trying out on one machine.
+# See "Run in a container" in README.md for the setup steps.
+services:
+  server:
+    image: ghcr.io/prasenjit-net/openid-connect-server:latest
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Plain HTTP is only accepted in development. For a real deployment set
+      # production, an https:// URL, and a verifying PostgreSQL sslMode.
+      APP_APP_ENV: development
+      APP_APP_URL: http://localhost:${HTTP_PORT:-8080}
+      APP_OIDC_ENABLED: "true"
+      APP_STORAGE_BACKEND: postgres
+      APP_STORAGE_POSTGRES_DSN: postgres://openid:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/openid
+      APP_STORAGE_POSTGRES_SSLMODE: disable
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+    volumes:
+      # Signing and encryption keys live here even with a database backend.
+      - server-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: openid
+      POSTGRES_DB: openid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U openid -d openid"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  server-data:
+  postgres-data:
