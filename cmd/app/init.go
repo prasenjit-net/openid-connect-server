@@ -20,6 +20,7 @@ import (
 
 var (
 	initForce                bool
+	initSkipConfig           bool
 	initPath                 string
 	adminEmail               string
 	adminName                string
@@ -34,6 +35,7 @@ var initCmd = &cobra.Command{Use: "init", Short: "Initialize local storage and c
 
 func init() {
 	initCmd.Flags().BoolVarP(&initForce, "force", "f", false, "Overwrite configuration files only; never overwrite existing users")
+	initCmd.Flags().BoolVar(&initSkipConfig, "skip-config", false, "Initialize storage and signing keys without writing config.yaml or .env")
 	initCmd.Flags().StringVarP(&initPath, "path", "p", ".", "Project directory to initialize")
 	initCmd.Flags().StringVar(&adminEmail, "admin-email", "", "Initial administrator email (prompted when omitted)")
 	initCmd.Flags().StringVar(&adminName, "admin-name", "Administrator", "Initial administrator display name")
@@ -69,6 +71,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 	options, err := initProjectOptions(cmd)
 	if err != nil {
 		return err
+	}
+	if initSkipConfig && (options.HasSelections() || initForce) {
+		return fmt.Errorf("--skip-config cannot be combined with --force or options that are saved in config.yaml")
 	}
 	if options.HasSelections() && !initForce {
 		if _, statErr := os.Stat(configPath); statErr == nil {
@@ -158,8 +163,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Signing key %s active (expires %s)\n", record.KID, record.NotAfter.Format(time.RFC3339))
 	}
-	if err = config.InitProjectWithOptions(abs, initForce, options); err != nil {
-		return fmt.Errorf("initialization succeeded, but config initialization failed: %w", err)
+	if !initSkipConfig {
+		if err = config.InitProjectWithOptions(abs, initForce, options); err != nil {
+			return fmt.Errorf("initialization succeeded, but config initialization failed: %w", err)
+		}
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), "Start the server with: openid-connect-server serve")
 	return nil

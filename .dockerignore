@@ -1,0 +1,15 @@
+# Allow only what the image is built from, so local credentials, identity
+# data, and signing keys can never enter the build.
+*
+!cmd/
+!internal/
+!ui/
+!go.mod
+!go.sum
+!main.go
+!ui_embed.go
+ui/dist
+ui/node_modules
+**/.env*
+**/.DS_Store
+**/*_test.go

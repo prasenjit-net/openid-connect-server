@@ -21,7 +21,8 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 
 ## What You Get
 
-- `serve`, `init`, `keys`, and `version` CLI commands
+- `serve`, `init`, `keys`, `healthcheck`, and `version` CLI commands
+- A small, non-root container image for amd64 and arm64
 - `chi`-based API routing under `/api`
 - User/admin roles enforced in the API and UI
 - Argon2id passwords and expiring, revocable cookie sessions
@@ -56,7 +57,9 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 │   ├── public/
 │   └── src/
 ├── .env.example
+├── compose.yaml          # example container deployment with PostgreSQL
 ├── config.yaml
+├── Dockerfile
 ├── main.go
 ├── ui_embed.go
 ├── Makefile
@@ -119,6 +122,59 @@ make build
 
 The binary contains the compiled React app. No separate Node.js server is required in production.
 
+## Run in a container
+
+Each release publishes an image for amd64 and arm64 to
+`ghcr.io/prasenjit-net/openid-connect-server`, tagged with the full version
+(`1.2.3`), the minor version (`1.2`), and `latest`. To build it yourself, run
+`docker build -t ghcr.io/prasenjit-net/openid-connect-server .` (requires BuildKit).
+
+Create the first administrator, then start the server with the same volume and settings:
+
+```sh
+docker run --rm -it -v openid-data:/data -e APP_OIDC_ENABLED=true \
+  ghcr.io/prasenjit-net/openid-connect-server init --skip-config --admin-email admin@example.com
+
+docker run -d --name openid -v openid-data:/data -e APP_OIDC_ENABLED=true \
+  -p 127.0.0.1:8080:8080 ghcr.io/prasenjit-net/openid-connect-server
+```
+
+`init` prompts for the password. For automation, replace `-it` with `-i`, add
+`--password-stdin`, and pipe the password in. It also creates the signing key
+when OIDC is enabled; the server does not start with OIDC enabled and no key.
+
+- **Data:** everything persistent is in `/data`, including signing and encryption
+  keys, so keep and back up this volume even with a database backend. The image
+  sets `APP_STORAGE_DATADIR=/data`, which overrides `storage.dataDir` in a
+  mounted file. The server runs as user and group 65532; a host directory mounted
+  at `/data` must be writable by that user.
+- **Configuration:** use `APP_` environment variables, or mount a file with
+  `-v "$PWD/config.yaml:/app/config.yaml:ro"`. The file must be readable by user 65532.
+  `oauth.resources` can only be set in a file.
+- **`--skip-config`:** stops `init` from writing `config.yaml` and `.env`. Do not
+  mount a whole project directory at `/app`: values in its generated `.env`,
+  such as `APP_APP_ENV=development` and `APP_SERVER_PORT=8080`, override `config.yaml`.
+- **Port:** to use another public port, change the published port and set
+  `APP_APP_URL` to match. The built-in health check requests `/livez` on the
+  configured `server.port`, and does not see a port passed as `serve --port`.
+- **Production:** set `APP_APP_ENV=production` and an HTTPS `APP_APP_URL`, and
+  follow [HTTPS deployment](#https-deployment).
+
+### Compose example with PostgreSQL
+
+[compose.yaml](compose.yaml) runs the server with PostgreSQL for local evaluation:
+
+```sh
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"  # save this; later runs need the same value
+docker compose run --rm server init --skip-config --admin-email admin@example.com
+docker compose up -d
+```
+
+Open `http://localhost:8080`, or set `HTTP_PORT` to use another port. The password
+becomes part of a connection URL, so use only URL-safe characters. The example
+connects to PostgreSQL without TLS over its private network, which the server
+only allows in development.
+
 ## Configuration
 
 Configuration is loaded in this order:
@@ -136,6 +192,9 @@ APP_SERVER_PORT=9090
 APP_LOGGING_LEVEL=debug
 APP_UI_DEV_PROXY_URL=http://localhost:5173
 ```
+
+Lists such as `oidc.allowedOrigins` take comma-separated values without spaces:
+`APP_OIDC_ALLOWEDORIGINS=https://a.example.com,https://b.example.com`.
 
 ## Files to Review First
 

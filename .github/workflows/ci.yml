@@ -64,3 +64,19 @@ jobs:
       # UI is already built; only compile the Go binary here.
       - name: Build Go binary
         run: make build-go
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker buildx build --load -t openid-connect-server:ci .
+
+      - name: Test image
+        run: ./scripts/container-smoke-test.sh openid-connect-server:ci
