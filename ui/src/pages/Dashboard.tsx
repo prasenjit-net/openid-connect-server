@@ -1,5 +1,5 @@
 import { sessionKinds, sessionLabels } from "../lib/sessions";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
@@ -9,7 +9,7 @@ import Badge from "../components/Badge";
 
 export default function DashboardPage() {
  const { user } = useAuth();
- if (user?.role !== "admin") return <section className="card"><h2 className="text-lg font-semibold">Welcome, {user?.name}</h2><p className="my-3 text-sm text-ink-muted">Manage your profile and account security.</p><Link to="/profile" className="btn btn-primary">My profile</Link></section>;
+ if (user?.role !== "admin") return <Navigate to="/profile" replace />;
  return <AdminOverview />;
 }
 function AdminOverview() {

@@ -180,7 +180,7 @@ type logoutPageData struct {
 	Frames                               []string
 }
 
-var logoutPage = template.Must(template.New("logout").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><link rel="stylesheet" href="/logout/style.css"></head><body><main><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Confirm}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="decision" value="logout">Sign out of this provider session and connected apps</button> <button name="decision" value="cancel">Cancel</button></form>{{end}}{{range .Frames}}<iframe title="Application logout" src="{{.}}" hidden></iframe>{{end}}{{if .Return}}<p><a href="{{.Return}}">Continue</a></p>{{end}}</main></body></html>`))
+var logoutPage = template.Must(template.New("logout").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/logout/style.css"></head><body><main><img src="/favicon.svg" alt="" width="48" height="48"><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Confirm}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="decision" value="logout">Sign out of this provider session and connected apps</button> <button name="decision" value="cancel">Cancel</button></form>{{end}}{{range .Frames}}<iframe title="Application logout" src="{{.}}" hidden></iframe>{{end}}{{if .Return}}<p><a href="{{.Return}}">Continue</a></p>{{end}}</main></body></html>`))
 
 func renderLogout(w http.ResponseWriter, data logoutPageData) {
 	origins := []string{}
@@ -197,7 +197,7 @@ func renderLogout(w http.ResponseWriter, data logoutPageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-src "+frames+"; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-src "+frames+"; frame-ancestors 'none'; base-uri 'none'")
 	_ = logoutPage.Execute(w, data)
 }
 func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Request) {

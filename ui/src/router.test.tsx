@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "./context/ToastContext";
 import NotFoundPage from "./pages/NotFound";
 import { router } from "./router";
 
+const auth = vi.hoisted(() => ({ role: "user" }));
 vi.mock("./context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "user-1", name: "Test User", email: "test@example.com", role: "user", active: true }, loading: false, error: null, logout: vi.fn(), refresh: vi.fn() }),
+  useAuth: () => ({ user: { id: "user-1", name: "Test User", email: "test@example.com", role: auth.role, active: true }, loading: false, error: null, logout: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("./context/ConfigContext", () => ({
   useConfig: () => ({
@@ -34,30 +35,53 @@ function renderRoute(path: string) {
   return testRouter;
 }
 
-describe("theme routes", () => {
-  it("opens settings directly and only shows neutral navigation", async () => {
+function navLabels() {
+  return within(screen.getByRole("navigation")).getAllByRole("link").map((link) => link.textContent);
+}
+
+describe("routes for regular users", () => {
+  beforeEach(() => { auth.role = "user"; });
+
+  it.each(["/", "/dashboard"])("sends %s to the profile page", async (path) => {
+    const testRouter = renderRoute(path);
+    expect(await screen.findByRole("heading", { name: "Change password" })).toBeInTheDocument();
+    expect(testRouter.state.location.pathname).toBe("/profile");
+    expect(navLabels()).toEqual(["Your sessions", "My profile"]);
+  });
+
+  it("denies access to server metadata", async () => {
+    renderRoute("/metadata");
+    expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
+  });
+
+  it("denies access to settings and links to the profile", async () => {
+    const testRouter = renderRoute("/settings");
+    expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Appearance" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Go to my profile" }));
+    expect(await screen.findByRole("heading", { name: "Change password" })).toBeInTheDocument();
+    expect(testRouter.state.location.pathname).toBe("/profile");
+  });
+
+  it.each(["/certificates/unknown", "/components"])("shows 404 for removed route %s", async (path) => {
+    renderRoute(path);
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to my profile" })).toBeInTheDocument();
+  });
+});
+
+describe("routes for admins", () => {
+  beforeEach(() => { auth.role = "admin"; });
+
+  it("opens settings directly and shows the full navigation", async () => {
     renderRoute("/settings");
     expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation");
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Dashboard", "Components", "Your sessions", "My profile", "Settings"]);
+    expect(navLabels()).toEqual(["Dashboard", "Users", "Clients", "Activity", "Server metadata", "Your sessions", "My profile", "Settings"]);
   });
 
-  it("shows 404 for removed domain routes and supports returning home", async () => {
-    renderRoute("/certificates/unknown");
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: "Back to dashboard" }));
-    expect(await screen.findByText(/Manage your profile and account security/)).toBeInTheDocument();
-  });
-
-  it("renders the component showcase and local notifications", async () => {
-    renderRoute("/components");
-    await userEvent.click(await screen.findByRole("button", { name: "Success toast" }));
-    expect(await screen.findByText("Everything saved cleanly.")).toBeInTheDocument();
-  });
-
-  it("supports the previous dashboard URL", async () => {
+  it("keeps the dashboard at / and supports its previous URL", async () => {
     const testRouter = renderRoute("/dashboard");
-    expect(await screen.findByText(/Manage your profile and account security/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Server overview" })).toBeInTheDocument();
     expect(testRouter.state.location.pathname).toBe("/");
   });
 });

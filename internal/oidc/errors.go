@@ -56,5 +56,5 @@ func writeAuthorizeErrorPage(w http.ResponseWriter, description string) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadRequest)
-	_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in request error</title></head><body><h1>This sign-in request cannot be completed</h1><p>` + html.EscapeString(description) + `</p></body></html>`))
+	_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in request error</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"></head><body><img src="/favicon.svg" alt="" width="48" height="48"><h1>This sign-in request cannot be completed</h1><p>` + html.EscapeString(description) + `</p></body></html>`))
 }

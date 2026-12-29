@@ -1,0 +1,152 @@
+{
+  "info": {
+    "_postman_id": "d73e7ed1-01c4-40f2-8186-210540e39dd1",
+    "name": "OpenID Connect Server - 01 Discovery",
+    "description": "Checks the public metadata documents and signing keys. Needs only the issuer.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Read discovery document",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const vars = pm.collectionVariables;",
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "",
+              "const doc = pm.response.json();",
+              "pm.test(\"Published issuer matches the configured issuer\", () => pm.expect(doc.issuer).to.eql(pm.variables.get(\"issuer\")));",
+              "Object.keys(doc).filter(key => key.endsWith(\"_endpoint\") || key === \"jwks_uri\").forEach(key => vars.set(key, doc[key]));"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "disableCookies": true,
+        "followRedirects": false
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{issuer}}/.well-known/openid-configuration",
+          "host": [
+            "{{issuer}}"
+          ],
+          "path": [
+            ".well-known",
+            "openid-configuration"
+          ]
+        },
+        "description": "Supplies every protocol endpoint used by the later requests."
+      },
+      "response": []
+    },
+    {
+      "name": "Read OAuth server metadata",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const vars = pm.collectionVariables;",
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "",
+              "pm.test(\"Agrees with the discovery document\", () => {",
+              "    const doc = pm.response.json();",
+              "    pm.expect(doc.issuer).to.eql(pm.variables.get(\"issuer\"));",
+              "    [\"authorization_endpoint\", \"token_endpoint\", \"revocation_endpoint\", \"introspection_endpoint\", \"jwks_uri\"].forEach(key => pm.expect(doc[key], key).to.eql(vars.get(key)));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "disableCookies": true,
+        "followRedirects": false
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{issuer}}/.well-known/oauth-authorization-server",
+          "host": [
+            "{{issuer}}"
+          ],
+          "path": [
+            ".well-known",
+            "oauth-authorization-server"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Read signing keys",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "",
+              "pm.test(\"Publishes RSA public keys only\", () => {",
+              "    const keys = pm.response.json().keys;",
+              "    pm.expect(keys).to.be.an(\"array\").that.is.not.empty;",
+              "    keys.forEach(key => {",
+              "        pm.expect(key).to.include({ kty: \"RSA\", use: \"sig\", alg: \"RS256\" });",
+              "        pm.expect(key.kid).to.be.a(\"string\").and.not.empty;",
+              "        pm.expect(key).to.not.have.any.keys(\"d\", \"p\", \"q\", \"dp\", \"dq\", \"qi\");",
+              "    });",
+              "});",
+              "pm.collectionVariables.clear();"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "disableCookies": true,
+        "followRedirects": false
+      },
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{jwks_uri}}",
+          "host": [
+            "{{jwks_uri}}"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const missing = [\"issuer\"].filter(key => !pm.variables.get(key));",
+          "if (missing.length) {",
+          "    pm.execution.setNextRequest(null);",
+          "    throw new Error(\"Set these environment values first: \" + missing.join(\", \"));",
+          "}",
+          "// The server publishes its issuer without a trailing slash.",
+          "pm.variables.set(\"issuer\", pm.variables.get(\"issuer\").replace(/\\/+$/, \"\"));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "issuer",
+      "value": "http://localhost:8080"
+    }
+  ]
+}

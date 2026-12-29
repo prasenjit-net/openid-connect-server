@@ -2,25 +2,25 @@ import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useConfig } from "../context/ConfigContext";
-import { IconDashboard, IconExternal, IconSliders, IconBolt, IconX, IconUsers, IconActivity } from "../icons";
+import { IconDashboard, IconExternal, IconSliders, IconBolt, IconX, IconUsers, IconActivity, IconServer } from "../icons";
 import Logo from "./Logo";
 
 interface NavItem {
-  to: "/sessions" | "/" | "/components" | "/settings" | "/users" | "/profile" | "/clients" | "/activity/transactions";
+  to: "/sessions" | "/" | "/metadata" | "/settings" | "/users" | "/profile" | "/clients" | "/activity/transactions";
   admin?: boolean;
   label: string;
   icon: ReactElement;
 }
 
 const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: <IconDashboard size={20} /> },
+  { to: "/", label: "Dashboard", icon: <IconDashboard size={20} />, admin: true },
   { to: "/users", label: "Users", icon: <IconUsers size={20} />, admin: true },
   { to: "/clients", label: "Clients", icon: <IconBolt size={20} />, admin: true },
   { to: "/activity/transactions", label: "Activity", icon: <IconActivity size={20} />, admin: true },
-  { to: "/components", label: "Components", icon: <IconBolt size={20} /> },
+  { to: "/metadata", label: "Server metadata", icon: <IconServer size={20} />, admin: true },
   { to: "/sessions", label: "Your sessions", icon: <IconActivity size={20} /> },
   { to: "/profile", label: "My profile", icon: <IconUsers size={20} /> },
-  { to: "/settings", label: "Settings", icon: <IconSliders size={20} /> },
+  { to: "/settings", label: "Settings", icon: <IconSliders size={20} />, admin: true },
 ];
 
 interface SidebarProps {

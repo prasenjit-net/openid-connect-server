@@ -1,0 +1,766 @@
+{
+  "info": {
+    "_postman_id": "59ab0b8e-0df5-4b60-82b9-f57aa69a0e35",
+    "name": "OpenID Connect Server - 09 Dynamic client registration",
+    "description": "An admin issues an initial access token, and a developer uses it to register a client. Skipped unless oidc.registrationEnabled is on.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Setup",
+      "item": [
+        {
+          "name": "Read discovery document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const doc = pm.response.json();",
+                  "pm.test(\"Published issuer matches the configured issuer\", () => pm.expect(doc.issuer).to.eql(pm.variables.get(\"issuer\")));",
+                  "Object.keys(doc).filter(key => key.endsWith(\"_endpoint\") || key === \"jwks_uri\").forEach(key => vars.set(key, doc[key]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{issuer}}/.well-known/openid-configuration",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                ".well-known",
+                "openid-configuration"
+              ]
+            },
+            "description": "Supplies every protocol endpoint used by the later requests."
+          },
+          "response": []
+        },
+        {
+          "name": "Sign in as admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"admin_username_json\", JSON.stringify(pm.variables.get(\"admin_username\")));",
+                  "pm.variables.set(\"admin_password_json\", JSON.stringify(pm.variables.get(\"admin_password\")));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "const cookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value.split(\";\")[0]).filter(c => !c.endsWith(\"=\"));",
+                  "",
+                  "pm.test(\"Not rate limited (10 sign-ins per account every 15 minutes)\", () => pm.expect(pm.response.code).to.not.eql(429));",
+                  "pm.test(\"Admin signed in\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().user.role).to.eql(\"admin\");",
+                  "});",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    vars.set(\"admin_cookie\", cookies.join(\"; \"));",
+                  "    vars.set(\"admin_csrf\", pm.response.json().csrfToken);",
+                  "    vars.set(\"run_id\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/auth/login",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": {{admin_username_json}},\n  \"password\": {{admin_password_json}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Stops the run when sign-in fails; nothing has been created at that point. The server allows 10 sign-ins per account every 15 minutes."
+          },
+          "response": []
+        },
+        {
+          "name": "Check registration is enabled",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "if (!pm.response.json().enabled) {",
+                  "    pm.test.skip(\"Flow skipped: oidc.registrationEnabled is off\", () => {});",
+                  "    console.warn(\"Flow skipped: oidc.registrationEnabled is off\");",
+                  "    pm.execution.setNextRequest(\"Sign out admin\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/registration",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "registration"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Issue initial access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "vars.set(\"initial_token\", pm.response.json().token);",
+                  "vars.set(\"initial_token_id\", pm.response.json().credential.id);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/registration-tokens",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "registration-tokens"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"Postman {{run_id}}\",\n  \"maxUses\": 1,\n  \"lifetimeHours\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Flow",
+      "item": [
+        {
+          "name": "Register client",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const client = pm.response.json();",
+                  "pm.test(\"Returns the client and its registration token\", () => {",
+                  "    pm.expect(client.client_id).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(client.registration_access_token).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(client.registration_client_uri).to.eql(vars.get(\"registration_endpoint\") + \"/\" + client.client_id);",
+                  "    pm.expect(client.client_secret).to.be.undefined;",
+                  "});",
+                  "vars.set(\"client_id\", client.client_id);",
+                  "vars.set(\"registration_token\", client.registration_access_token);",
+                  "vars.set(\"registration_client_uri\", client.registration_client_uri);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{registration_endpoint}}",
+              "host": [
+                "{{registration_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_name\": \"Postman registered client {{run_id}}\",\n  \"redirect_uris\": [\n    \"https://relying-party.test/callback\"\n  ],\n  \"token_endpoint_auth_method\": \"none\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{initial_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reuse the initial access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"A single-use token cannot register twice\", () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().error).to.eql(\"invalid_token\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{registration_endpoint}}",
+              "host": [
+                "{{registration_endpoint}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_name\": \"Postman registered client {{run_id}}\",\n  \"redirect_uris\": [\n    \"https://relying-party.test/callback\"\n  ],\n  \"token_endpoint_auth_method\": \"none\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{initial_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Read registration",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const vars = pm.collectionVariables;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns the same client\", () => pm.expect(pm.response.json().client_id).to.eql(vars.get(\"client_id\")));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{registration_client_uri}}",
+              "host": [
+                "{{registration_client_uri}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{registration_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Read registration with a wrong token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Wrong token is rejected\", () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().error).to.eql(\"invalid_token\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{registration_client_uri}}",
+              "host": [
+                "{{registration_client_uri}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{$guid}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke registration token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients/{{client_id}}/registration-token",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients",
+                "{{client_id}}",
+                "registration-token"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Read registration after revocation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"A revoked registration token is rejected\", () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().error).to.eql(\"invalid_token\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{registration_client_uri}}",
+              "host": [
+                "{{registration_client_uri}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{registration_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Cleanup",
+      "description": "Runs even when a flow step fails.",
+      "item": [
+        {
+          "name": "Revoke initial access token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Skip when an earlier step did not create this.",
+                  "if (!pm.collectionVariables.get(\"initial_token_id\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Token can no longer register clients\", () => pm.expect(pm.response.code).to.be.oneOf([204, 404, 409]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/registration-tokens/{{initial_token_id}}/revoke",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "registration-tokens",
+                "{{initial_token_id}}",
+                "revoke"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Already used in a successful run, so the server may answer 404 or 409."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete registered client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Skip when an earlier step did not create this.",
+                  "if (!pm.collectionVariables.get(\"client_id\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/admin/clients/{{client_id}}",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "clients",
+                "{{client_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sign out admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.clear();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true,
+            "followRedirects": false
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{admin_cookie}}"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{admin_csrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{issuer}}/api/auth/logout",
+              "host": [
+                "{{issuer}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Ends the admin session and removes every value created during the run."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const missing = [\"issuer\",\"admin_username\",\"admin_password\"].filter(key => !pm.variables.get(key));",
+          "if (missing.length) {",
+          "    pm.execution.setNextRequest(null);",
+          "    throw new Error(\"Set these environment values first: \" + missing.join(\", \"));",
+          "}",
+          "// The server publishes its issuer without a trailing slash.",
+          "pm.variables.set(\"issuer\", pm.variables.get(\"issuer\").replace(/\\/+$/, \"\"));"
+        ]
+      }
+    }
+  ]
+}
