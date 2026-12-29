@@ -162,6 +162,10 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("oauth.resources", []identity.Resource{})
 	v.SetDefault("storage.dataDir", defaults.Storage.DataDir)
 	v.SetDefault("storage.backend", defaults.Storage.Backend)
+	// Viper only reads an environment variable while decoding when its key is
+	// already known, so settings that default to empty still need registering.
+	v.SetDefault("storage.postgres.dsn", defaults.Storage.Postgres.DSN)
+	v.SetDefault("storage.mongodb.uri", defaults.Storage.MongoDB.URI)
 	v.SetDefault("storage.postgres.maxOpenConns", defaults.Storage.Postgres.MaxOpenConns)
 	v.SetDefault("storage.postgres.maxIdleConns", defaults.Storage.Postgres.MaxIdleConns)
 	v.SetDefault("storage.postgres.connMaxLifetime", defaults.Storage.Postgres.ConnMaxLifetime)
@@ -191,6 +195,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("ui.repoURL", defaults.UI.RepoURL)
 
 	v.SetDefault("oidc.logoutAllowedCIDRs", []string{})
+	v.SetDefault("oidc.allowedOrigins", []string{})
 	v.SetDefault("oidc.enabled", defaults.OIDC.Enabled)
 	v.SetDefault("oidc.registrationEnabled", false)
 	v.SetDefault("oidc.issuer", defaults.OIDC.Issuer)
@@ -206,7 +211,11 @@ func SetDefaults(v *viper.Viper) {
 
 func Load(v *viper.Viper) (Config, error) {
 	cfg := Default()
-	if err := v.Unmarshal(&cfg, viper.DecodeHook(mapstructure.StringToTimeDurationHookFunc())); err != nil {
+	if err := v.Unmarshal(&cfg, viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
+		mapstructure.StringToTimeDurationHookFunc(),
+		// Lets environment variables supply lists as comma-separated values.
+		mapstructure.StringToSliceHookFunc(","),
+	))); err != nil {
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
 
