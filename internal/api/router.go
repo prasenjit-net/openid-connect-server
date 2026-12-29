@@ -8,18 +8,19 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/oidc"
 	"github.com/prasenjit-net/openid-connect-server/internal/version"
 )
 
-func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, service *identity.Service, oidcService *oidc.Service) http.Handler {
+func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, service *identity.Service, oidcService *oidc.Service, mail *accountmail.Service) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	h := NewHandler(cfg, build)
-	auth := &authHandler{service: service, oidc: oidcService, cfg: cfg, logger: logger, limiter: &loginLimiter{entries: map[string]limitEntry{}}, slots: make(chan struct{}, 4)}
+	auth := &authHandler{service: service, oidc: oidcService, cfg: cfg, logger: logger, mail: mail, limiter: newLimiter(30, 10), resetLimiter: newLimiter(20, 3), resetConfirmLimiter: newLimiter(30, 10), slots: make(chan struct{}, 4)}
 	r.Use(auth.safety)
 	// Each API group owns its authorization boundary.
 	r.Route("/public", func(r chi.Router) {
@@ -28,6 +29,10 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 	})
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", auth.login)
+		if mail != nil {
+			r.Post("/password-reset", auth.requestPasswordReset)
+			r.Post("/password-reset/confirm", auth.resetPassword)
+		}
 		r.Group(func(r chi.Router) {
 			r.Use(auth.authenticated)
 			r.Get("/session", auth.session)

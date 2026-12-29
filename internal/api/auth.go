@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/oidc"
@@ -30,6 +30,10 @@ type authHandler struct {
 	logger  *slog.Logger
 	limiter *loginLimiter
 	slots   chan struct{}
+	// mail is nil when email is not configured.
+	mail                *accountmail.Service
+	resetLimiter        *loginLimiter
+	resetConfirmLimiter *loginLimiter
 }
 
 const cookieName = identity.SessionCookieName
@@ -158,11 +162,7 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	if !h.limiter.allow(ip, strings.ToLower(strings.TrimSpace(input.Email))) {
+	if !h.limiter.allow(clientIP(r), strings.ToLower(strings.TrimSpace(input.Email))) {
 		w.Header().Set("Retry-After", "900")
 		respondError(w, 429, "RATE_LIMITED", "Too many sign-in attempts. Try again in 15 minutes.")
 		return
@@ -227,6 +227,9 @@ func (h *authHandler) password(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
+	if h.mail != nil {
+		h.mail.PasswordChanged(current(r).User)
+	}
 	h.cookie(w, "", time.Time{})
 	w.WriteHeader(204)
 }
@@ -288,9 +291,18 @@ type limitEntry struct {
 	count   int
 	expires time.Time
 }
+
+// loginLimiter counts attempts per address and per account (or other secret
+// key) in 15-minute windows.
 type loginLimiter struct {
-	mu      sync.Mutex
-	entries map[string]limitEntry
+	mu         sync.Mutex
+	entries    map[string]limitEntry
+	perIP      int
+	perAccount int
+}
+
+func newLimiter(perIP, perAccount int) *loginLimiter {
+	return &loginLimiter{entries: map[string]limitEntry{}, perIP: perIP, perAccount: perAccount}
 }
 
 func (l *loginLimiter) allow(ip, email string) bool {
@@ -304,9 +316,9 @@ func (l *loginLimiter) allow(ip, email string) bool {
 	}
 	keys := []string{"ip:" + ip, "email:" + identity.SessionHash(email)}
 	for i, key := range keys {
-		limit := 30
+		limit := l.perIP
 		if i == 1 {
-			limit = 10
+			limit = l.perAccount
 		}
 		if l.entries[key].count >= limit {
 			return false

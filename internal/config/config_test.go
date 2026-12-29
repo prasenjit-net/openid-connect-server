@@ -332,3 +332,34 @@ func TestEnvironmentAloneConfiguresDatabasesAndLists(t *testing.T) {
 		}
 	})
 }
+
+func TestEmailConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  map[string]any
+		ok   bool
+	}{
+		{"off by default", nil, true},
+		{"starttls by default", map[string]any{"email.from": "Identity <identity@example.com>"}, true},
+		{"missing sender", nil, false},
+		{"unknown tls mode", map[string]any{"email.from": "identity@example.com", "email.tls": "maybe"}, false},
+		{"plain text in development", map[string]any{"email.from": "identity@example.com", "email.tls": "none"}, true},
+		{"plain text in production", map[string]any{"email.from": "identity@example.com", "email.tls": "none", "app.env": "production", "app.url": "https://id.example.com"}, false},
+		{"local relay in production", map[string]any{"email.host": "127.0.0.1", "email.from": "identity@example.com", "email.tls": "none", "app.env": "production", "app.url": "https://id.example.com"}, true},
+		{"long-lived links", map[string]any{"email.from": "identity@example.com", "auth.passwordResetTTL": "24h"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := viper.New()
+			SetDefaults(v)
+			if tc.name != "off by default" {
+				v.Set("email.host", "smtp.example.com")
+			}
+			for key, value := range tc.set {
+				v.Set(key, value)
+			}
+			if _, err := Load(v); (err == nil) != tc.ok {
+				t.Fatalf("Load error=%v, expected success=%t", err, tc.ok)
+			}
+		})
+	}
+}

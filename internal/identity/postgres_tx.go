@@ -228,6 +228,10 @@ func (p *postgresTx) DeleteUserSessions(userID string) {
 		return
 	}
 	p.RevokeAccessTokensForUser(userID)
+	if _, err := p.exec(`DELETE FROM password_resets WHERE user_id = $1`, userID); err != nil {
+		p.fail(err)
+		return
+	}
 	if _, err := p.exec(`DELETE FROM authorization_codes WHERE user_id = $1`, userID); err != nil {
 		p.fail(err)
 		return
@@ -1775,5 +1779,34 @@ func (p *postgresTx) SaveConsent(c Consent) {
 		ON CONFLICT (user_id, client_id) DO UPDATE SET scopes=$3, policy_revision=$4, granted_at=$5, revoked=$6`,
 		c.UserID, c.ClientID, nzs(c.Scopes), c.PolicyRevision, c.GrantedAt, c.Revoked,
 	)
+	p.fail(err)
+}
+
+// ---- Password resets ----
+
+func (p *postgresTx) PasswordReset(hash string) (PasswordReset, error) {
+	var v PasswordReset
+	err := p.queryRow(`SELECT hash, user_id, created_at, expires_at FROM password_resets WHERE hash = $1`, hash).
+		Scan(&v.Hash, &v.UserID, &v.CreatedAt, &v.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PasswordReset{}, ErrNotFound
+	}
+	return v, err
+}
+
+func (p *postgresTx) SavePasswordReset(v PasswordReset) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`INSERT INTO password_resets (hash, user_id, created_at, expires_at) VALUES ($1,$2,$3,$4)`,
+		v.Hash, v.UserID, v.CreatedAt, v.ExpiresAt)
+	p.fail(err)
+}
+
+func (p *postgresTx) PrunePasswordResets(now time.Time) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`DELETE FROM password_resets WHERE expires_at <= $1`, now)
 	p.fail(err)
 }

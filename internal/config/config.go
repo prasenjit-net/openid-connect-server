@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/mail"
 	"net/url"
 
 	"os"
@@ -25,7 +26,22 @@ type Config struct {
 	Logging LoggingConfig `mapstructure:"logging" yaml:"logging"`
 	UI      UIConfig      `mapstructure:"ui" yaml:"ui"`
 	OIDC    OIDCConfig    `mapstructure:"oidc" yaml:"oidc"`
+	Email   EmailConfig   `mapstructure:"email" yaml:"email"`
 }
+
+// EmailConfig configures the SMTP server for account emails. Password reset is
+// offered only when Host is set.
+type EmailConfig struct {
+	Host     string `mapstructure:"host" yaml:"host"`
+	Port     int    `mapstructure:"port" yaml:"port"`
+	Username string `mapstructure:"username" yaml:"username"`
+	Password string `mapstructure:"password" yaml:"password"`
+	From     string `mapstructure:"from" yaml:"from"`
+	// TLS is starttls (required, never optional), tls, or none.
+	TLS string `mapstructure:"tls" yaml:"tls"`
+}
+
+func (e EmailConfig) Enabled() bool { return e.Host != "" }
 
 type OAuthConfig struct {
 	PasswordGrantEnabled bool                `mapstructure:"passwordGrantEnabled" yaml:"passwordGrantEnabled"`
@@ -57,8 +73,10 @@ type MongoDBConfig struct {
 	ServerSelectionTimeout time.Duration `mapstructure:"serverSelectionTimeout" yaml:"serverSelectionTimeout"`
 }
 type AuthConfig struct {
-	SessionTTL   time.Duration `mapstructure:"sessionTTL" yaml:"sessionTTL"`
-	CookieSecure bool          `mapstructure:"cookieSecure" yaml:"cookieSecure"`
+	SessionTTL time.Duration `mapstructure:"sessionTTL" yaml:"sessionTTL"`
+	// PasswordResetTTL is how long an emailed reset link works.
+	PasswordResetTTL time.Duration `mapstructure:"passwordResetTTL" yaml:"passwordResetTTL"`
+	CookieSecure     bool          `mapstructure:"cookieSecure" yaml:"cookieSecure"`
 }
 
 type AppConfig struct {
@@ -109,7 +127,8 @@ type OIDCConfig struct {
 func Default() Config {
 	return Config{
 		Storage: StorageConfig{Backend: "json", DataDir: "data", Postgres: PostgresConfig{MaxOpenConns: 20, MaxIdleConns: 5, ConnMaxLifetime: 30 * time.Minute, ConnectTimeout: 5 * time.Second, StatementTimeout: 10 * time.Second, SSLMode: "verify-full"}, MongoDB: MongoDBConfig{Database: "openid_connect_server", ConnectTimeout: 5 * time.Second, ServerSelectionTimeout: 5 * time.Second}},
-		Auth:    AuthConfig{SessionTTL: 8 * time.Hour},
+		Auth:    AuthConfig{SessionTTL: 8 * time.Hour, PasswordResetTTL: 15 * time.Minute},
+		Email:   EmailConfig{Port: 587, TLS: "starttls"},
 		App: AppConfig{
 			Name:        "OpenID Connect Server",
 			Env:         "development",
@@ -177,6 +196,13 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("storage.mongodb.serverSelectionTimeout", defaults.Storage.MongoDB.ServerSelectionTimeout)
 	v.SetDefault("auth.sessionTTL", defaults.Auth.SessionTTL)
 	v.SetDefault("auth.cookieSecure", defaults.Auth.CookieSecure)
+	v.SetDefault("auth.passwordResetTTL", defaults.Auth.PasswordResetTTL)
+	v.SetDefault("email.host", defaults.Email.Host)
+	v.SetDefault("email.port", defaults.Email.Port)
+	v.SetDefault("email.username", defaults.Email.Username)
+	v.SetDefault("email.password", defaults.Email.Password)
+	v.SetDefault("email.from", defaults.Email.From)
+	v.SetDefault("email.tls", defaults.Email.TLS)
 
 	v.SetDefault("app.name", defaults.App.Name)
 	v.SetDefault("app.env", defaults.App.Env)
@@ -247,6 +273,14 @@ func Load(v *viper.Viper) (Config, error) {
 	}
 	if cfg.Auth.SessionTTL < time.Minute || cfg.Auth.SessionTTL > 30*24*time.Hour {
 		return Config{}, fmt.Errorf("auth.sessionTTL must be between 1m and 720h")
+	}
+	if cfg.Auth.PasswordResetTTL < 5*time.Minute || cfg.Auth.PasswordResetTTL > time.Hour {
+		return Config{}, fmt.Errorf("auth.passwordResetTTL must be between 5m and 1h")
+	}
+	if cfg.Email.Enabled() {
+		if err := validateEmail(cfg.Email, cfg.App.Env); err != nil {
+			return Config{}, err
+		}
 	}
 	publicURL, err := url.Parse(cfg.App.URL)
 	if err != nil || publicURL.Host == "" || (publicURL.Scheme != "http" && publicURL.Scheme != "https") {
@@ -330,6 +364,28 @@ func Load(v *viper.Viper) (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func validateEmail(cfg EmailConfig, env string) error {
+	if cfg.Port < 1 || cfg.Port > 65535 {
+		return fmt.Errorf("email.port must be between 1 and 65535")
+	}
+	if _, err := mail.ParseAddress(cfg.From); err != nil {
+		return fmt.Errorf("email.from must be an email address, optionally with a name")
+	}
+	switch cfg.TLS {
+	case "starttls", "tls":
+	case "none":
+		// Reset links sent over a network in plain text can be used by anyone who sees them.
+		ip := net.ParseIP(cfg.Host)
+		loopback := cfg.Host == "localhost" || ip != nil && ip.IsLoopback()
+		if env != "development" && env != "test" && !loopback {
+			return fmt.Errorf("email.tls must be starttls or tls outside development, unless the mail server is local")
+		}
+	default:
+		return fmt.Errorf("email.tls must be starttls, tls, or none")
+	}
+	return nil
 }
 
 func InitProject(dir string, force bool) error {
@@ -471,6 +527,16 @@ storage:
 auth:
   sessionTTL: 8h
   cookieSecure: false # development HTTP only; HTTPS enables Secure automatically
+  passwordResetTTL: 15m # 5m to 1h; password reset needs the email settings below
+
+# Account emails and self-service password reset, off unless host is set.
+# Set the password through APP_EMAIL_PASSWORD rather than in this file.
+# email:
+#   host: smtp.example.com
+#   port: 587
+#   username: identity@example.com
+#   from: Example Identity <identity@example.com>
+#   tls: starttls # starttls, tls (usually port 465), or none (development or a local server only)
 
 ui:
   defaultTheme: auto

@@ -71,6 +71,54 @@ func bindingMatches(txn identity.AuthzTransaction, bindingHash string) bool {
 	return bindingHash != "" && subtle.ConstantTimeCompare([]byte(txn.BrowserBindingHash), []byte(bindingHash)) == 1
 }
 
+const (
+	// A little time to finish signing in after using a reset link at the last moment.
+	passwordResetGrace = 5 * time.Minute
+	// However many resets are requested, a sign-in request ends this long after it began.
+	maxExtendedTransactionAge = 90 * time.Minute
+)
+
+// ExtendForPasswordReset keeps a pending sign-in request alive long enough to
+// receive a reset email. It only acts for the browser that started the request,
+// and runs before any account lookup so that it reveals nothing about one.
+func (s *Service) ExtendForPasswordReset(w http.ResponseWriter, r *http.Request, id string, resetTTL time.Duration) {
+	cookie, err := r.Cookie(authzBindingCookieName)
+	if err != nil || cookie.Value == "" || id == "" {
+		return
+	}
+	now := s.Now()
+	extended := false
+	err = s.Store.Write(r.Context(), func(tx identity.Tx) error {
+		extended = false
+		txn, err := tx.AuthzTransaction(id)
+		if err != nil || txn.Revoked || txn.Consumed || !now.Before(txn.ExpiresAt) || !bindingMatches(txn, hashToken(cookie.Value)) {
+			return nil
+		}
+		until := now.Add(resetTTL + passwordResetGrace)
+		if limit := txn.CreatedAt.Add(maxExtendedTransactionAge); until.After(limit) {
+			until = limit
+		}
+		if until.After(txn.ExpiresAt) {
+			txn.ExpiresAt = until
+			tx.SaveAuthzTransaction(txn)
+		}
+		extended = true
+		return nil
+	})
+	if err != nil || !extended {
+		return
+	}
+	s.setBindingCookie(w, cookie.Value, resetTTL+passwordResetGrace)
+}
+
+func (s *Service) setBindingCookie(w http.ResponseWriter, value string, lifetime time.Duration) {
+	http.SetCookie(w, &http.Cookie{ // NOSONAR: CookieSecure enables HTTPS protection while supporting explicitly configured development HTTP.
+		Name: authzBindingCookieName, Value: value, Path: "/", HttpOnly: true,
+		Secure: s.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
+		MaxAge: int(lifetime.Seconds()),
+	})
+}
+
 func (s *Service) hasValidConsent(ctx context.Context, userID string, client identity.ProtocolClient, requestedScopes []string) (bool, error) {
 	var consent identity.Consent
 	err := s.Store.Read(ctx, func(tx identity.ReadTx) error {
