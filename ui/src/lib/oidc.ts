@@ -9,6 +9,7 @@ export interface TransactionView {
   responseMode?: "query" | "form_post";
   formAction?: string;
   clientName?: string;
+  returnTo?: string;
   scopes?: ScopeInfo[];
   message?: string;
 }
