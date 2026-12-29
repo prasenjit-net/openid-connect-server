@@ -1,18 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#23212e"/>
-      <stop offset="1" stop-color="#14131b"/>
-    </linearGradient>
-    <linearGradient id="mint" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#28e99f"/>
-      <stop offset="1" stop-color="#0d7d59"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <g fill="none" stroke="url(#mint)" stroke-width="3.6" stroke-linecap="round">
-    <circle cx="32" cy="32" r="14"/>
-    <path d="M49 32h5M40.5 46.7 43 51M23.5 46.7 21 51M15 32h-5M23.5 17.3 21 13M40.5 17.3 43 13"/>
-  </g>
-  <path d="M35.5 18 24 35h7l-2.5 11L40 29h-7l2.5-11z" fill="#eafff2"/>
+  <!-- An open "O" joined by a node (OpenID Connect) around a keyhole that
+       doubles as a person (identity). Keep in sync with src/components/Logo.tsx. -->
+  <rect width="64" height="64" rx="14" fill="#0d7d59"/>
+  <path d="M49.47 27.65A18 18 0 1 1 36.35 14.53" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="44.73" cy="19.27" r="4.5" fill="#fff"/>
+  <circle cx="32" cy="28" r="5.5" fill="#fff"/>
+  <path d="M30 30.5h4L36.5 40h-9z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
 </svg>

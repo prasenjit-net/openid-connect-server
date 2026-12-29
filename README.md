@@ -1,3 +1,5 @@
+<img src="ui/public/favicon.svg" alt="" width="72" height="72">
+
 # OpenID Connect Server
 
 OpenID Connect Server is a Go application with an embedded React administration console. The console includes cookie-based login, admin user management, profiles, password changes, appearance settings, and the Grove theme from Lizard.
@@ -212,7 +214,7 @@ Lists such as `oidc.allowedOrigins` take comma-separated values without spaces:
 
 The UI uses React 19, TanStack Router, and Tailwind CSS 4. Theme tokens and shared styles live in `ui/src/styles/index.css`. The responsive sidebar, components, and light/dark/system modes are copied from Lizard, with this app’s own branding and browser preference keys.
 
-Routes: `/login`, `/` (dashboard), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/components` (local style previews), `/settings`, and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
+Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
 
 Set `ui.defaultTheme` to `auto`, `light`, or `dark` and `ui.repoURL` in `config.yaml`. `app.name` and `app.description` supply the visible branding. The server injects the default theme before the first paint; a saved browser preference takes priority.
 
@@ -406,6 +408,8 @@ Password, email, role, and active-status changes revoke the user's browser sessi
 Signing checks certificate validity at issuance and rejects JWT lifetimes extending beyond it. Rotate keys before expiry. Clients requiring signed UserInfo or signed request objects are reported incompatible and cannot silently receive unsigned behavior. Unsupported request objects and response modes return protocol errors. Optional capabilities listed above remain unadvertised.
 
 Regression coverage and the original findings are recorded in [OIDC_AUTHORIZATION_CODE_REVIEW.md](docs/OIDC_AUTHORIZATION_CODE_REVIEW.md). Passing local tests is not OpenID conformance certification.
+
+Postman collections that exercise each flow against a running server are in [scripts/postman](scripts/postman/README.md).
 
 ### Administrative activity monitoring
 

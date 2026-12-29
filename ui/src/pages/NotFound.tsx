@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import HomeLink from "../components/HomeLink";
 
 export default function NotFoundPage() {
   return (
@@ -8,12 +8,9 @@ export default function NotFoundPage() {
       </div>
       <h2 className="text-lg font-semibold">Page not found</h2>
       <p className="max-w-md text-ink-muted">
-        The page you’re looking for doesn’t exist. Check the address or return
-        to the dashboard.
+        The page you’re looking for doesn’t exist. Check the address and try again.
       </p>
-      <Link className="btn btn-primary" to="/">
-        Back to dashboard
-      </Link>
+      <HomeLink />
     </div>
   );
 }

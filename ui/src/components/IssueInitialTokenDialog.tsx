@@ -23,7 +23,7 @@ export default function IssueInitialTokenDialog({ onClose }: { onClose: () => vo
         catch (e) { setError(e instanceof Error ? e.message : "Unable to issue token."); }
         finally { setBusy(false); }
     };
-    return <dialog ref={dialog} aria-modal="true" aria-labelledby="issue-iat-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-line bg-surface p-5 text-ink shadow-xl backdrop:bg-black/50 sm:p-6">
+    return <dialog ref={dialog} aria-modal="true" aria-labelledby="issue-iat-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} className="modal max-w-2xl">
         <h2 id="issue-iat-title" className="text-lg font-semibold">Issue an initial access token</h2>
         {token ? <div className="mt-4"><RegistrationSecret token={token} onDismiss={onClose} /></div> : <>
             <p className="my-3 text-sm text-ink-muted">Allow a developer to register a limited number of clients. This token grants no administration or user access.</p>
