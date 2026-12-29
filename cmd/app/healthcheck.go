@@ -34,7 +34,7 @@ func checkLiveness(ctx context.Context, host string, port int) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, healthcheckTimeout)
 	defer cancel()
-	target := "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/livez"
+	target := "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/livez" // NOSONAR: the probe stays on this machine; TLS terminates at the reverse proxy.
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return err

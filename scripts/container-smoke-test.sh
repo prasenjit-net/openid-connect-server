@@ -35,9 +35,9 @@ wait_healthy() {
 # Read whole responses before matching: grep -q can close a pipe early, which
 # pipefail would report as a failure.
 expect() {
-  local body
-  body=$(curl -fsS "$1") || fail "$1 did not respond"
-  [[ $body == *"$2"* ]] || fail "$1 did not contain $2"
+  local target=$1 text=$2 body
+  body=$(curl -fsS "$target") || fail "$target did not respond"
+  [[ $body == *"$text"* ]] || fail "$target did not contain $text"
 }
 
 hardened=(--read-only --cap-drop ALL --security-opt no-new-privileges)
@@ -58,11 +58,11 @@ echo "ok: created the first administrator"
 docker run -d --name "$name" "${hardened[@]}" -v "$name:/data" -e APP_OIDC_ENABLED=true \
   -p 127.0.0.1::8080 "$image" >/dev/null
 wait_healthy
-url="http://$(docker port "$name" 8080/tcp | head -n 1)"
-expect "$url/" '<div id="root"'
-expect "$url/.well-known/openid-configuration" '"issuer"'
-curl -fsS -o /dev/null -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$email\",\"password\":\"$password\"}" "$url/api/auth/login" || fail "administrator could not sign in"
+url="http://$(docker port "$name" 8080/tcp | head -n 1)" # NOSONAR: loopback only
+expect "$url/" '<div id="root"' # NOSONAR: loopback only
+expect "$url/.well-known/openid-configuration" '"issuer"' # NOSONAR: loopback only
+login="{\"email\":\"$email\",\"password\":\"$password\"}"
+curl -fsS -o /dev/null -H 'Content-Type: application/json' -d "$login" "$url/api/auth/login" || fail "administrator could not sign in" # NOSONAR: loopback only
 echo "ok: configured by environment variables"
 docker rm -f "$name" >/dev/null
 
@@ -73,6 +73,6 @@ chmod 644 "$work/config.yaml"
 docker run -d --name "$name" "${hardened[@]}" -v "$name:/data" -v "$work/config.yaml:/app/config.yaml:ro" \
   -p 127.0.0.1::9090 "$image" >/dev/null
 wait_healthy
-url="http://$(docker port "$name" 9090/tcp | head -n 1)"
-expect "$url/api/public/config" 'Mounted Config'
+url="http://$(docker port "$name" 9090/tcp | head -n 1)" # NOSONAR: loopback only
+expect "$url/api/public/config" 'Mounted Config' # NOSONAR: loopback only
 echo "ok: configured by a mounted file"
