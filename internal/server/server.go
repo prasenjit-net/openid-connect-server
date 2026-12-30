@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/api"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
@@ -31,6 +32,7 @@ type Options struct {
 }
 
 type App struct {
+	mail     *accountmail.Service
 	identity *identity.Service
 	oidc     *oidc.Service
 	cfg      config.Config
@@ -59,7 +61,14 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	}
 	auth.ConfigureOAuthResources(cfg.OAuth.Resources)
 	auth.ConfigureLogoutURLs(cfg.App.Env == "development" || cfg.App.Env == "test")
-	app := &App{cfg: cfg, logger: logger, build: build, options: options, identity: auth}
+	if cfg.Auth.SelfRegistration.Enabled && !cfg.SelfRegistrationAvailable() {
+		logger.Warn("self-registration is unavailable: configure email, or set auth.selfRegistration.allowUnverifiedEmail")
+	}
+	mail, err := accountmail.New(cfg, auth, logger)
+	if err != nil {
+		return nil, fmt.Errorf("configure email: %w", err)
+	}
+	app := &App{mail: mail, cfg: cfg, logger: logger, build: build, options: options, identity: auth}
 	if cfg.OIDC.Enabled {
 		keys, err := oidc.NewFileKeyStore(filepath.Join(cfg.Storage.DataDir, "signing-keys"))
 		if err != nil {
@@ -108,7 +117,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(requestLogger(a.logger))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, a.identity, a.oidc))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, a.identity, a.oidc, a.mail))
 
 	// Protocol routes are registered directly on the top-level router (not a
 	// wildcard sub-mount) so they take priority over the SPA/dev-proxy
@@ -283,8 +292,12 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// RunBackground binds durable logout delivery to the hosting process lifetime.
+// RunBackground binds durable logout delivery and account email to the hosting
+// process lifetime.
 func (a *App) RunBackground(ctx context.Context) {
+	if a.mail != nil {
+		go a.mail.Run(ctx)
+	}
 	if a.oidc != nil {
 		a.oidc.RunLogoutWorker(ctx, func(err error) { a.logger.Error("logout worker failed", "error", err) })
 	} else {

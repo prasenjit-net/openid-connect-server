@@ -2,6 +2,7 @@ import { UserOAuthPermissions } from "../components/OAuthPermissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
+import SendPasswordReset from "../components/SendPasswordReset";
 import UserEditor from "../components/UserEditor";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -54,6 +55,7 @@ export default function UserDetailPage() {
       </section>
       <UserEditor key={query.data.id} user={query.data} onSave={save} onCancel={() => { void navigate({ to: "/users" }); }} />
       <UserOAuthPermissions id={userId} />
+      {auth.user?.id !== userId && <SendPasswordReset user={query.data} />}
       <section className="card">
         <h2 className="mb-3 font-semibold">Delete user</h2>
         {confirmDelete ? <div role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-description">

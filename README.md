@@ -47,6 +47,7 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 ├── docs/                 # design/implementation plans and reviews
 ├── example-rp/           # standalone OIDC relying-party test harness
 ├── internal/
+│   ├── accountmail/      # password reset and security emails
 │   ├── api/
 │   ├── config/
 │   ├── identity/         # Store interface + FileStore/PostgresStore/MongoStore
@@ -244,6 +245,62 @@ These flags enable OIDC when needed and write the chosen values to the generated
 
 Initialization refuses to modify any existing user store, even with `--force`. The force flag only applies to generated configuration files. Use the Users screen for subsequent accounts. Searches run only when submitted, with role/status filters and 10 results per page. Clicking a user opens a detail screen for editing attributes, role changes, disabling, and confirmed deletion. Returning to search preserves the filters, current page, and results without another request. Add user opens a separate creation screen; saving opens the new user’s detail, and Back returns to search. The last active administrator cannot be demoted, disabled, or deleted.
 
+## Email and password reset
+
+Self-service password reset is off until a mail server is configured. The sign-in page then shows **Forgot password?**, and users are emailed whenever their password changes.
+
+```yaml
+email:
+  host: smtp.example.com
+  port: 587
+  username: identity@example.com
+  from: Example Identity <identity@example.com>
+  tls: starttls # starttls, tls (usually port 465), or none
+auth:
+  passwordResetTTL: 15m # 5m to 1h
+```
+
+Set the mail password through `APP_EMAIL_PASSWORD`. Every setting has an environment variable, such as `APP_EMAIL_HOST` and `APP_EMAIL_FROM`. The server signs in with SMTP `PLAIN` authentication, or without authentication when `username` is empty. `starttls` fails rather than sending in plain text; `none` is accepted outside development only for a mail server on the same machine. Links use `app.url`, so it must be the address users open.
+
+- A link works once and expires after `auth.passwordResetTTL`. Any password, email, role, or status change also cancels a user's outstanding links. Only a hash of the link's token is stored.
+- A reset ends all of the user's sessions and revokes their connected app access, like a password change.
+- Administrators can send a link from a user's detail page. This immediately ends that user's sessions and revokes their connected app access, without waiting for the link to be used or the email to arrive. Their old password keeps working until they choose a new one, so disable an account that may be compromised. Each user can be sent 3 links every 15 minutes.
+- Self-service requests get the same answer whether or not the account exists. They are limited to 3 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
+- When the user was signing in to an application, that request stays valid while they reset their password, up to 90 minutes after it began. They must open the link in the same browser to return to the application.
+- Emails are sent in the background and are not retried. Failures are logged as `send email failed`; the user can request another link.
+
+To try it locally, run a test mail server such as Mailpit (`docker run -p 1025:1025 -p 8025:8025 axllent/mailpit`), then set `APP_EMAIL_HOST=localhost`, `APP_EMAIL_PORT=1025`, `APP_EMAIL_TLS=none`, and `APP_EMAIL_FROM=identity@example.com`. Read the emails at `http://localhost:8025`.
+
+PostgreSQL gains a `password_resets` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
+
+## Self-registration
+
+People can create their own accounts when this is turned on. It is off by default, and separate from `oidc.registrationEnabled`, which lets client applications register.
+
+```yaml
+auth:
+  selfRegistration:
+    enabled: true
+    allowUnverifiedEmail: false
+```
+
+The environment variables are `APP_AUTH_SELFREGISTRATION_ENABLED` and `APP_AUTH_SELFREGISTRATION_ALLOWUNVERIFIEDEMAIL`.
+
+| `allowUnverifiedEmail` | Email configured | Result |
+| --- | --- | --- |
+| `false` | Yes | The user follows an emailed link and enters their password before the account is created |
+| `false` | No | Registration is unavailable; the server logs a warning at startup |
+| `true` | Yes or no | The account works immediately, with `email_verified` false |
+
+- New accounts are always regular users. Create the first administrator with `init` first; registration is refused until then.
+- Confirmation links work once and expire after 30 minutes. Until then no account exists and the address is not reserved.
+- With verification, the response does not reveal whether an address already has an account; its owner is emailed instead.
+- Requests are limited to 5 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
+
+**Risks of `allowUnverifiedEmail`:** anyone can register an address they do not own, which also stops its owner from registering it, and the page reveals which addresses have accounts. Applications must check the `email_verified` claim before trusting an email address.
+
+PostgreSQL gains a `pending_registrations` table on the first start after upgrading, with the same effect on downgrades as described above.
+
 ## Authentication and authorization
 
 - Users sign in with their email address and password. Email uniqueness is case-insensitive.
@@ -258,10 +315,13 @@ Initialization refuses to modify any existing user store, even with `--force`. T
 | --- | --- |
 | `GET /api/public/config`, `GET /api/public/health`, `GET /livez` | Public bootstrap/health information |
 | `POST /api/auth/login` | Public; JSON and same-origin checks; throttled |
+| `POST /api/auth/accounts`, `POST /api/auth/accounts/confirm` | Public when self-registration is available; JSON and same-origin checks; throttled |
+| `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm` | Public when email is configured; JSON and same-origin checks; throttled |
 | `GET /api/auth/session`, `POST /api/auth/logout` | Signed-in user |
 | `GET /api/user/profile`, `PUT /api/user/profile` | Own profile; editable claims and custom attributes |
 | `POST /api/user/profile/password` | Own account; current password required |
 | `GET /api/admin/users`, `POST /api/admin/users` | Admin |
+| `POST /api/admin/users/{id}/password-reset` | Admin; needs email configured; throttled |
 | `GET /api/admin/users/{id}`, `PUT /api/admin/users/{id}`, `DELETE /api/admin/users/{id}` | Admin |
 
 The API returns JSON errors with 401 for unauthenticated requests, 403 for unauthorized actions, and 409 for duplicate emails or removal of the last active admin.

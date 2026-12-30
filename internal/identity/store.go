@@ -102,12 +102,15 @@ type ReadTx interface {
 	AuthorizationCode(hash string) (AuthorizationCode, error)
 	AccessToken(hash string) (AccessToken, error)
 	Consent(userID, clientID string) (Consent, error)
+	PasswordReset(hash string) (PasswordReset, error)
+	PendingRegistration(hash string) (PendingRegistration, error)
 }
 
 // Security mutations must invalidate protocol grants atomically: SaveClient and
 // DeleteClient invalidate the client's codes, transactions, consent and tokens.
 // SaveUser on password/email/role/active changes, DeleteUser and
 // DeleteUserSessions invalidate the user's same protocol state as well as sessions.
+// The same user changes delete the user's outstanding password reset links.
 // SaveClient must advance UpdatedAt monotonically, even with an unchanged clock.
 // DeleteClient must also delete its registration access token. Registration-token
 // replacement is independent of SaveClient and must not invalidate user grants.
@@ -147,6 +150,11 @@ type Tx interface {
 	RevokeAccessTokensForCode(codeHash string)
 	SaveConsent(Consent)
 	PruneOIDCState(now time.Time)
+	SavePasswordReset(PasswordReset)
+	PrunePasswordResets(now time.Time)
+	SavePendingRegistration(PendingRegistration)
+	DeletePendingRegistrations(email string)
+	PrunePendingRegistrations(now time.Time)
 }
 
 // Refresh families and consumed credential hashes must be retained through their

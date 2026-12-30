@@ -82,6 +82,8 @@ func exerciseDatabaseScenarios(t *testing.T, store Store) {
 	checkDatabaseRefreshReplay(t, store, client, user, pinnedRevision)
 	checkDatabaseInitialTokenUses(t, store)
 	checkDatabaseSessionCascade(t, store, client, user, pinnedRevision, accessToken)
+	checkDatabasePasswordReset(t, store, user)
+	checkDatabasePendingRegistration(t, store)
 	checkDatabaseCancellation(t, store)
 }
 
@@ -339,5 +341,91 @@ func checkDatabaseCancellation(t *testing.T, store Store) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkDatabasePasswordReset(t *testing.T, store Store, user User) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	exists := func(hash string) bool {
+		t.Helper()
+		found := false
+		if err := store.Read(ctx, func(tx ReadTx) error {
+			v, err := tx.PasswordReset(hash)
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			found = v.Hash == hash && v.UserID == user.ID && v.ExpiresAt.Sub(v.CreatedAt).Round(time.Second) == time.Minute
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	write := func(fn func(Tx) error) {
+		t.Helper()
+		if err := store.Write(ctx, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func(tx Tx) error {
+		tx.SavePasswordReset(PasswordReset{Hash: "reset-old", UserID: user.ID, CreatedAt: now.Add(-2 * time.Minute), ExpiresAt: now.Add(-time.Minute)})
+		tx.SavePasswordReset(PasswordReset{Hash: "reset-new", UserID: user.ID, CreatedAt: now, ExpiresAt: now.Add(time.Minute)})
+		return nil
+	})
+	if !exists("reset-old") || !exists("reset-new") {
+		t.Fatal("saved password resets were not returned intact")
+	}
+	write(func(tx Tx) error { tx.PrunePasswordResets(now); return nil })
+	if exists("reset-old") || !exists("reset-new") {
+		t.Fatal("pruning must delete only expired password resets")
+	}
+	write(func(tx Tx) error { user.PasswordHash = "reset-changed"; return tx.SaveUser(user) })
+	if exists("reset-new") {
+		t.Fatal("password change left a reset link usable")
+	}
+}
+
+func checkDatabasePendingRegistration(t *testing.T, store Store) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	exists := func(hash string) bool {
+		t.Helper()
+		found := false
+		if err := store.Read(ctx, func(tx ReadTx) error {
+			v, err := tx.PendingRegistration(hash)
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			found = v.Hash == hash && v.Name == "N" && v.PasswordHash == "P" && !v.CreatedAt.IsZero() && !v.ExpiresAt.IsZero()
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	write := func(fn func(Tx)) {
+		t.Helper()
+		if err := store.Write(ctx, func(tx Tx) error { fn(tx); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func(tx Tx) {
+		tx.SavePendingRegistration(PendingRegistration{Hash: "pending-old", Name: "N", Email: "a@example.test", PasswordHash: "P", CreatedAt: now, ExpiresAt: now.Add(-time.Minute)})
+		tx.SavePendingRegistration(PendingRegistration{Hash: "pending-a", Name: "N", Email: "a@example.test", PasswordHash: "P", CreatedAt: now, ExpiresAt: now.Add(time.Minute)})
+		tx.SavePendingRegistration(PendingRegistration{Hash: "pending-b", Name: "N", Email: "b@example.test", PasswordHash: "P", CreatedAt: now, ExpiresAt: now.Add(time.Minute)})
+	})
+	if !exists("pending-old") || !exists("pending-a") || !exists("pending-b") {
+		t.Fatal("saved registrations were not returned intact")
+	}
+	write(func(tx Tx) { tx.PrunePendingRegistrations(now) })
+	if exists("pending-old") || !exists("pending-a") {
+		t.Fatal("pruning must delete only expired registrations")
+	}
+	write(func(tx Tx) { tx.DeletePendingRegistrations("a@example.test") })
+	if exists("pending-a") || !exists("pending-b") {
+		t.Fatal("deleting must affect only one address")
 	}
 }

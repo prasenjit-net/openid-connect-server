@@ -257,11 +257,7 @@ func (s *Service) AuthorizeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{ // NOSONAR: CookieSecure enables HTTPS protection while supporting explicitly configured development HTTP.
-		Name: authzBindingCookieName, Value: binding, Path: "/", HttpOnly: true,
-		Secure: s.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
-		MaxAge: int(s.Config.TransactionTTL.Seconds()),
-	})
+	s.setBindingCookie(w, binding, s.Config.TransactionTTL)
 
 	continuation := "/oidc/continue?tx=" + url.QueryEscape(txn.ID)
 	w.Header().Set("Cache-Control", "no-store")

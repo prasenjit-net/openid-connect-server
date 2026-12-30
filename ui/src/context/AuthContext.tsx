@@ -7,6 +7,8 @@ interface AuthState {
   loading: boolean;
   error: Error | null;
   login: (email: string, password: string) => Promise<void>;
+  /** Starts using a session the server has just created. */
+  adopt: (session: Session) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   forget: () => void;
@@ -52,17 +54,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [query.data, forget]);
 
-  const login = async (email: string, password: string) => {
-    const session = await api.login(email, password);
+  const adopt = async (session: Session) => {
     await client.cancelQueries({ predicate: (q) => q.queryKey[0] !== "config" });
     client.removeQueries({ predicate: (q) => !["config", "session"].includes(String(q.queryKey[0])) });
     setCSRFToken(session.csrfToken);
     client.setQueryData(["session"], session);
   };
+  const login = async (email: string, password: string) => { await adopt(await api.login(email, password)); };
   const logout = async () => { const result = await api.prepareLogout(); if (result.continueTo) { window.location.assign(result.continueTo); return; } await api.logout(); forget(); };
   const refresh = async () => { await query.refetch(); };
 
-  return <AuthContext.Provider value={{ user: query.data?.user ?? null, loading: query.isPending, error: query.error, login, logout, refresh, forget }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user: query.data?.user ?? null, loading: query.isPending, error: query.error, login, adopt, logout, refresh, forget }}>{children}</AuthContext.Provider>;
 }
 export function useAuth() {
   const auth = useContext(AuthContext);

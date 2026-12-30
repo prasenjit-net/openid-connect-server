@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/oidc"
@@ -30,6 +30,13 @@ type authHandler struct {
 	logger  *slog.Logger
 	limiter *loginLimiter
 	slots   chan struct{}
+	// mail is nil when email is not configured.
+	mail                   *accountmail.Service
+	resetLimiter           *loginLimiter
+	resetConfirmLimiter    *loginLimiter
+	adminResetLimiter      *loginLimiter
+	registerLimiter        *loginLimiter
+	registerConfirmLimiter *loginLimiter
 }
 
 const cookieName = identity.SessionCookieName
@@ -158,11 +165,7 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	if !h.limiter.allow(ip, strings.ToLower(strings.TrimSpace(input.Email))) {
+	if !h.limiter.allow(clientIP(r), strings.ToLower(strings.TrimSpace(input.Email))) {
 		w.Header().Set("Retry-After", "900")
 		respondError(w, 429, "RATE_LIMITED", "Too many sign-in attempts. Try again in 15 minutes.")
 		return
@@ -174,14 +177,7 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 		respondError(w, 429, "RATE_LIMITED", "Sign-in is busy. Try again shortly.")
 		return
 	}
-	result, err := h.service.Login(r.Context(), input.Email, input.Password, requestHash(r))
-	if err != nil {
-		h.failure(w, err)
-		return
-	}
-	_ = h.service.ObserveSession(r.Context(), result.Session.Hash, r.UserAgent())
-	h.cookie(w, result.Token, result.Session.ExpiresAt)
-	respondJSON(w, 200, sessionResponse(result.Principal))
+	h.signIn(w, r, input.Email, input.Password, http.StatusOK)
 }
 func (h *authHandler) session(w http.ResponseWriter, r *http.Request) {
 	if time.Since(current(r).Session.LastSeenAt) > time.Minute {
@@ -226,6 +222,9 @@ func (h *authHandler) password(w http.ResponseWriter, r *http.Request) {
 	if err := h.service.ChangePassword(r.Context(), current(r).Session.Hash, in.Current, in.New); err != nil {
 		h.failure(w, err)
 		return
+	}
+	if h.mail != nil {
+		h.mail.PasswordChanged(current(r).User)
 	}
 	h.cookie(w, "", time.Time{})
 	w.WriteHeader(204)
@@ -288,9 +287,18 @@ type limitEntry struct {
 	count   int
 	expires time.Time
 }
+
+// loginLimiter counts attempts per address and per account (or other secret
+// key) in 15-minute windows.
 type loginLimiter struct {
-	mu      sync.Mutex
-	entries map[string]limitEntry
+	mu         sync.Mutex
+	entries    map[string]limitEntry
+	perIP      int
+	perAccount int
+}
+
+func newLimiter(perIP, perAccount int) *loginLimiter {
+	return &loginLimiter{entries: map[string]limitEntry{}, perIP: perIP, perAccount: perAccount}
 }
 
 func (l *loginLimiter) allow(ip, email string) bool {
@@ -304,9 +312,9 @@ func (l *loginLimiter) allow(ip, email string) bool {
 	}
 	keys := []string{"ip:" + ip, "email:" + identity.SessionHash(email)}
 	for i, key := range keys {
-		limit := 30
+		limit := l.perIP
 		if i == 1 {
-			limit = 10
+			limit = l.perAccount
 		}
 		if l.entries[key].count >= limit {
 			return false

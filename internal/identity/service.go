@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -19,6 +20,7 @@ type Service struct {
 	ttl             time.Duration
 	dummyHash       string
 	now             func() time.Time
+	initialized     *atomic.Bool // set once a user is known to exist
 }
 type Principal struct {
 	User    Profile
@@ -60,7 +62,7 @@ func NewService(store Store, ttl time.Duration) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{store: store, ttl: ttl, dummyHash: hash, now: time.Now}, nil
+	return &Service{store: store, ttl: ttl, dummyHash: hash, now: time.Now, initialized: new(atomic.Bool)}, nil
 }
 func SessionHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
