@@ -20,6 +20,8 @@ type uiConfigResponse struct {
 	Tagline      string `json:"tagline"`
 	DefaultTheme string `json:"defaultTheme"`
 	RepoURL      string `json:"repoUrl"`
+	// PasswordReset tells the sign-in page whether to offer a reset.
+	PasswordReset bool `json:"passwordReset"`
 }
 
 type configResponse struct {
@@ -40,10 +42,11 @@ func (h *Handler) Config(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	respondJSON(w, http.StatusOK, configResponse{
 		UI: uiConfigResponse{
-			AppName:      h.config.App.Name,
-			Tagline:      h.config.App.Description,
-			DefaultTheme: h.config.UI.DefaultTheme,
-			RepoURL:      h.config.UI.RepoURL,
+			AppName:       h.config.App.Name,
+			Tagline:       h.config.App.Description,
+			DefaultTheme:  h.config.UI.DefaultTheme,
+			RepoURL:       h.config.UI.RepoURL,
+			PasswordReset: h.config.Email.Enabled(),
 		},
 		Version:     h.version.Version,
 		StartedAtMS: h.startedAt.UnixMilli(),

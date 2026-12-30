@@ -47,6 +47,7 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 ├── docs/                 # design/implementation plans and reviews
 ├── example-rp/           # standalone OIDC relying-party test harness
 ├── internal/
+│   ├── accountmail/      # password reset and security emails
 │   ├── api/
 │   ├── config/
 │   ├── identity/         # Store interface + FileStore/PostgresStore/MongoStore
@@ -244,6 +245,33 @@ These flags enable OIDC when needed and write the chosen values to the generated
 
 Initialization refuses to modify any existing user store, even with `--force`. The force flag only applies to generated configuration files. Use the Users screen for subsequent accounts. Searches run only when submitted, with role/status filters and 10 results per page. Clicking a user opens a detail screen for editing attributes, role changes, disabling, and confirmed deletion. Returning to search preserves the filters, current page, and results without another request. Add user opens a separate creation screen; saving opens the new user’s detail, and Back returns to search. The last active administrator cannot be demoted, disabled, or deleted.
 
+## Email and password reset
+
+Self-service password reset is off until a mail server is configured. The sign-in page then shows **Forgot password?**, and users are emailed whenever their password changes.
+
+```yaml
+email:
+  host: smtp.example.com
+  port: 587
+  username: identity@example.com
+  from: Example Identity <identity@example.com>
+  tls: starttls # starttls, tls (usually port 465), or none
+auth:
+  passwordResetTTL: 15m # 5m to 1h
+```
+
+Set the mail password through `APP_EMAIL_PASSWORD`. Every setting has an environment variable, such as `APP_EMAIL_HOST` and `APP_EMAIL_FROM`. The server signs in with SMTP `PLAIN` authentication, or without authentication when `username` is empty. `starttls` fails rather than sending in plain text; `none` is accepted outside development only for a mail server on the same machine. Links use `app.url`, so it must be the address users open.
+
+- A link works once and expires after `auth.passwordResetTTL`. Any password, email, role, or status change also cancels a user's outstanding links. Only a hash of the link's token is stored.
+- A reset ends all of the user's sessions and revokes their connected app access, like a password change.
+- Requests get the same answer whether or not the account exists. They are limited to 3 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
+- When the user was signing in to an application, that request stays valid while they reset their password, up to 90 minutes after it began. They must open the link in the same browser to return to the application.
+- Emails are sent in the background and are not retried. Failures are logged as `send email failed`; the user can request another link.
+
+To try it locally, run a test mail server such as Mailpit (`docker run -p 1025:1025 -p 8025:8025 axllent/mailpit`), then set `APP_EMAIL_HOST=localhost`, `APP_EMAIL_PORT=1025`, `APP_EMAIL_TLS=none`, and `APP_EMAIL_FROM=identity@example.com`. Read the emails at `http://localhost:8025`.
+
+PostgreSQL gains a `password_resets` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
+
 ## Authentication and authorization
 
 - Users sign in with their email address and password. Email uniqueness is case-insensitive.
@@ -258,6 +286,7 @@ Initialization refuses to modify any existing user store, even with `--force`. T
 | --- | --- |
 | `GET /api/public/config`, `GET /api/public/health`, `GET /livez` | Public bootstrap/health information |
 | `POST /api/auth/login` | Public; JSON and same-origin checks; throttled |
+| `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm` | Public when email is configured; JSON and same-origin checks; throttled |
 | `GET /api/auth/session`, `POST /api/auth/logout` | Signed-in user |
 | `GET /api/user/profile`, `PUT /api/user/profile` | Own profile; editable claims and custom attributes |
 | `POST /api/user/profile/password` | Own account; current password required |

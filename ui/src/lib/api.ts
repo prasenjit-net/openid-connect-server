@@ -10,6 +10,8 @@ export interface UiConfig {
   tagline: string;
   defaultTheme: "light" | "dark" | "auto";
   repoUrl?: string | null;
+  /** True when the server can email password reset links. */
+  passwordReset?: boolean;
 }
 
 export interface ServerConfig {
@@ -125,6 +127,8 @@ export const api = {
   rotateClientSecret: (id: string) => request<ClientResult>(`/api/admin/clients/${encodeURIComponent(id)}/secret`, { method: "POST", body: "{}" }),
   session: () => request<Session>("/api/auth/session"),
   login: (email: string, password: string) => request<Session>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  requestPasswordReset: (email: string, redirect: string) => request<{ status: string }>("/api/auth/password-reset", { method: "POST", body: JSON.stringify({ email, redirect }) }),
+  resetPassword: (token: string, password: string) => request<void>("/api/auth/password-reset/confirm", { method: "POST", body: JSON.stringify({ token, password }) }),
   logout: () => request<void>("/api/auth/logout", { method: "POST", body: "{}" }),
   updateProfile: (input: ProfileInput) => request<User>("/api/user/profile", { method: "PUT", body: JSON.stringify(input) }),
   changePassword: (currentPassword: string, newPassword: string) => request<void>("/api/user/profile/password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) }),

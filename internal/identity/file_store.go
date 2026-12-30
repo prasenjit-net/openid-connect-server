@@ -16,6 +16,7 @@ const currentVersion = 5
 
 type FileStore struct{ path string }
 type fileState struct {
+	PasswordResets       map[string]PasswordReset           `json:"passwordResets,omitempty"`
 	LogoutOperations     map[string]LogoutOperation         `json:"logoutOperations,omitempty"`
 	AppSessions          map[string]AppSession              `json:"appSessions,omitempty"`
 	LogoutDeliveries     map[string]LogoutDelivery          `json:"logoutDeliveries,omitempty"`
@@ -234,6 +235,11 @@ func (s *fileState) DeleteSession(hash string) {
 	}
 }
 func (s *fileState) DeleteUserSessions(id string) {
+	for k, v := range s.PasswordResets {
+		if v.UserID == id {
+			delete(s.PasswordResets, k)
+		}
+	}
 	s.RevokeAccessTokensForUser(id)
 	for k, c := range s.AuthorizationCodes {
 		if c.UserID == id {

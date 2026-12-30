@@ -82,6 +82,7 @@ func exerciseDatabaseScenarios(t *testing.T, store Store) {
 	checkDatabaseRefreshReplay(t, store, client, user, pinnedRevision)
 	checkDatabaseInitialTokenUses(t, store)
 	checkDatabaseSessionCascade(t, store, client, user, pinnedRevision, accessToken)
+	checkDatabasePasswordReset(t, store, user)
 	checkDatabaseCancellation(t, store)
 }
 
@@ -339,5 +340,48 @@ func checkDatabaseCancellation(t *testing.T, store Store) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkDatabasePasswordReset(t *testing.T, store Store, user User) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	exists := func(hash string) bool {
+		t.Helper()
+		found := false
+		if err := store.Read(ctx, func(tx ReadTx) error {
+			v, err := tx.PasswordReset(hash)
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			found = v.Hash == hash && v.UserID == user.ID && v.ExpiresAt.Sub(v.CreatedAt).Round(time.Second) == time.Minute
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	write := func(fn func(Tx) error) {
+		t.Helper()
+		if err := store.Write(ctx, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func(tx Tx) error {
+		tx.SavePasswordReset(PasswordReset{Hash: "reset-old", UserID: user.ID, CreatedAt: now.Add(-2 * time.Minute), ExpiresAt: now.Add(-time.Minute)})
+		tx.SavePasswordReset(PasswordReset{Hash: "reset-new", UserID: user.ID, CreatedAt: now, ExpiresAt: now.Add(time.Minute)})
+		return nil
+	})
+	if !exists("reset-old") || !exists("reset-new") {
+		t.Fatal("saved password resets were not returned intact")
+	}
+	write(func(tx Tx) error { tx.PrunePasswordResets(now); return nil })
+	if exists("reset-old") || !exists("reset-new") {
+		t.Fatal("pruning must delete only expired password resets")
+	}
+	write(func(tx Tx) error { user.PasswordHash = "reset-changed"; return tx.SaveUser(user) })
+	if exists("reset-new") {
+		t.Fatal("password change left a reset link usable")
 	}
 }

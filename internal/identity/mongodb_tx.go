@@ -216,6 +216,10 @@ func (m *mongoTx) DeleteUserSessions(userID string) {
 	if m.poisoned() {
 		return
 	}
+	if _, err := m.deleteMany(m.store.passwordResets, bson.D{{Key: "userId", Value: userID}}); err != nil {
+		m.fail(err)
+		return
+	}
 	if _, err := m.deleteMany(m.store.authorizationCodes, bson.D{{Key: "userId", Value: userID}}); err != nil {
 		m.fail(err)
 		return
@@ -1880,4 +1884,37 @@ func collectMongoDocuments[T any](cur *mongoCursor) ([]T, error) {
 		docs = append(docs, doc)
 	}
 	return docs, cur.Err()
+}
+
+// ---- Password resets ----
+
+type passwordResetDoc struct {
+	Hash      string    `bson:"_id"`
+	UserID    string    `bson:"userId"`
+	CreatedAt time.Time `bson:"createdAt"`
+	ExpiresAt time.Time `bson:"expiresAt"`
+}
+
+func (m *mongoTx) PasswordReset(hash string) (PasswordReset, error) {
+	var d passwordResetDoc
+	if err := m.findOne(m.store.passwordResets, bson.D{{Key: "_id", Value: hash}}).Decode(&d); err != nil {
+		return PasswordReset{}, notFoundOrErr(err)
+	}
+	return PasswordReset(d), nil
+}
+
+func (m *mongoTx) SavePasswordReset(v PasswordReset) {
+	if m.poisoned() {
+		return
+	}
+	_, err := m.replaceOne(m.store.passwordResets, bson.D{{Key: "_id", Value: v.Hash}}, passwordResetDoc(v), options.Replace().SetUpsert(true))
+	m.fail(err)
+}
+
+func (m *mongoTx) PrunePasswordResets(now time.Time) {
+	if m.poisoned() {
+		return
+	}
+	_, err := m.deleteMany(m.store.passwordResets, bson.D{{Key: "expiresAt", Value: bson.D{{Key: "$lte", Value: now}}}})
+	m.fail(err)
 }
