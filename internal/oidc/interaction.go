@@ -43,13 +43,29 @@ var scopeDescriptions = map[string]string{
 // next, including on denial or error — the relying party always gets a
 // callback), it needs a consent decision, or it has failed outright.
 type TransactionView struct {
-	Status       string      `json:"status"` // "complete", "consent_required", or "error"
-	RedirectTo   string      `json:"redirectTo,omitempty"`
-	ResponseMode string      `json:"responseMode,omitempty"`
-	FormAction   string      `json:"formAction,omitempty"`
-	ClientName   string      `json:"clientName,omitempty"`
-	Scopes       []ScopeInfo `json:"scopes,omitempty"`
-	Message      string      `json:"message,omitempty"`
+	Status       string `json:"status"` // "complete", "consent_required", or "error"
+	RedirectTo   string `json:"redirectTo,omitempty"`
+	ResponseMode string `json:"responseMode,omitempty"`
+	FormAction   string `json:"formAction,omitempty"`
+	ClientName   string `json:"clientName,omitempty"`
+	// ReturnTo is where the client's registered redirect URI leads. Unlike
+	// ClientName, a client cannot make it up.
+	ReturnTo string      `json:"returnTo,omitempty"`
+	Scopes   []ScopeInfo `json:"scopes,omitempty"`
+	Message  string      `json:"message,omitempty"`
+}
+
+// redirectDestination is the host of a redirect URI, or the scheme for native
+// app URIs that have no host.
+func redirectDestination(uri string) string {
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return ""
+	}
+	if parsed.Host != "" {
+		return parsed.Host
+	}
+	return parsed.Scheme + ":"
 }
 
 func errorView() TransactionView {
@@ -194,7 +210,7 @@ func (s *Service) completeInteraction(r *http.Request, principal identity.Princi
 			for _, sc := range txn.Scopes {
 				scopes = append(scopes, ScopeInfo{Scope: sc, Description: scopeDescriptions[sc]})
 			}
-			view = TransactionView{Status: "consent_required", ClientName: client.ID, Scopes: scopes}
+			view = TransactionView{Status: "consent_required", ClientName: record.DisplayName(), ReturnTo: redirectDestination(txn.RedirectURI), Scopes: scopes}
 			return nil
 		}
 		redirect := errorRedirectURL(txn.RedirectURI, "access_denied", "The user denied the request.", txn.State)

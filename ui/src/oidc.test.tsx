@@ -43,6 +43,7 @@ describe("OIDC authorization continuation", () => {
     vi.spyOn(api, "authorization").mockResolvedValue({
       status: "consent_required",
       clientName: "Example App",
+      returnTo: "rp.example.com",
       scopes: [{ scope: "openid", description: "Confirm your identity" }, { scope: "profile", description: "Your name and basic profile information" }],
     });
     const decide = vi.spyOn(api, "decideAuthorization").mockResolvedValue({ status: "complete", redirectTo: "https://rp.example.com/cb?code=abc" });
@@ -50,6 +51,7 @@ describe("OIDC authorization continuation", () => {
     setup("/oidc/continue?tx=abc123");
     expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
     expect(screen.getByText("Confirm your identity")).toBeInTheDocument();
+    expect(screen.getByText("rp.example.com")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(decide).toHaveBeenCalledWith("abc123", { approve: true, scopes: ["openid", "profile"] });
     await vi.waitFor(() => expect(navigateExternal).toHaveBeenCalledWith("https://rp.example.com/cb?code=abc"));
@@ -59,6 +61,7 @@ describe("OIDC authorization continuation", () => {
     vi.spyOn(api, "authorization").mockResolvedValue({
       status: "consent_required",
       clientName: "Example App",
+      returnTo: "rp.example.com",
       scopes: [{ scope: "openid", description: "Confirm your identity" }],
     });
     const decide = vi.spyOn(api, "decideAuthorization").mockResolvedValue({ status: "complete", redirectTo: "https://rp.example.com/cb?error=access_denied" });

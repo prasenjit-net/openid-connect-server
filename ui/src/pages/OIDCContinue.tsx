@@ -62,7 +62,7 @@ export default function OIDCContinuePage() {
   } else if (query.data.status === "error") {
     content = <ProtocolErrorScreen message={query.data.message || "This sign-in request is no longer valid."} />;
   } else if (query.data.status === "consent_required") {
-    content = <ConsentScreen clientName={query.data.clientName || "This application"} scopes={query.data.scopes ?? []} busy={busy} error={error} onApprove={() => void decide(true)} onDeny={() => void decide(false)} />;
+    content = <ConsentScreen clientName={query.data.clientName || "This application"} returnTo={query.data.returnTo} scopes={query.data.scopes ?? []} busy={busy} error={error} onApprove={() => void decide(true)} onDeny={() => void decide(false)} />;
   } else {
     content = <div className="spinner" aria-label="Redirecting" />;
   }

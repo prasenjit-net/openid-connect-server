@@ -33,6 +33,15 @@ func (m ClientMetadata) text(key string) string {
 	_ = json.Unmarshal(m[key], &s)
 	return s
 }
+
+// DisplayName is the name the client chose for itself, or its ID when it has
+// none. Clients can claim any name, so it does not identify them.
+func (c ClientRecord) DisplayName() string {
+	if name := strings.TrimSpace(c.Metadata.text("client_name")); name != "" {
+		return name
+	}
+	return c.ID
+}
 func (m ClientMetadata) list(key string) []string {
 	var s []string
 	_ = json.Unmarshal(m[key], &s)

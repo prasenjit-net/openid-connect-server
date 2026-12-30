@@ -48,7 +48,7 @@ func newOIDCRig(t *testing.T) (rig oidcRig, session browserSession, txnID, bindi
 		t.Fatal(err)
 	}
 	var metadata identity.ClientMetadata
-	if err := json.Unmarshal([]byte(`{"redirect_uris":["https://rp.example.com/cb"],"token_endpoint_auth_method":"none"}`), &metadata); err != nil {
+	if err := json.Unmarshal([]byte(`{"client_name":"Example RP","redirect_uris":["https://rp.example.com/cb"],"token_endpoint_auth_method":"none"}`), &metadata); err != nil {
 		t.Fatal(err)
 	}
 	view, err := idsvc.SaveClient(ctx, login.Session.Hash, "", metadata)
@@ -145,6 +145,9 @@ func TestAPIAuthorizationStatusRequiresConsent(t *testing.T) {
 	}
 	if view.Status != "consent_required" {
 		t.Fatalf("expected consent_required, got %+v", view)
+	}
+	if view.ClientName != "Example RP" || view.ReturnTo != "rp.example.com" {
+		t.Fatalf("consent must show the client's name and destination, got %+v", view)
 	}
 }
 

@@ -103,3 +103,19 @@ func TestClientStoreSnapshotsAndServiceAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClientDisplayName(t *testing.T) {
+	for metadata, want := range map[string]string{
+		`{"client_name":"Portal"}`: "Portal",
+		`{"client_name":"  "}`:     "client-id",
+		`{}`:                       "client-id",
+	} {
+		client := ClientRecord{ID: "client-id"}
+		if err := json.Unmarshal([]byte(metadata), &client.Metadata); err != nil {
+			t.Fatal(err)
+		}
+		if got := client.DisplayName(); got != want {
+			t.Errorf("%s: got %q, want %q", metadata, got, want)
+		}
+	}
+}
