@@ -52,7 +52,13 @@ func (s *Service) RegisterUnverified(ctx context.Context, name, email, password 
 	if err != nil {
 		return Profile{}, err
 	}
-	err = s.store.Write(ctx, func(tx Tx) error { return tx.SaveUser(user) })
+	err = s.store.Write(ctx, func(tx Tx) error {
+		if err := tx.SaveUser(user); err != nil {
+			return err
+		}
+		s.audit(ctx, tx, AuditUser(user.Profile), AuditUserCreate, AuditUser(user.Profile), "self-registration, email not verified")
+		return nil
+	})
 	return user.Profile, err
 }
 
@@ -132,6 +138,7 @@ func (s *Service) ConfirmRegistration(ctx context.Context, token, password strin
 			return err
 		}
 		tx.DeletePendingRegistrations(pending.Email)
+		s.audit(ctx, tx, AuditUser(user.Profile), AuditUserCreate, AuditUser(user.Profile), "self-registration, email verified")
 		return nil
 	})
 	return user.Profile, err

@@ -7,6 +7,7 @@ import ThemeToggle from "./ThemeToggle";
 
 const TITLES: Record<string, string> = {
  "/sessions":"Your sessions",
+ "/audit": "Audit log",
  "/activity/op-sessions":"Provider sessions",
  "/activity/app-sessions":"Known app sessions",
  "/activity/logout-events":"Logout events",

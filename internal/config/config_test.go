@@ -383,3 +383,23 @@ func TestEmailConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestAuditRetention(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 365 * 24 * time.Hour, "0": 0, "24h": 24 * time.Hour, "1h": -1, "-48h": -1} {
+		v := viper.New()
+		SetDefaults(v)
+		if value != "" {
+			v.Set("audit.retention", value)
+		}
+		cfg, err := Load(v)
+		if want < 0 {
+			if err == nil {
+				t.Errorf("accepted audit.retention %q", value)
+			}
+			continue
+		}
+		if err != nil || cfg.Audit.Retention != want {
+			t.Errorf("audit.retention %q: got %v, %v", value, cfg.Audit.Retention, err)
+		}
+	}
+}

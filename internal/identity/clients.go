@@ -146,7 +146,8 @@ func (s *Service) GetClient(ctx context.Context, hash, id string) (ClientView, e
 func (s *Service) SaveClient(ctx context.Context, hash, id string, input ClientMetadata) (ClientView, error) {
 	var result ClientView
 	err := s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
 		m, err := normalizeClientMetadata(input)
@@ -169,6 +170,8 @@ func (s *Service) SaveClient(ctx context.Context, hash, id string, input ClientM
 				return err
 			}
 		}
+		before := c.Metadata
+		hadSecret := c.Secret != ""
 		issued := ""
 		if needsClientSecret(m) {
 			if c.Secret == "" {
@@ -184,6 +187,16 @@ func (s *Service) SaveClient(ctx context.Context, hash, id string, input ClientM
 		c.Metadata = m
 		c.UpdatedAt = s.now().UTC()
 		tx.SaveClient(c)
+		action, detail := AuditClientCreate, ""
+		if id != "" {
+			action, detail = AuditClientUpdate, changedOrNone(changedFields(before, m))
+		}
+		if hadSecret && c.Secret == "" {
+			detail += "; secret removed"
+		} else if id != "" && issued != "" {
+			detail += "; secret issued"
+		}
+		s.audit(ctx, tx, AuditUser(p.User), action, AuditClient(c), detail)
 		result = adminClientView(tx, c)
 		if issued != "" {
 			result["client_secret"] = issued
@@ -194,20 +207,24 @@ func (s *Service) SaveClient(ctx context.Context, hash, id string, input ClientM
 }
 func (s *Service) DeleteClient(ctx context.Context, hash, id string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Client(id); err != nil {
+		c, err := tx.Client(id)
+		if err != nil {
 			return err
 		}
 		tx.DeleteClient(id)
+		s.audit(ctx, tx, AuditUser(p.User), AuditClientDelete, AuditClient(c), "")
 		return nil
 	})
 }
 func (s *Service) RotateClientSecret(ctx context.Context, hash, id string) (ClientView, error) {
 	var result ClientView
 	err := s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
 		c, err := tx.Client(id)
@@ -223,6 +240,7 @@ func (s *Service) RotateClientSecret(ctx context.Context, hash, id string) (Clie
 		}
 		c.UpdatedAt = s.now().UTC()
 		tx.SaveClient(c)
+		s.audit(ctx, tx, AuditUser(p.User), AuditClientSecret, AuditClient(c), "")
 		result = adminClientView(tx, c)
 		result["client_secret"] = c.Secret
 		return nil

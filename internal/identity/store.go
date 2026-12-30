@@ -104,6 +104,9 @@ type ReadTx interface {
 	Consent(userID, clientID string) (Consent, error)
 	PasswordReset(hash string) (PasswordReset, error)
 	PendingRegistration(hash string) (PendingRegistration, error)
+	CountAuditEntries(AuditFilter) (int, error)
+	// AuditEntries returns matches, newest first.
+	AuditEntries(filter AuditFilter, offset, limit int) ([]AuditEntry, error)
 }
 
 // Security mutations must invalidate protocol grants atomically: SaveClient and
@@ -155,6 +158,9 @@ type Tx interface {
 	SavePendingRegistration(PendingRegistration)
 	DeletePendingRegistrations(email string)
 	PrunePendingRegistrations(now time.Time)
+	// The audit log has no update, and PruneAudit is its only delete.
+	AppendAudit(AuditEntry)
+	PruneAudit(before time.Time) (int, error)
 }
 
 // Refresh families and consumed credential hashes must be retained through their

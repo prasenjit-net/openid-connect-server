@@ -440,12 +440,19 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 		if admin {
 			reason = "admin_logout"
 		}
+		offline := ""
+		if in.RevokeOffline {
+			offline = "; offline access revoked"
+		}
 		switch kind {
 		case "op-sessions":
 			if id != "" {
 				v, e := SessionByID(tx, id)
 				if e != nil || (!admin && v.UserID != p.User.ID) {
 					return ErrNotFound
+				}
+				if v.EndedAt.IsZero() {
+					s.audit(ctx, tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, v.UserID), "one session"+offline)
 				}
 				tx.EndSession(id, p.User.ID, reason, now)
 				targets = append(targets, id)
@@ -461,6 +468,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 			if in.Scope != "all" && in.Scope != "other" {
 				return ValidationError("Scope must be all or other.")
 			}
+			s.audit(ctx, tx, AuditUser(p.User), AuditSessionEnd, AuditUser(p.User), in.Scope+" sessions"+offline)
 			for _, v := range tx.ListSessions() {
 				if v.UserID == p.User.ID && (in.Scope != "other" || v.ID != p.Session.ID) {
 					tx.EndSession(v.ID, p.User.ID, reason, now)
@@ -474,6 +482,9 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 			a, e := tx.AppSession(id)
 			if e != nil || (!admin && a.UserID != p.User.ID) {
 				return ErrNotFound
+			}
+			if a.EndedAt.IsZero() {
+				s.audit(ctx, tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, a.UserID), "app session with "+auditClientByID(tx, a.ClientID).Name+offline)
 			}
 			tx.EndAppSession(id, p.User.ID, reason, now)
 			targets = append(targets, id)
@@ -491,6 +502,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 			if _, e := tx.User(id); e != nil {
 				return ErrNotFound
 			}
+			s.audit(ctx, tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, id), "all sessions"+offline)
 			for _, v := range tx.ListSessions() {
 				if v.UserID == id {
 					tx.EndSession(v.ID, p.User.ID, reason, now)
@@ -507,6 +519,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 			}
 			c.Revoked = true
 			tx.SaveConsent(c)
+			s.audit(ctx, tx, AuditUser(p.User), AuditConsentRevoke, auditClientByID(tx, id), "consent of "+p.User.Email)
 			for _, v := range tx.ListAuthzTransactions() {
 				if v.UserID == p.User.ID && v.ClientID == id {
 					v.Revoked = true

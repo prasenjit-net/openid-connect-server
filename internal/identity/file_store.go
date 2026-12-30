@@ -16,6 +16,8 @@ const currentVersion = 5
 
 type FileStore struct{ path string }
 type fileState struct {
+	auditLog             auditFile
+	AuditOutbox          []AuditEntry                       `json:"auditOutbox,omitempty"`
 	PendingRegistrations map[string]PendingRegistration     `json:"pendingRegistrations,omitempty"`
 	PasswordResets       map[string]PasswordReset           `json:"passwordResets,omitempty"`
 	LogoutOperations     map[string]LogoutOperation         `json:"logoutOperations,omitempty"`
@@ -146,6 +148,13 @@ func (s *FileStore) withState(ctx context.Context, write bool, fn func(*fileStat
 			state.Sessions[hash] = session
 		}
 	}
+	state.auditLog = s.auditFile()
+	if write {
+		if err = state.auditLog.flush(state.AuditOutbox); err != nil {
+			return err
+		}
+		state.AuditOutbox = nil
+	}
 	if err = fn(&state); err != nil {
 		return err
 	}
@@ -159,7 +168,17 @@ func (s *FileStore) withState(ctx context.Context, write bool, fn func(*fileStat
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".identity-*")
+	if err = writeFileAtomically(s.path, content); err != nil {
+		return err
+	}
+	// The change is saved, so it must be reported as successful. If this fails,
+	// the next write moves the entries, or reports why it cannot.
+	_ = state.auditLog.flush(state.AuditOutbox)
+	return nil
+}
+
+func writeFileAtomically(path string, content []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
 	if err != nil {
 		return err
 	}
@@ -176,7 +195,7 @@ func (s *FileStore) withState(ctx context.Context, write bool, fn func(*fileStat
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	if err = os.Rename(name, s.path); err != nil {
+	if err = os.Rename(name, path); err != nil {
 		return err
 	}
 	return nil

@@ -113,6 +113,9 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 		if e == nil {
 			if t.ClientID == c.ID {
 				tx.RevokeAccessToken(hash)
+				if !t.Revoked {
+					s.auditTokenRevoke(r.Context(), tx, identity.AuditClient(current), current, t.UserID, "access token")
+				}
 			}
 			return nil
 		}
@@ -135,6 +138,9 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.ClientID == c.ID {
 			tx.RevokeRefreshFamily(f.ID)
+			if !f.Revoked {
+				s.auditTokenRevoke(r.Context(), tx, identity.AuditClient(current), current, f.UserID, "refresh token")
+			}
 		}
 		return nil
 	})
@@ -306,7 +312,7 @@ func (s *Service) issueResourceToken(w http.ResponseWriter, r *http.Request, for
 			writeOAuthError(w, 429, "temporarily_unavailable", "Password verification is busy.")
 			return
 		}
-		user, err = s.Identity.VerifyOAuthPassword(r.Context(), form.Get("username"), form.Get("password"))
+		user, err = s.Identity.VerifyOAuthPassword(r.Context(), c.ID, form.Get("username"), form.Get("password"))
 		form.Del("password")
 		if err != nil {
 			if errors.Is(err, identity.ErrCredentials) {
@@ -351,8 +357,19 @@ func (s *Service) issueResourceToken(w http.ResponseWriter, r *http.Request, for
 		}
 		tx.SaveAccessToken(identity.AccessToken{Hash: hashToken(raw), ClientID: c.ID, UserID: user.ID, SubjectKind: kind, GrantType: grant, Audience: aud, Scopes: scopes, IssuedAt: now, ExpiresAt: now.Add(s.Config.AccessTokenTTL)})
 		tx.PruneOIDCState(now)
+		if grant == "password" {
+			party := identity.AuditUser(user.Profile)
+			identity.Audit(r.Context(), tx, now, identity.AuditEntry{Action: identity.AuditSignIn, Actor: party, Target: party, Detail: "password grant for client " + c.ID})
+		}
 		return nil
 	})
+	var refused *oauthFailure
+	if grant == "password" && errors.As(err, &refused) {
+		// The password was right, which must not go unnoticed.
+		if auditErr := s.Identity.AuditSignInFailure(r.Context(), user.Profile, "correct password, but the grant was refused for client "+c.ID); auditErr != nil {
+			err = auditErr
+		}
+	}
 	if err != nil {
 		s.tokenFailure(w, err)
 		return

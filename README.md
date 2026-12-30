@@ -33,6 +33,7 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 - UI configuration at `/api/public/config` and a health check at `/api/public/health`
 - Embedded React build via Go `embed`
 - Development mode with Vite proxy support
+- An audit log of sign-ins and security changes, with filters and export
 - Structured logging with `slog`
 - GitHub Actions for lint, test, and build
 
@@ -334,13 +335,48 @@ PostgreSQL gains a `pending_registrations` table on the first start after upgrad
 
 The API returns JSON errors with 401 for unauthenticated requests, 403 for unauthorized actions, and 409 for duplicate emails or removal of the last active admin.
 
+## Audit log
+
+The server keeps a record of security events in all three storage backends. Administrators can search, filter, and export it on the **Audit log** page.
+
+| Area | Events |
+| --- | --- |
+| Sign-in | Successful and failed sign-ins, including the password grant; sign-outs; sessions ended by a user or administrator |
+| Users | Created, changed, enabled, disabled, or deleted; role and resource permission changes |
+| Passwords | Changed, reset, or a reset link sent by an administrator; a wrong current password when changing it |
+| Clients | Created, changed, or deleted; secret rotated; permissions changed; registration tokens issued or revoked |
+| Access | Tokens, consents, and authorizations revoked, including automatic revocation when a code or refresh token is reused |
+| Signing keys | Created by `init` or rotated by `keys rotate` |
+
+Each entry holds the time, action, result, actor, target, a short detail, the client IP address, and the request ID, which also appears in the server's request log. An entry is saved in the same transaction as its change, so neither exists without the other. Signing keys are the exception: they are files, so their entry is saved just after the change.
+
+```yaml
+audit:
+  retention: 8760h # at least 24h, or 0 to keep entries forever
+```
+
+The environment variable is `APP_AUDIT_RETENTION`. The server deletes entries older than this once an hour. Nothing else deletes them, and the API and UI cannot change them. Someone with direct access to the storage still can, so export entries elsewhere if you need protection from that.
+
+**Personal data:** entries contain email addresses and IP addresses. They keep the email address an account had at the time, even after the account is changed or deleted, until retention removes them. Changes to an email address record the old and new address; for other profile and client fields, only the field names are recorded. Choose a retention period that fits your privacy obligations.
+
+**Not recorded:** passwords, tokens, secrets, and their hashes. A failed sign-in for an unknown account does not record what was typed, because people sometimes enter a password in the email field. Attempts refused by a rate limit, sessions that expire, and requests for a self-service reset link are not recorded either.
+
+**Behind a reverse proxy**, the IP address is the proxy's, because the server does not read forwarded addresses yet. Match the request ID with your proxy's logs instead: the server uses the `X-Request-Id` header when it is present.
+
+The endpoints need an administrator's browser session:
+
+- `GET /api/admin/audit?q=...&action=...&result=success|failure&from=...&to=...&page=1`, with RFC 3339 times; `from` is inclusive and `to` is exclusive
+- `GET /api/admin/audit/export?format=csv|json` with the same filters, for up to 50,000 entries at a time
+
+PostgreSQL gains an `audit_log` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
+
 ## Storage backends
 
 `internal/identity.Store` defines atomic `Read` and `Write` transactions over `ReadTx`/`Tx`. The identity service, API, and OIDC provider depend only on that interface, so the backend is selected purely through configuration and never touches handler or UI code. Set `storage.backend` to `json` (default), `postgres`, or `mongodb`.
 
 ### JSON file store (default)
 
-The default `FileStore` stores users, salted Argon2id password hashes, sessions, and all OIDC/OAuth protocol state in `data/identity.json`. Writes use a synced temporary file and atomic rename; an OS file lock serializes transactions across server and CLI processes. Failed transactions leave the previous file intact. The directory is mode 0700 and the identity file is mode 0600 on POSIX systems. The schema is versioned, and malformed/unsupported data fails closed. The data directory is ignored by Git and is never served as static content.
+The default `FileStore` stores users, salted Argon2id password hashes, sessions, and all OIDC/OAuth protocol state in `data/identity.json`. Writes use a synced temporary file and atomic rename; an OS file lock serializes transactions across server and CLI processes. Failed transactions leave the previous file intact. The [audit log](#audit-log) is kept beside it in `data/audit.jsonl`; back up and restore the two files together. The directory is mode 0700 and both files are mode 0600 on POSIX systems. The schema is versioned, and malformed/unsupported data fails closed. The data directory is ignored by Git and is never served as static content.
 
 Set `storage.dataDir` or pass `--data-dir /absolute/path`. Relative storage paths are resolved from the working directory (`--path` for `init`). Back up the directory as private application data. Login rate-limit counters are process-local and reset on restart; deployments with multiple replicas should use a shared database backend below along with a shared rate limiter.
 
@@ -447,7 +483,7 @@ Set `oidc.enabled: true` in `config.yaml` (or `APP_OIDC_ENABLED=true`) to serve 
 | `POST /token` | Code exchange; form-encoded, OAuth-shaped errors |
 | `GET`/`POST /userinfo` | Bearer-token claims, scope-gated |
 
-`./build/openid-connect-server init` provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` generates and activates a new key while keeping the retired one published in `/jwks` for verification of still-unexpired tokens. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
+`./build/openid-connect-server init` provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` needs access to the identity storage, to record the rotation in the audit log. It generates and activates a new key while keeping the retired one published in `/jwks` for verification of still-unexpired tokens. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
 
 Login/consent reuse the existing form-login flow: `/authorize` persists a short-lived transaction and a dedicated browser-binding cookie, then continues at `/oidc/continue` in the React app (a consent screen or an immediate redirect), independent of the admin console's session-authenticated pages. `prompt=none` requests never render UI — they redirect straight back to the relying party with a result or an `interaction_required`-style error. Consent is recorded per user/client/scope set at the client's current metadata revision; a metadata change invalidates prior consent.
 
@@ -493,7 +529,7 @@ The service rechecks admin authorization within the storage transaction. Respons
 
 Only active items can be revoked. Consumed codes, completed transactions, expired records, and obsolete consents have no revocation action; the API rechecks eligibility atomically and returns HTTP 409 if an item is no longer active. Revoking an active transaction cancels it; revoking an unused code prevents exchange. Revoking an access token blocks further UserInfo use. Revoking consent cancels current transactions, codes, and tokens for that user/client only; subsequent authorization requires a new consent decision. These mutations are atomic with protocol issuance; retries on an already-revoked record are harmless. Consent revocation preserves consumed/completed/expired history while cancelling active grants. Already-delivered signed ID tokens cannot be recalled; newly issued tokens record the ID-token expiry for display in record details.
 
-This is a view of retained protocol state, not a permanent audit log. Normal expiry cleanup and account/client security changes can remove records. Counts are current retained totals rather than lifetime traffic totals. Older records without creation or ID-token-expiry metadata display an unavailable timestamp.
+This is a view of retained protocol state; the [audit log](#audit-log) is the lasting record of security events. Normal expiry cleanup and account/client security changes can remove records. Counts are current retained totals rather than lifetime traffic totals. Older records without creation or ID-token-expiry metadata display an unavailable timestamp.
 
 ### Dynamic client registration
 

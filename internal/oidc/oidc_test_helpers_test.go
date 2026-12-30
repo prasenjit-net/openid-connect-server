@@ -4,9 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 )
 
@@ -87,4 +92,19 @@ func newTestFixture(t *testing.T, redirectURI string) *testFixture {
 		clientID: clientID, adminHash: login.Session.Hash, adminToken: login.Token, adminID: admin.ID,
 		redirectURI: redirectURI,
 	}
+}
+
+// testRequest builds the parts of a request that handlers read directly.
+type testRequest struct{ *http.Request }
+
+func newTestRequest(method, target string, form url.Values) *testRequest {
+	r := httptest.NewRequest(method, target, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return &testRequest{r}
+}
+func (r *testRequest) cookie(name, value string) { r.AddCookie(&http.Cookie{Name: name, Value: value}) }
+func (r *testRequest) param(name, value string) {
+	routes := chi.NewRouteContext()
+	routes.URLParams.Add(name, value)
+	r.Request = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, routes))
 }

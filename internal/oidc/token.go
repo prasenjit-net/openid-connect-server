@@ -89,6 +89,12 @@ func (s *Service) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		// Only an authenticated, correctly bound replay may revoke issued tokens.
 		// Commit the revocation; returning an error here would roll it back.
 		if record.Consumed {
+			for _, t := range tx.ListAccessTokens() {
+				if t.CodeHash == codeHash && !t.Revoked {
+					s.auditTokenRevoke(r.Context(), tx, identity.AuditSystem(), current, record.UserID, "authorization code reuse detected; tokens")
+					break
+				}
+			}
 			tx.RevokeAccessTokensForCode(codeHash)
 			replay = true
 			return nil

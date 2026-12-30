@@ -72,6 +72,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 		r.Put("/users/{id}/oauth-access", auth.oauthAccess)
 		r.Get("/logout-operations/{id}", auth.logoutOperation)
 		r.Post("/logout-deliveries/{id}/retry", auth.retryLogoutDelivery)
+		r.Get("/audit", auth.auditLog)
+		r.Get("/audit/export", auth.auditExport)
 		r.Get("/activity/overview", auth.overview)
 		r.Get("/activity/{kind}", auth.activity)
 		r.Post("/session-activity/{kind}/{id}/logout", auth.endSession)

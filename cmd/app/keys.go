@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
+	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/oidc"
 )
 
@@ -62,9 +63,25 @@ func runKeysRotate(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Reach the audit log first, so that a rotation is not left unrecorded.
+	cfg, err := config.Load(viper.GetViper())
+	if err != nil {
+		return err
+	}
+	store, err := identity.OpenStore(cmd.Context(), cfg.Storage.Options(cfg.Storage.DataDir))
+	if err != nil {
+		return fmt.Errorf("open identity storage to record the rotation: %w", err)
+	}
+	service, err := identity.NewService(store, cfg.Auth.SessionTTL)
+	if err != nil {
+		return err
+	}
 	record, err := keys.Rotate(cmd.Context())
 	if err != nil {
 		return err
+	}
+	if err := service.AuditSigningKey(cmd.Context(), identity.AuditKeyRotate, record.KID); err != nil {
+		return fmt.Errorf("the signing key was rotated to %s, but not recorded in the audit log: %w", record.KID, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Rotated to signing key %s (expires %s). The previous key remains published in /jwks until manually removed.\n", record.KID, record.NotAfter.Format(time.RFC3339))
 	return nil
