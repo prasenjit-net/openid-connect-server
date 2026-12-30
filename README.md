@@ -163,9 +163,9 @@ when OIDC is enabled; the server does not start with OIDC enabled and no key.
 - **Production:** set `APP_APP_ENV=production` and an HTTPS `APP_APP_URL`, and
   follow [HTTPS deployment](#https-deployment).
 
-### Compose example with PostgreSQL
+### Compose example with PostgreSQL and test email
 
-[compose.yaml](compose.yaml) runs the server with PostgreSQL for local evaluation:
+[compose.yaml](compose.yaml) runs the server with PostgreSQL and Mailpit, a test mail server, for local evaluation:
 
 ```sh
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"  # save this; later runs need the same value
@@ -177,6 +177,13 @@ Open `http://localhost:8080`, or set `HTTP_PORT` to use another port. The passwo
 becomes part of a connection URL, so use only URL-safe characters. The example
 connects to PostgreSQL without TLS over its private network, which the server
 only allows in development.
+
+Emails, such as password reset links, are caught by Mailpit and never delivered.
+Read them at `http://localhost:8025`, or set `MAILPIT_PORT` to use another port. To
+send real email, replace the `APP_EMAIL_` settings as described in
+[Email and password reset](#email-and-password-reset). Email needs a server version
+with password reset; add `--build` to `docker compose up` to run the code you have
+checked out instead of the published image.
 
 ## Configuration
 
