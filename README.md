@@ -273,6 +273,34 @@ To try it locally, run a test mail server such as Mailpit (`docker run -p 1025:1
 
 PostgreSQL gains a `password_resets` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
 
+## Self-registration
+
+People can create their own accounts when this is turned on. It is off by default, and separate from `oidc.registrationEnabled`, which lets client applications register.
+
+```yaml
+auth:
+  selfRegistration:
+    enabled: true
+    allowUnverifiedEmail: false
+```
+
+The environment variables are `APP_AUTH_SELFREGISTRATION_ENABLED` and `APP_AUTH_SELFREGISTRATION_ALLOWUNVERIFIEDEMAIL`.
+
+| `allowUnverifiedEmail` | Email configured | Result |
+| --- | --- | --- |
+| `false` | Yes | The user follows an emailed link and enters their password before the account is created |
+| `false` | No | Registration is unavailable; the server logs a warning at startup |
+| `true` | Yes or no | The account works immediately, with `email_verified` false |
+
+- New accounts are always regular users. Create the first administrator with `init` first; registration is refused until then.
+- Confirmation links work once and expire after 30 minutes. Until then no account exists and the address is not reserved.
+- With verification, the response does not reveal whether an address already has an account; its owner is emailed instead.
+- Requests are limited to 5 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
+
+**Risks of `allowUnverifiedEmail`:** anyone can register an address they do not own, which also stops its owner from registering it, and the page reveals which addresses have accounts. Applications must check the `email_verified` claim before trusting an email address.
+
+PostgreSQL gains a `pending_registrations` table on the first start after upgrading, with the same effect on downgrades as described above.
+
 ## Authentication and authorization
 
 - Users sign in with their email address and password. Email uniqueness is case-insensitive.
@@ -287,6 +315,7 @@ PostgreSQL gains a `password_resets` table on the first start after upgrading. E
 | --- | --- |
 | `GET /api/public/config`, `GET /api/public/health`, `GET /livez` | Public bootstrap/health information |
 | `POST /api/auth/login` | Public; JSON and same-origin checks; throttled |
+| `POST /api/auth/accounts`, `POST /api/auth/accounts/confirm` | Public when self-registration is available; JSON and same-origin checks; throttled |
 | `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm` | Public when email is configured; JSON and same-origin checks; throttled |
 | `GET /api/auth/session`, `POST /api/auth/logout` | Signed-in user |
 | `GET /api/user/profile`, `PUT /api/user/profile` | Own profile; editable claims and custom attributes |

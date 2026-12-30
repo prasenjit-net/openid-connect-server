@@ -41,6 +41,7 @@ type MongoStore struct {
 	logoutDeliveries         *mongo.Collection
 	logoutInteractions       *mongo.Collection
 	passwordResets           *mongo.Collection
+	pendingRegistrations     *mongo.Collection
 }
 
 func NewMongoStore(ctx context.Context, uri, database, dataDir string) (*MongoStore, error) {
@@ -80,6 +81,7 @@ func NewMongoStore(ctx context.Context, uri, database, dataDir string) (*MongoSt
 		logoutDeliveries:         db.Collection("logout_deliveries"),
 		logoutInteractions:       db.Collection("logout_interactions"),
 		passwordResets:           db.Collection("password_resets"),
+		pendingRegistrations:     db.Collection("pending_registrations"),
 	}
 
 	if err := s.ensureIndexes(ctx); err != nil {
@@ -164,6 +166,9 @@ func (s *MongoStore) ensureIndexes(ctx context.Context) error {
 
 		{s.passwordResets, mongo.IndexModel{Keys: bson.D{{Key: "userId", Value: 1}}}},
 		{s.passwordResets, mongo.IndexModel{Keys: bson.D{{Key: "expiresAt", Value: 1}}}},
+
+		{s.pendingRegistrations, mongo.IndexModel{Keys: bson.D{{Key: "email", Value: 1}}}},
+		{s.pendingRegistrations, mongo.IndexModel{Keys: bson.D{{Key: "expiresAt", Value: 1}}}},
 	}
 	for _, t := range targets {
 		if _, err := t.coll.Indexes().CreateOne(ctx, t.model); err != nil {

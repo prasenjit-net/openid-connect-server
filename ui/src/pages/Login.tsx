@@ -36,6 +36,6 @@ export default function LoginPage() {
         <button type="submit" className="btn btn-primary mt-1" disabled={busy || auth.loading}>{busy ? "Signing in…" : "Sign in"}</button>
         {ui.passwordReset && <Link to="/forgot-password" search={{ redirect }} className="self-center text-sm text-accent hover:underline">Forgot password?</Link>}
       </form>
-      <p className="mt-5 text-xs leading-relaxed text-ink-faint">Need an account? Contact your administrator.</p>
+      <p className="mt-5 text-xs leading-relaxed text-ink-faint">{ui.selfRegistration ? <>Need an account? <Link to="/create-account" search={{ redirect }} className="text-accent hover:underline">Create one</Link></> : "Need an account? Contact your administrator."}</p>
   </AuthCard>;
 }

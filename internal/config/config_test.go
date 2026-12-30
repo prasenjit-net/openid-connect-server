@@ -333,6 +333,26 @@ func TestEnvironmentAloneConfiguresDatabasesAndLists(t *testing.T) {
 	})
 }
 
+func TestSelfRegistrationAvailability(t *testing.T) {
+	for _, tc := range []struct{ enabled, unverified, email, available bool }{
+		{false, false, false, false},
+		{false, true, true, false},
+		{true, false, false, false},
+		{true, false, true, true},
+		{true, true, false, true},
+		{true, true, true, true},
+	} {
+		cfg := Default()
+		cfg.Auth.SelfRegistration = SelfRegistrationConfig{Enabled: tc.enabled, AllowUnverifiedEmail: tc.unverified}
+		if tc.email {
+			cfg.Email.Host = "smtp.example.com"
+		}
+		if cfg.SelfRegistrationAvailable() != tc.available || cfg.SelfRegistrationNeedsVerification() == tc.unverified {
+			t.Errorf("%+v: available=%t", tc, cfg.SelfRegistrationAvailable())
+		}
+	}
+}
+
 func TestEmailConfiguration(t *testing.T) {
 	for _, tc := range []struct {
 		name string

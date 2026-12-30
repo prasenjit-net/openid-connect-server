@@ -17,13 +17,16 @@ import (
 	"github.com/prasenjit-net/openid-connect-server/internal/version"
 )
 
-func newMailRig(t *testing.T) (authRig, *mailtest.Server) {
+func newMailRig(t *testing.T, configure ...func(*config.Config)) (authRig, *mailtest.Server) {
 	t.Helper()
 	rig := newAuthRig(t)
 	server := mailtest.Start(t, "none")
 	cfg := config.Default()
 	cfg.App.URL = "https://identity.example.com"
 	cfg.Email = config.EmailConfig{Host: "127.0.0.1", Port: server.Port, From: "identity@example.com", TLS: "none"}
+	for _, change := range configure {
+		change(&cfg)
+	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mail, err := accountmail.New(cfg, rig.service, logger)
 	if err != nil {
@@ -136,7 +139,7 @@ func TestExtendSignInRequestForPasswordReset(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/", nil)
 		req.AddCookie(&http.Cookie{Name: "ocs_authz_binding", Value: cookie})
 		rec := httptest.NewRecorder()
-		svc.ExtendForPasswordReset(rec, req, txnID, 15*time.Minute)
+		svc.ExtendForEmail(rec, req, txnID, 15*time.Minute)
 		return rec.Header().Get("Set-Cookie") != ""
 	}
 	at(9 * time.Minute)
