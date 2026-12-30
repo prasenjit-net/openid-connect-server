@@ -1,4 +1,4 @@
-# Example: the server with PostgreSQL, for trying out on one machine.
+# Example: the server with PostgreSQL and a test mail server, for trying out on one machine.
 # See "Run in a container" in README.md for the setup steps.
 services:
   server:
@@ -7,6 +7,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     environment:
       # Plain HTTP is only accepted in development. For a real deployment set
       # production, an https:// URL, and a verifying PostgreSQL sslMode.
@@ -16,6 +18,12 @@ services:
       APP_STORAGE_BACKEND: postgres
       APP_STORAGE_POSTGRES_DSN: postgres://openid:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/openid
       APP_STORAGE_POSTGRES_SSLMODE: disable
+      # Mailpit catches every email instead of delivering it. For real email,
+      # use your mail server's settings with starttls or tls.
+      APP_EMAIL_HOST: mailpit
+      APP_EMAIL_PORT: "1025"
+      APP_EMAIL_TLS: none
+      APP_EMAIL_FROM: OpenID Connect Server <identity@example.com>
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
     volumes:
@@ -39,6 +47,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    restart: unless-stopped
+
+  # Read the emails at http://localhost:8025. They are lost when it stops.
+  mailpit:
+    image: axllent/mailpit:v1.35
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
 volumes:
