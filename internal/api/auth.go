@@ -34,6 +34,7 @@ type authHandler struct {
 	mail                *accountmail.Service
 	resetLimiter        *loginLimiter
 	resetConfirmLimiter *loginLimiter
+	adminResetLimiter   *loginLimiter
 }
 
 const cookieName = identity.SessionCookieName

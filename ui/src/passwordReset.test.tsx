@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, type User } from "./lib/api";
 import { router } from "./router";
 
 const ui = vi.hoisted(() => ({ appName: "Test App", defaultTheme: "auto", passwordReset: true }));
@@ -70,5 +70,35 @@ describe("password reset", () => {
     setup("/reset-password");
     expect(await screen.findByRole("heading", { name: "This link no longer works" })).toBeInTheDocument();
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+});
+
+describe("administrator password reset", () => {
+  const admin: User = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", active: true, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
+  const person: User = { ...admin, id: "person", name: "Person", email: "person@example.com", role: "user" };
+  beforeEach(() => {
+    vi.spyOn(api, "session").mockResolvedValue({ user: admin, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+    vi.spyOn(api, "user").mockImplementation(async (id) => id === "admin" ? admin : person);
+  });
+  it("warns about signing the user out before sending", async () => {
+    const send = vi.spyOn(api, "sendPasswordReset").mockResolvedValue({ status: "accepted" });
+    setup("/users/person");
+    await userEvent.click(await screen.findByRole("button", { name: "Send password reset" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("signs them out of all devices");
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out and send link" }));
+    expect(send).toHaveBeenCalledWith("person");
+    expect(await screen.findByText(/A reset link is being emailed to person@example.com/)).toBeInTheDocument();
+  });
+  it("is disabled with a reason when email is not configured", async () => {
+    ui.passwordReset = false;
+    setup("/users/person");
+    expect(await screen.findByRole("button", { name: "Send password reset" })).toBeDisabled();
+    expect(screen.getByText("Configure email on the server to send password resets.")).toBeInTheDocument();
+  });
+  it("is not offered for the administrator's own account", async () => {
+    setup("/users/admin");
+    await screen.findByRole("heading", { name: "Delete user" });
+    expect(screen.queryByRole("button", { name: "Send password reset" })).not.toBeInTheDocument();
   });
 });

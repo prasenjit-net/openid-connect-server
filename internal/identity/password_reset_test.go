@@ -136,3 +136,98 @@ func TestPasswordResetNeedsAnActiveAccount(t *testing.T) {
 		t.Fatalf("disabled account: got %v", err)
 	}
 }
+
+func TestAdminPasswordResetRevokesAccessImmediately(t *testing.T) {
+	ctx := context.Background()
+	service, store := newResetService(t)
+	admin, err := service.Login(ctx, resetTestEmail, resetTestOriginal, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := service.CreateUser(ctx, admin.Session.Hash, UserInput{Name: "User", Email: "user@example.com"}, resetTestOriginal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.Login(ctx, user.Email, resetTestOriginal, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := store.Write(ctx, func(tx Tx) error {
+		tx.SaveRefreshFamily(RefreshFamily{ID: "family", ClientID: "client", UserID: user.ID, RetainUntil: now.Add(time.Hour)})
+		tx.SaveAccessToken(AccessToken{Hash: "access", ClientID: "client", UserID: user.ID, ExpiresAt: now.Add(time.Hour)})
+		tx.SaveConsent(Consent{UserID: user.ID, ClientID: "client", GrantedAt: now})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	earlier, _, err := service.CreatePasswordReset(ctx, user.Email, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A self-service request must leave everything alone.
+	if _, err := service.Authenticate(ctx, session.Session.Hash); err != nil {
+		t.Fatalf("self-service request ended the session: %v", err)
+	}
+
+	token, _, err := service.AdminCreatePasswordReset(ctx, admin.Session.Hash, user.ID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Authenticate(ctx, session.Session.Hash); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("session survived: %v", err)
+	}
+	if err := store.Read(ctx, func(tx ReadTx) error {
+		if family, err := tx.RefreshFamily("family"); err != nil || !family.Revoked {
+			t.Errorf("refresh family survived: %+v, %v", family, err)
+		}
+		if access, err := tx.AccessToken("access"); err == nil && !access.Revoked {
+			t.Error("access token survived")
+		}
+		if consent, err := tx.Consent(user.ID, "client"); err == nil && !consent.Revoked {
+			t.Error("app access survived")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResetPassword(ctx, earlier, resetTestChanged); !errors.Is(err, ErrResetLink) {
+		t.Errorf("earlier link survived: %v", err)
+	}
+	if _, err := service.ResetPassword(ctx, token, resetTestChanged); err != nil {
+		t.Errorf("new link does not work: %v", err)
+	}
+}
+
+func TestAdminPasswordResetRefusals(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newResetService(t)
+	admin, err := service.Login(ctx, resetTestEmail, resetTestOriginal, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := service.CreateUser(ctx, admin.Session.Hash, UserInput{Name: "User", Email: "user@example.com"}, resetTestOriginal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.Login(ctx, user.Email, resetTestOriginal, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.AdminCreatePasswordReset(ctx, session.Session.Hash, admin.User.ID, time.Minute); !errors.Is(err, ErrForbidden) {
+		t.Errorf("regular user: %v", err)
+	}
+	if _, _, err := service.AdminCreatePasswordReset(ctx, admin.Session.Hash, "missing", time.Minute); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing user: %v", err)
+	}
+	var validation ValidationError
+	if _, _, err := service.AdminCreatePasswordReset(ctx, admin.Session.Hash, admin.User.ID, time.Minute); !errors.As(err, &validation) {
+		t.Errorf("own account: %v", err)
+	}
+	if _, err := service.UpdateUser(ctx, admin.Session.Hash, user.ID, UserInput{Name: user.Name, Email: user.Email, Role: RoleUser}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.AdminCreatePasswordReset(ctx, admin.Session.Hash, user.ID, time.Minute); !errors.As(err, &validation) {
+		t.Errorf("disabled user: %v", err)
+	}
+}

@@ -136,6 +136,7 @@ export const api = {
   user: (id: string) => request<User>(`/api/admin/users/${encodeURIComponent(id)}`),
   createUser: (input: UserInput & { password: string }) => request<User>("/api/admin/users", { method: "POST", body: JSON.stringify(input) }),
   updateUser: (id: string, input: UserInput) => request<User>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
+  sendPasswordReset: (id: string) => request<{ status: string }>(`/api/admin/users/${encodeURIComponent(id)}/password-reset`, { method: "POST", body: "{}" }),
   deleteUser: (id: string) => request<void>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
   config: () => request<ServerConfig>("/api/public/config"),
   health: () => request<{ status: string; version: string }>("/api/public/health"),
