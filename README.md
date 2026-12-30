@@ -264,7 +264,8 @@ Set the mail password through `APP_EMAIL_PASSWORD`. Every setting has an environ
 
 - A link works once and expires after `auth.passwordResetTTL`. Any password, email, role, or status change also cancels a user's outstanding links. Only a hash of the link's token is stored.
 - A reset ends all of the user's sessions and revokes their connected app access, like a password change.
-- Requests get the same answer whether or not the account exists. They are limited to 3 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
+- Administrators can send a link from a user's detail page. This immediately ends that user's sessions and revokes their connected app access, without waiting for the link to be used or the email to arrive. Their old password keeps working until they choose a new one, so disable an account that may be compromised. Each user can be sent 3 links every 15 minutes.
+- Self-service requests get the same answer whether or not the account exists. They are limited to 3 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
 - When the user was signing in to an application, that request stays valid while they reset their password, up to 90 minutes after it began. They must open the link in the same browser to return to the application.
 - Emails are sent in the background and are not retried. Failures are logged as `send email failed`; the user can request another link.
 
@@ -291,6 +292,7 @@ PostgreSQL gains a `password_resets` table on the first start after upgrading. E
 | `GET /api/user/profile`, `PUT /api/user/profile` | Own profile; editable claims and custom attributes |
 | `POST /api/user/profile/password` | Own account; current password required |
 | `GET /api/admin/users`, `POST /api/admin/users` | Admin |
+| `POST /api/admin/users/{id}/password-reset` | Admin; needs email configured; throttled |
 | `GET /api/admin/users/{id}`, `PUT /api/admin/users/{id}`, `DELETE /api/admin/users/{id}` | Admin |
 
 The API returns JSON errors with 401 for unauthenticated requests, 403 for unauthorized actions, and 409 for duplicate emails or removal of the last active admin.

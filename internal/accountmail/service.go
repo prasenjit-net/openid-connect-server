@@ -71,11 +71,13 @@ func (s *Service) Run(ctx context.Context) {
 	wg.Wait()
 }
 
-func (s *Service) enqueue(kind string, job func(context.Context)) {
+func (s *Service) enqueue(kind string, job func(context.Context)) bool {
 	select {
 	case s.jobs <- job:
+		return true
 	default:
 		s.logger.Error("email queue is full; message dropped", "kind", kind)
+		return false
 	}
 }
 
@@ -98,6 +100,21 @@ func (s *Service) RequestReset(email, redirect string) {
 				"The link works once and expires in %s. Open it in the browser you were using to return to the application you were signing in to.\n\n"+
 				"If you did not ask for this, ignore this email. Your password has not changed.\n",
 				user.Name, s.appName, s.resetLink(token, redirect), minutes(s.resetTTL)),
+		})
+	})
+}
+
+// SendAdminReset emails a link created on an administrator's request. It
+// reports whether the email was queued, not whether it was delivered.
+func (s *Service) SendAdminReset(user identity.Profile, token string) bool {
+	return s.enqueue("admin_password_reset", func(ctx context.Context) {
+		s.deliver(ctx, "admin_password_reset", user, message{
+			to:      user.Email,
+			subject: "Reset your " + s.appName + " password",
+			body: fmt.Sprintf("Hello %s,\n\nAn administrator started a password reset for your %s account and signed you out of all devices. Use this link to choose a new password:\n\n%s\n\n"+
+				"The link works once and expires in %s. After that, ask your administrator for a new one.\n\n"+
+				"If you did not expect this, contact your administrator.\n",
+				user.Name, s.appName, s.resetLink(token, ""), minutes(s.resetTTL)),
 		})
 	})
 }

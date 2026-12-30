@@ -55,6 +55,44 @@ func (s *Service) CreatePasswordReset(ctx context.Context, email string, ttl tim
 	return token, owner, nil
 }
 
+// AdminCreatePasswordReset signs another user out everywhere, revokes their
+// grants, and returns the token for a new reset link. Their current password
+// keeps working until they choose a new one.
+func (s *Service) AdminCreatePasswordReset(ctx context.Context, adminHash, id string, ttl time.Duration) (string, Profile, error) {
+	token, err := randomToken()
+	if err != nil {
+		return "", Profile{}, err
+	}
+	now := s.now().UTC()
+	var owner Profile
+	err = s.store.Write(ctx, func(tx Tx) error {
+		admin, err := s.principal(tx, adminHash, true)
+		if err != nil {
+			return err
+		}
+		if admin.User.ID == id {
+			return ValidationError("Change your own password from your profile.")
+		}
+		user, err := tx.User(id)
+		if err != nil {
+			return err
+		}
+		if !user.Active {
+			return ValidationError("This account is disabled. Enable it before sending a password reset.")
+		}
+		// This also deletes earlier reset links, so it must precede the new one.
+		tx.DeleteUserSessions(id)
+		tx.PrunePasswordResets(now)
+		tx.SavePasswordReset(PasswordReset{Hash: SessionHash(token), UserID: id, CreatedAt: now, ExpiresAt: now.Add(ttl)})
+		owner = user.Profile
+		return nil
+	})
+	if err != nil {
+		return "", Profile{}, err
+	}
+	return token, owner, nil
+}
+
 func (s *Service) passwordResetUser(tx ReadTx, token string) (User, error) {
 	reset, err := tx.PasswordReset(SessionHash(token))
 	if errors.Is(err, ErrNotFound) || err == nil && !reset.ExpiresAt.After(s.now()) {

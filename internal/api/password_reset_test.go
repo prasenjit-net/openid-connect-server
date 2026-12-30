@@ -159,3 +159,44 @@ func TestExtendSignInRequestForPasswordReset(t *testing.T) {
 		t.Fatalf("request can be extended forever: %s", body)
 	}
 }
+
+func TestAdminPasswordReset(t *testing.T) {
+	rig, server := newMailRig(t)
+	admin := rig.login(t, "admin@example.com", testPassword)
+	user := profileFrom(t, rig.request(t, "POST", "/admin/users", map[string]any{"name": "User", "email": "user@example.com", "password": testPassword}, admin))
+	session := rig.login(t, "user@example.com", testPassword)
+	path := "/admin/users/" + user.ID + "/password-reset"
+
+	expectStatus(t, rig.request(t, "POST", path, map[string]any{}, browserSession{}), 401)
+	expectStatus(t, rig.request(t, "POST", path, map[string]any{}, session), 403)
+	expectStatus(t, rig.request(t, "POST", path, map[string]any{}, browserSession{cookie: admin.cookie}), 403)
+	expectStatus(t, rig.request(t, "GET", "/auth/session", nil, session), 200)
+
+	res := rig.request(t, "POST", path, map[string]any{}, admin)
+	expectStatus(t, res, http.StatusAccepted)
+	expectStatus(t, rig.request(t, "GET", "/auth/session", nil, session), 401)
+	mail := server.Next(t)
+	link := resetLinkPattern.FindStringSubmatch(mail.Body)
+	if link == nil || !strings.Contains(mail.Body, "An administrator started") || !strings.Contains(mail.To, "user@example.com") {
+		t.Fatalf("unexpected email %+v", mail)
+	}
+	if strings.Contains(res.Body.String(), link[2]) {
+		t.Fatal("the administrator received the link")
+	}
+	expectStatus(t, rig.request(t, "POST", "/auth/password-reset/confirm", map[string]string{"token": link[2], "password": "a brand new password"}, browserSession{}), 204)
+	rig.login(t, "user@example.com", "a brand new password")
+
+	for range 2 {
+		expectStatus(t, rig.request(t, "POST", path, map[string]any{}, admin), 202)
+	}
+	expectStatus(t, rig.request(t, "POST", path, map[string]any{}, admin), 429)
+}
+
+func TestAdminPasswordResetNeedsEmail(t *testing.T) {
+	rig := newAuthRig(t)
+	admin := rig.login(t, "admin@example.com", testPassword)
+	user := profileFrom(t, rig.request(t, "POST", "/admin/users", map[string]any{"name": "User", "email": "user@example.com", "password": testPassword}, admin))
+	session := rig.login(t, "user@example.com", testPassword)
+	expectStatus(t, rig.request(t, "POST", "/admin/users/"+user.ID+"/password-reset", map[string]any{}, admin), 409)
+	expectStatus(t, rig.request(t, "GET", "/auth/session", nil, session), 200)
+}
