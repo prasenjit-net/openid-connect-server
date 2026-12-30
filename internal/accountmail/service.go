@@ -18,6 +18,9 @@ const (
 	workers     = 4
 	queueSize   = 100
 	sendTimeout = 20 * time.Second
+
+	// ConfirmationTTL is how long the link confirming a new account works.
+	ConfirmationTTL = 30 * time.Minute
 )
 
 // Service prepares and sends account emails outside the requests that cause
@@ -119,6 +122,42 @@ func (s *Service) SendAdminReset(user identity.Profile, token string) bool {
 	})
 }
 
+// ConfirmRegistration emails a link that finishes creating an account, or tells
+// the owner of an existing account that someone tried to register its address.
+// Like RequestReset, it never reports which.
+func (s *Service) ConfirmRegistration(pending identity.PendingRegistration, redirect string) {
+	s.enqueue("confirm_registration", func(ctx context.Context) {
+		token, existing, err := s.identity.SavePendingRegistration(ctx, pending)
+		if errors.Is(err, identity.ErrConflict) {
+			if !existing.Active {
+				return
+			}
+			s.deliver(ctx, "existing_account", existing, message{
+				to:      existing.Email,
+				subject: "You already have an account with " + s.appName,
+				body: fmt.Sprintf("Hello %s,\n\nSomeone tried to create a %s account with this email address, but you already have one. Sign in here:\n\n%s\n\n"+
+					"If you forgot your password, choose \"Forgot password?\" on that page. If this was not you, ignore this email. Nothing has changed.\n",
+					existing.Name, s.appName, s.link("/login", "", redirect)),
+			})
+			return
+		}
+		if err != nil {
+			s.logger.Error("save registration failed", "error", err)
+			return
+		}
+		s.deliver(ctx, "confirm_registration", identity.Profile{Email: pending.Email}, message{
+			to:      pending.Email,
+			subject: "Confirm your " + s.appName + " account",
+			// The name is left out: anyone can enter one, which would let them
+			// send text of their choice to other people's addresses.
+			body: fmt.Sprintf("Hello,\n\nUse this link to confirm your email address and finish creating your %s account. You will need the password you chose:\n\n%s\n\n"+
+				"The link expires in %s. Open it in the browser you were using to return to the application you were signing in to.\n\n"+
+				"If you did not ask for an account, ignore this email. No account will be created.\n",
+				s.appName, s.link("/confirm-account", token, redirect), minutes(ConfirmationTTL)),
+		})
+	})
+}
+
 // PasswordChanged tells the owner about a completed password change.
 func (s *Service) PasswordChanged(user identity.Profile) {
 	s.enqueue("password_changed", func(ctx context.Context) {
@@ -139,14 +178,21 @@ func (s *Service) deliver(ctx context.Context, kind string, user identity.Profil
 	s.logger.Info("email sent", "kind", kind, "user_id", user.ID)
 }
 
-// resetLink uses configured, never request-derived, addresses. The token is in
-// the fragment, which browsers do not send to servers or in Referer headers.
 func (s *Service) resetLink(token, redirect string) string {
-	link := s.appURL + "/reset-password"
+	return s.link("/reset-password", token, redirect)
+}
+
+// link uses configured, never request-derived, addresses. The token is in
+// the fragment, which browsers do not send to servers or in Referer headers.
+func (s *Service) link(path, token, redirect string) string {
+	link := s.appURL + path
 	if redirect != "" && redirect != "/" {
 		link += "?" + url.Values{"redirect": {redirect}}.Encode()
 	}
-	return link + "#" + token
+	if token != "" {
+		link += "#" + token
+	}
+	return link
 }
 
 func minutes(d time.Duration) string { return fmt.Sprintf("%d minutes", int(d.Minutes())) }

@@ -1810,3 +1810,40 @@ func (p *postgresTx) PrunePasswordResets(now time.Time) {
 	_, err := p.exec(`DELETE FROM password_resets WHERE expires_at <= $1`, now)
 	p.fail(err)
 }
+
+// ---- Pending registrations ----
+
+func (p *postgresTx) PendingRegistration(hash string) (PendingRegistration, error) {
+	var v PendingRegistration
+	err := p.queryRow(`SELECT hash, name, email, password_hash, created_at, expires_at FROM pending_registrations WHERE hash = $1`, hash).
+		Scan(&v.Hash, &v.Name, &v.Email, &v.PasswordHash, &v.CreatedAt, &v.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PendingRegistration{}, ErrNotFound
+	}
+	return v, err
+}
+
+func (p *postgresTx) SavePendingRegistration(v PendingRegistration) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`INSERT INTO pending_registrations (hash, name, email, password_hash, created_at, expires_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+		v.Hash, v.Name, v.Email, v.PasswordHash, v.CreatedAt, v.ExpiresAt)
+	p.fail(err)
+}
+
+func (p *postgresTx) DeletePendingRegistrations(email string) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`DELETE FROM pending_registrations WHERE email = $1`, email)
+	p.fail(err)
+}
+
+func (p *postgresTx) PrunePendingRegistrations(now time.Time) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`DELETE FROM pending_registrations WHERE expires_at <= $1`, now)
+	p.fail(err)
+}

@@ -103,6 +103,7 @@ type ReadTx interface {
 	AccessToken(hash string) (AccessToken, error)
 	Consent(userID, clientID string) (Consent, error)
 	PasswordReset(hash string) (PasswordReset, error)
+	PendingRegistration(hash string) (PendingRegistration, error)
 }
 
 // Security mutations must invalidate protocol grants atomically: SaveClient and
@@ -151,6 +152,9 @@ type Tx interface {
 	PruneOIDCState(now time.Time)
 	SavePasswordReset(PasswordReset)
 	PrunePasswordResets(now time.Time)
+	SavePendingRegistration(PendingRegistration)
+	DeletePendingRegistrations(email string)
+	PrunePendingRegistrations(now time.Time)
 }
 
 // Refresh families and consumed credential hashes must be retained through their

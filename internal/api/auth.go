@@ -31,10 +31,12 @@ type authHandler struct {
 	limiter *loginLimiter
 	slots   chan struct{}
 	// mail is nil when email is not configured.
-	mail                *accountmail.Service
-	resetLimiter        *loginLimiter
-	resetConfirmLimiter *loginLimiter
-	adminResetLimiter   *loginLimiter
+	mail                   *accountmail.Service
+	resetLimiter           *loginLimiter
+	resetConfirmLimiter    *loginLimiter
+	adminResetLimiter      *loginLimiter
+	registerLimiter        *loginLimiter
+	registerConfirmLimiter *loginLimiter
 }
 
 const cookieName = identity.SessionCookieName
@@ -175,14 +177,7 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 		respondError(w, 429, "RATE_LIMITED", "Sign-in is busy. Try again shortly.")
 		return
 	}
-	result, err := h.service.Login(r.Context(), input.Email, input.Password, requestHash(r))
-	if err != nil {
-		h.failure(w, err)
-		return
-	}
-	_ = h.service.ObserveSession(r.Context(), result.Session.Hash, r.UserAgent())
-	h.cookie(w, result.Token, result.Session.ExpiresAt)
-	respondJSON(w, 200, sessionResponse(result.Principal))
+	h.signIn(w, r, input.Email, input.Password, http.StatusOK)
 }
 func (h *authHandler) session(w http.ResponseWriter, r *http.Request) {
 	if time.Since(current(r).Session.LastSeenAt) > time.Minute {

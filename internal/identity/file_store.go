@@ -16,6 +16,7 @@ const currentVersion = 5
 
 type FileStore struct{ path string }
 type fileState struct {
+	PendingRegistrations map[string]PendingRegistration     `json:"pendingRegistrations,omitempty"`
 	PasswordResets       map[string]PasswordReset           `json:"passwordResets,omitempty"`
 	LogoutOperations     map[string]LogoutOperation         `json:"logoutOperations,omitempty"`
 	AppSessions          map[string]AppSession              `json:"appSessions,omitempty"`

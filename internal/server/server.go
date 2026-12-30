@@ -61,6 +61,9 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	}
 	auth.ConfigureOAuthResources(cfg.OAuth.Resources)
 	auth.ConfigureLogoutURLs(cfg.App.Env == "development" || cfg.App.Env == "test")
+	if cfg.Auth.SelfRegistration.Enabled && !cfg.SelfRegistrationAvailable() {
+		logger.Warn("self-registration is unavailable: configure email, or set auth.selfRegistration.allowUnverifiedEmail")
+	}
 	mail, err := accountmail.New(cfg, auth, logger)
 	if err != nil {
 		return nil, fmt.Errorf("configure email: %w", err)

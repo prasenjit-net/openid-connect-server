@@ -51,11 +51,7 @@ func (h *authHandler) requestPasswordReset(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	redirect := localPath(in.Redirect)
-	if h.oidc != nil {
-		if target, err := url.Parse(redirect); err == nil && target.Path == "/oidc/continue" {
-			h.oidc.ExtendForPasswordReset(w, r, target.Query().Get("tx"), h.cfg.Auth.PasswordResetTTL)
-		}
-	}
+	h.extendSignInRequest(w, r, redirect, h.cfg.Auth.PasswordResetTTL)
 	h.mail.RequestReset(email, redirect)
 	respondJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
 }

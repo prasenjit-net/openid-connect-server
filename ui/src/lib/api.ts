@@ -12,6 +12,8 @@ export interface UiConfig {
   repoUrl?: string | null;
   /** True when the server can email password reset links. */
   passwordReset?: boolean;
+  /** True when people can create their own accounts. */
+  selfRegistration?: boolean;
 }
 
 export interface ServerConfig {
@@ -127,6 +129,8 @@ export const api = {
   rotateClientSecret: (id: string) => request<ClientResult>(`/api/admin/clients/${encodeURIComponent(id)}/secret`, { method: "POST", body: "{}" }),
   session: () => request<Session>("/api/auth/session"),
   login: (email: string, password: string) => request<Session>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  createAccount: (input: { name: string; email: string; password: string; redirect: string }) => request<Session | { status: "verification_required" }>("/api/auth/accounts", { method: "POST", body: JSON.stringify(input) }),
+  confirmAccount: (token: string, password: string) => request<Session>("/api/auth/accounts/confirm", { method: "POST", body: JSON.stringify({ token, password }) }),
   requestPasswordReset: (email: string, redirect: string) => request<{ status: string }>("/api/auth/password-reset", { method: "POST", body: JSON.stringify({ email, redirect }) }),
   resetPassword: (token: string, password: string) => request<void>("/api/auth/password-reset/confirm", { method: "POST", body: JSON.stringify({ token, password }) }),
   logout: () => request<void>("/api/auth/logout", { method: "POST", body: "{}" }),

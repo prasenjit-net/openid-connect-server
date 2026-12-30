@@ -72,16 +72,16 @@ func bindingMatches(txn identity.AuthzTransaction, bindingHash string) bool {
 }
 
 const (
-	// A little time to finish signing in after using a reset link at the last moment.
-	passwordResetGrace = 5 * time.Minute
-	// However many resets are requested, a sign-in request ends this long after it began.
+	// A little time to finish signing in after using an emailed link at the last moment.
+	emailLinkGrace = 5 * time.Minute
+	// However many emails are requested, a sign-in request ends this long after it began.
 	maxExtendedTransactionAge = 90 * time.Minute
 )
 
-// ExtendForPasswordReset keeps a pending sign-in request alive long enough to
-// receive a reset email. It only acts for the browser that started the request,
+// ExtendForEmail keeps a pending sign-in request alive long enough to
+// receive an account email. It only acts for the browser that started the request,
 // and runs before any account lookup so that it reveals nothing about one.
-func (s *Service) ExtendForPasswordReset(w http.ResponseWriter, r *http.Request, id string, resetTTL time.Duration) {
+func (s *Service) ExtendForEmail(w http.ResponseWriter, r *http.Request, id string, linkTTL time.Duration) {
 	cookie, err := r.Cookie(authzBindingCookieName)
 	if err != nil || cookie.Value == "" || id == "" {
 		return
@@ -94,7 +94,7 @@ func (s *Service) ExtendForPasswordReset(w http.ResponseWriter, r *http.Request,
 		if err != nil || txn.Revoked || txn.Consumed || !now.Before(txn.ExpiresAt) || !bindingMatches(txn, hashToken(cookie.Value)) {
 			return nil
 		}
-		until := now.Add(resetTTL + passwordResetGrace)
+		until := now.Add(linkTTL + emailLinkGrace)
 		if limit := txn.CreatedAt.Add(maxExtendedTransactionAge); until.After(limit) {
 			until = limit
 		}
@@ -108,7 +108,7 @@ func (s *Service) ExtendForPasswordReset(w http.ResponseWriter, r *http.Request,
 	if err != nil || !extended {
 		return
 	}
-	s.setBindingCookie(w, cookie.Value, resetTTL+passwordResetGrace)
+	s.setBindingCookie(w, cookie.Value, linkTTL+emailLinkGrace)
 }
 
 func (s *Service) setBindingCookie(w http.ResponseWriter, value string, lifetime time.Duration) {

@@ -43,6 +43,23 @@ type EmailConfig struct {
 
 func (e EmailConfig) Enabled() bool { return e.Host != "" }
 
+type SelfRegistrationConfig struct {
+	Enabled bool `mapstructure:"enabled" yaml:"enabled"`
+	// AllowUnverifiedEmail creates accounts without checking that the user
+	// controls the email address.
+	AllowUnverifiedEmail bool `mapstructure:"allowUnverifiedEmail" yaml:"allowUnverifiedEmail"`
+}
+
+// SelfRegistrationAvailable reports whether people can register. Without
+// permission to skip verification, that takes a mail server.
+func (c Config) SelfRegistrationAvailable() bool {
+	return c.Auth.SelfRegistration.Enabled && (c.Auth.SelfRegistration.AllowUnverifiedEmail || c.Email.Enabled())
+}
+
+func (c Config) SelfRegistrationNeedsVerification() bool {
+	return !c.Auth.SelfRegistration.AllowUnverifiedEmail
+}
+
 type OAuthConfig struct {
 	PasswordGrantEnabled bool                `mapstructure:"passwordGrantEnabled" yaml:"passwordGrantEnabled"`
 	RefreshTokensEnabled bool                `mapstructure:"refreshTokensEnabled" yaml:"refreshTokensEnabled"`
@@ -76,7 +93,10 @@ type AuthConfig struct {
 	SessionTTL time.Duration `mapstructure:"sessionTTL" yaml:"sessionTTL"`
 	// PasswordResetTTL is how long an emailed reset link works.
 	PasswordResetTTL time.Duration `mapstructure:"passwordResetTTL" yaml:"passwordResetTTL"`
-	CookieSecure     bool          `mapstructure:"cookieSecure" yaml:"cookieSecure"`
+	// SelfRegistration lets people create their own user accounts. It is
+	// unrelated to OIDC registration, which is for client applications.
+	SelfRegistration SelfRegistrationConfig `mapstructure:"selfRegistration" yaml:"selfRegistration"`
+	CookieSecure     bool                   `mapstructure:"cookieSecure" yaml:"cookieSecure"`
 }
 
 type AppConfig struct {
@@ -197,6 +217,8 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("auth.sessionTTL", defaults.Auth.SessionTTL)
 	v.SetDefault("auth.cookieSecure", defaults.Auth.CookieSecure)
 	v.SetDefault("auth.passwordResetTTL", defaults.Auth.PasswordResetTTL)
+	v.SetDefault("auth.selfRegistration.enabled", false)
+	v.SetDefault("auth.selfRegistration.allowUnverifiedEmail", false)
 	v.SetDefault("email.host", defaults.Email.Host)
 	v.SetDefault("email.port", defaults.Email.Port)
 	v.SetDefault("email.username", defaults.Email.Username)
@@ -528,6 +550,9 @@ auth:
   sessionTTL: 8h
   cookieSecure: false # development HTTP only; HTTPS enables Secure automatically
   passwordResetTTL: 15m # 5m to 1h; password reset needs the email settings below
+  selfRegistration:
+    enabled: false # let people create their own accounts, always as regular users
+    allowUnverifiedEmail: false # true skips email verification; required without email settings
 
 # Account emails and self-service password reset, off unless host is set.
 # Set the password through APP_EMAIL_PASSWORD rather than in this file.
