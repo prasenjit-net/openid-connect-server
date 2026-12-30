@@ -24,6 +24,9 @@ services:
       APP_EMAIL_PORT: "1025"
       APP_EMAIL_TLS: none
       APP_EMAIL_FROM: OpenID Connect Server <identity@example.com>
+      # Lets anyone who can open the server create a regular account, after
+      # confirming their email address. Remove it to turn registration off.
+      APP_AUTH_SELFREGISTRATION_ENABLED: "true"
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
     volumes:

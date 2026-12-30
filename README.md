@@ -178,7 +178,8 @@ becomes part of a connection URL, so use only URL-safe characters. The example
 connects to PostgreSQL without TLS over its private network, which the server
 only allows in development.
 
-Emails, such as password reset links, are caught by Mailpit and never delivered.
+The example lets people create their own accounts, which is off by default elsewhere.
+Emails, such as confirmation and password reset links, are caught by Mailpit and never delivered.
 Read them at `http://localhost:8025`, or set `MAILPIT_PORT` to use another port. To
 send real email, replace the `APP_EMAIL_` settings as described in
 [Email and password reset](#email-and-password-reset). Email needs a server version
