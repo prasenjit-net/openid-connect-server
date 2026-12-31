@@ -1,0 +1,2 @@
+ALTER TABLE sessions DROP COLUMN IF EXISTS address;
+ALTER TABLE audit_log DROP COLUMN IF EXISTS session_id;

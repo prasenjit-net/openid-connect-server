@@ -173,7 +173,7 @@ func (h *authHandler) authenticated(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(identity.WithAuditSession(r.Context(), p.Session.ID), principalKey{}, p)))
 	})
 }
 func (h *authHandler) admin(next http.Handler) http.Handler {

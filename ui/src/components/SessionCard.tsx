@@ -35,7 +35,7 @@ export default function SessionCard({ session, admin, onAction, onRetry }: Props
           {badges[session.status]}{session.current && <Badge tone="info">this browser</Badge>}
         </h2>
         <p className="mt-0.5 text-sm text-ink-muted">
-          {session.status === "active" ? <>Since {activityDate(session.createdAt)}, last seen {timeAgo(new Date(session.lastSeenAt).getTime())}. Ends {activityDate(session.expiresAt)} at the latest.</>
+          {session.status === "active" ? <>Since {activityDate(session.createdAt)}, last seen {timeAgo(new Date(session.lastSeenAt).getTime())}{session.address && ` from ${session.address}`}. Ends {activityDate(session.expiresAt)} at the latest.</>
             : session.status === "expired" ? <>Reached its time limit on {activityDate(session.expiresAt)}. Signed in since {activityDate(session.createdAt)}.</>
             : <><SessionEnd reason={session.reason} by={session.endedBy} /> on {activityDate(session.endedAt)}. Signed in since {activityDate(session.createdAt)}.</>}
         </p>
@@ -84,7 +84,9 @@ function Details({ session, apps, admin, className }: { session: SessionRecord; 
     <dl>
       <Detail label="Session ID">{session.id}</Detail>
       {session.device && <Detail label="Browser">{session.device}</Detail>}
+      {session.address && <Detail label="Last IP address">{session.address}</Detail>}
       {admin && <Detail label="Records"><Link to="/activity/records" search={{ q: session.id }} className="link">Requests and tokens of this session</Link></Detail>}
+      {admin && <Detail label="History"><Link to="/audit" search={{ q: session.id }} className="link">Entries in the audit log</Link></Detail>}
       {apps.map((app) => <Detail key={app.id} label={appName(app)}>
         Session with the app: {app.id}
         {app.notices.map((notice) => channelLabels[notice.channel] && <p key={notice.id}>{noticeText(notice, true)} ({activityDate(notice.at)}{!!notice.attempts && `, ${attempts(notice.attempts)}`})

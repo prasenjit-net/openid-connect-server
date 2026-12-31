@@ -45,6 +45,10 @@ func TestAuditLogAPI(t *testing.T) {
 	if got := rig.auditLog(t, "?q=USER@example&page=99", admin); got.Total != 1 || got.Page != 1 || got.Entries[0].Action != identity.AuditUserCreate {
 		t.Fatalf("search: %+v", got)
 	}
+	session := rig.auditLog(t, "?action=user.create", admin).Entries[0].SessionID
+	if got := rig.auditLog(t, "?q="+session, admin); session == "" || got.Total != 3 || got.Entries[2].Action != identity.AuditSignIn {
+		t.Fatalf("want the sign-in of the administrator and what they created in that session %q: %+v", session, got)
+	}
 	tomorrow := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 	if got := rig.auditLog(t, "?from="+tomorrow, admin); got.Total != 0 || got.Entries == nil {
 		t.Fatalf("future: %+v", got)
@@ -59,7 +63,7 @@ func TestAuditLogAPI(t *testing.T) {
 		t.Fatalf("headers: %v", res.Header())
 	}
 	rows, err := csv.NewReader(res.Body).ReadAll()
-	if err != nil || len(rows) != 6 {
+	if err != nil || len(rows) != 6 || rows[0][13] != "session_id" || rows[2][13] != session {
 		t.Fatalf("csv: %v %q", err, rows)
 	}
 	found := false

@@ -21,6 +21,8 @@ export interface SessionApp {
 /** A browser in which someone signed in. */
 export interface SessionRecord {
  id: string; userId: string; userName: string; status: Status; current: boolean; device?: string;
+ /** The IP address from which the browser was last seen. */
+ address?: string;
  createdAt: string; lastSeenAt: string; expiresAt: string; endedAt: string; reason?: string; endedBy?: SessionEnder;
  apps?: SessionApp[];
 }

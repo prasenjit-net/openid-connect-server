@@ -12,14 +12,14 @@ import (
 
 // ---- PostgreSQL ----
 
-const auditColumns = `id, at, action, result, actor_kind, actor_id, actor_name, target_kind, target_id, target_name, detail, address, request_id`
+const auditColumns = `id, at, action, result, actor_kind, actor_id, actor_name, target_kind, target_id, target_name, detail, address, request_id, session_id`
 
 func (p *postgresTx) AppendAudit(e AuditEntry) {
 	if p.poisoned() {
 		return
 	}
-	_, err := p.exec(`INSERT INTO audit_log (`+auditColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		e.ID, e.At, string(e.Action), e.Result, e.Actor.Kind, e.Actor.ID, e.Actor.Name, e.Target.Kind, e.Target.ID, e.Target.Name, e.Detail, e.Address, e.RequestID)
+	_, err := p.exec(`INSERT INTO audit_log (`+auditColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		e.ID, e.At, string(e.Action), e.Result, e.Actor.Kind, e.Actor.ID, e.Actor.Name, e.Target.Kind, e.Target.ID, e.Target.Name, e.Detail, e.Address, e.RequestID, e.SessionID)
 	p.fail(err)
 }
 
@@ -42,8 +42,8 @@ func postgresAuditWhere(f AuditFilter) (string, []any) {
 	if !f.To.IsZero() {
 		add("at < $%d", f.To)
 	}
-	if f.Query != "" {
-		add("strpos(lower(concat_ws(E'\\n', actor_id, actor_name, target_id, target_name, detail, address, request_id)), lower($%d::text)) > 0", f.Query)
+	for _, word := range strings.Fields(f.Query) {
+		add("strpos(lower(concat_ws(E'\\n', actor_id, actor_name, target_id, target_name, detail, address, request_id, session_id)), lower($%d::text)) > 0", word)
 	}
 	return " WHERE " + strings.Join(conditions, " AND "), args
 }
@@ -85,7 +85,7 @@ func (p *postgresTx) AuditEntries(f AuditFilter, offset, limit int) ([]AuditEntr
 	out := []AuditEntry{}
 	for rows.Next() {
 		var e AuditEntry
-		if err := rows.Scan(&e.ID, &e.At, &e.Action, &e.Result, &e.Actor.Kind, &e.Actor.ID, &e.Actor.Name, &e.Target.Kind, &e.Target.ID, &e.Target.Name, &e.Detail, &e.Address, &e.RequestID); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.Action, &e.Result, &e.Actor.Kind, &e.Actor.ID, &e.Actor.Name, &e.Target.Kind, &e.Target.ID, &e.Target.Name, &e.Detail, &e.Address, &e.RequestID, &e.SessionID); err != nil {
 			return nil, err
 		}
 		e.At = e.At.UTC()
@@ -111,6 +111,7 @@ type auditDoc struct {
 	Detail    string      `bson:"detail,omitempty"`
 	Address   string      `bson:"address,omitempty"`
 	RequestID string      `bson:"requestId,omitempty"`
+	SessionID string      `bson:"sessionId,omitempty"`
 }
 
 func (m *mongoTx) AppendAudit(e AuditEntry) {
@@ -139,13 +140,17 @@ func mongoAuditFilter(f AuditFilter) bson.D {
 	if len(at) > 0 {
 		filter = append(filter, bson.E{Key: "at", Value: at})
 	}
-	if f.Query != "" {
-		pattern := bson.Regex{Pattern: regexp.QuoteMeta(f.Query), Options: "i"}
+	words := bson.A{}
+	for _, word := range strings.Fields(f.Query) {
+		pattern := bson.Regex{Pattern: regexp.QuoteMeta(word), Options: "i"}
 		any := bson.A{}
-		for _, field := range []string{"actor.id", "actor.name", "target.id", "target.name", "detail", "address", "requestId"} {
+		for _, field := range []string{"actor.id", "actor.name", "target.id", "target.name", "detail", "address", "requestId", "sessionId"} {
 			any = append(any, bson.D{{Key: field, Value: pattern}})
 		}
-		filter = append(filter, bson.E{Key: "$or", Value: any})
+		words = append(words, bson.D{{Key: "$or", Value: any}})
+	}
+	if len(words) > 0 {
+		filter = append(filter, bson.E{Key: "$and", Value: words})
 	}
 	return filter
 }

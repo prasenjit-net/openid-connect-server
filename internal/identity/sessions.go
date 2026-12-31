@@ -252,6 +252,7 @@ type SessionActivity struct {
 	Status      string          `json:"status"`
 	Current     bool            `json:"current"`
 	Device      string          `json:"device,omitempty"`
+	Address     string          `json:"address,omitempty"`
 	CreatedAt   time.Time       `json:"createdAt"`
 	LastSeenAt  time.Time       `json:"lastSeenAt"`
 	ExpiresAt   time.Time       `json:"expiresAt"`
@@ -347,7 +348,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 			if opts.Status != "" && r.Status != opts.Status && !slices.ContainsFunc(r.Apps, func(a SessionApp) bool { return a.told(opts.Status) }) {
 				return
 			}
-			fields := []string{r.ID, r.UserID, r.UserName, r.ClientID, r.ClientName, r.OPSessionID, r.Device}
+			fields := []string{r.ID, r.UserID, r.UserName, r.ClientID, r.ClientName, r.OPSessionID, r.Device, r.Address}
 			for _, a := range r.Apps {
 				fields = append(fields, a.ID, a.ClientID, a.ClientName)
 			}
@@ -370,7 +371,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				if v.EndReason == "expired" || (v.EndedAt.IsZero() && !now.Before(v.ExpiresAt)) {
 					status = "expired"
 				}
-				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx, enders[v.ID], v.EndReason, v.UserID, admin), Apps: apps[v.ID], AppCount: len(apps[v.ID])}
+				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, Address: v.Address, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx, enders[v.ID], v.EndReason, v.UserID, admin), Apps: apps[v.ID], AppCount: len(apps[v.ID])}
 				add(r)
 			}
 		case "app-sessions":
@@ -511,7 +512,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 					return ErrNotFound
 				}
 				if v.EndedAt.IsZero() {
-					s.audit(ctx, tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, v.UserID), "one session"+offline)
+					s.audit(WithAuditSession(ctx, v.ID), tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, v.UserID), "one session"+offline)
 				}
 				tx.EndSession(id, p.User.ID, reason, now)
 				targets = append(targets, id)
@@ -543,7 +544,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 				return ErrNotFound
 			}
 			if a.EndedAt.IsZero() {
-				s.audit(ctx, tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, a.UserID), "app session with "+auditClientByID(tx, a.ClientID).Name+offline)
+				s.audit(WithAuditSession(ctx, a.OPSessionID), tx, AuditUser(p.User), AuditSessionEnd, AuditUserByID(tx, a.UserID), "app session with "+auditClientByID(tx, a.ClientID).Name+offline)
 			}
 			tx.EndAppSession(id, p.User.ID, reason, now)
 			targets = append(targets, id)
@@ -627,6 +628,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 	})
 }
 
+// ObserveSession notes when, with which browser and from where a session was used.
 func (s *Service) ObserveSession(ctx context.Context, hash, device string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
 		v, e := tx.Session(hash)
@@ -637,7 +639,7 @@ func (s *Service) ObserveSession(ctx context.Context, hash, device string) error
 		if len(device) > 160 {
 			device = device[:160]
 		}
-		v.Device = device
+		v.Device, v.Address = device, requestAddress(ctx)
 		tx.SaveSession(v)
 		return nil
 	})

@@ -269,6 +269,7 @@ type sessionDoc struct {
 	ID         string     `bson:"id"`
 	UserID     string     `bson:"userId"`
 	Device     string     `bson:"device,omitempty"`
+	Address    string     `bson:"address,omitempty"`
 	CSRF       string     `bson:"csrf,omitempty"`
 	CreatedAt  time.Time  `bson:"createdAt"`
 	LastSeenAt time.Time  `bson:"lastSeenAt"`
@@ -279,7 +280,7 @@ type sessionDoc struct {
 }
 
 func sessionToDoc(s Session) sessionDoc {
-	d := sessionDoc{Hash: s.Hash, ID: s.ID, UserID: s.UserID, Device: s.Device, CSRF: s.CSRF, CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt, ExpiresAt: s.ExpiresAt, EndReason: s.EndReason}
+	d := sessionDoc{Hash: s.Hash, ID: s.ID, UserID: s.UserID, Device: s.Device, Address: s.Address, CSRF: s.CSRF, CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt, ExpiresAt: s.ExpiresAt, EndReason: s.EndReason}
 	if !s.AuthTime.IsZero() {
 		d.AuthTime = &s.AuthTime
 	}
@@ -290,7 +291,7 @@ func sessionToDoc(s Session) sessionDoc {
 }
 
 func docToSession(d sessionDoc) Session {
-	s := Session{Hash: d.Hash, ID: d.ID, UserID: d.UserID, Device: d.Device, CSRF: d.CSRF, CreatedAt: d.CreatedAt, LastSeenAt: d.LastSeenAt, ExpiresAt: d.ExpiresAt, EndReason: d.EndReason}
+	s := Session{Hash: d.Hash, ID: d.ID, UserID: d.UserID, Device: d.Device, Address: d.Address, CSRF: d.CSRF, CreatedAt: d.CreatedAt, LastSeenAt: d.LastSeenAt, ExpiresAt: d.ExpiresAt, EndReason: d.EndReason}
 	if d.AuthTime != nil {
 		s.AuthTime = *d.AuthTime
 	}

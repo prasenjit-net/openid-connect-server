@@ -180,6 +180,7 @@ describe("admin activity monitoring", () => {
   expect(tokens).toMatch(/^Live tokens: 3, newest from/);
   expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", "/activity/records?kind=tokens&status=active&q=alice%40example.com+Portal");
   expect(screen.getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/sessions?q=s1");
+  expect(screen.getByRole("link", { name: "Entries in the audit log" })).toHaveAttribute("href", "/audit?q=portal+alice%40example.com");
   expect(history.location.search).toBe("");
  });
  it("shows everything that ends before ending it, and what is left after", async () => {
@@ -289,9 +290,10 @@ describe("admin activity monitoring", () => {
   setup("/activity/access");
   expect(await screen.findByRole("heading", { name: "Nightly Sync to https://api.example.test" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Nightly Sync\s*https:\/\/api.example.test\s*15 live tokens/ })).toBeInTheDocument();
-  expect(facts()).toHaveLength(2); // nobody signs in, so there is nothing about that
+  expect(facts()).toHaveLength(3); // nobody signs in, so there is nothing about that
   expect(facts()[1]).toMatch(/^Live tokens: 15, newest from .*For read\./);
   expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", `/activity/records?kind=tokens&status=active&q=sync&grantType=client_credentials&audience=${encodeURIComponent("https://api.example.test")}`);
+  expect(screen.getByRole("link", { name: "Entries in the audit log" })).toHaveAttribute("href", "/audit?q=sync");
   await userEvent.click(screen.getByRole("button", { name: "End all access" }));
   expect(await screen.findByText(/Nightly Sync can get another one with its own credentials/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "its permissions" })).toHaveAttribute("href", "/clients/sync?tab=permissions");

@@ -24,7 +24,7 @@ export default function SignInRequestsPage() {
   const { data } = query;
   const minutes = data && Math.max(1, Math.round(data.keptSeconds / 60));
   return <div className="flex flex-col gap-5">
-    <p className="max-w-prose text-ink-muted">Each time an app sent someone here to sign in: what it is waiting for, or how it ended. This is not a history, because a request is removed {minutes ? `about ${minutes === 1 ? "a minute" : `${minutes} minutes`}` : "soon"} after it began. The <Link to="/audit" search={{ action: "user.sign_in" }} className="link">audit log</Link> keeps sign-ins for longer.</p>
+    <p className="max-w-prose text-ink-muted">Each time an app sent someone here to sign in: what it is waiting for, or how it ended. This is not a history, because a request is removed {minutes ? `about ${minutes === 1 ? "a minute" : `${minutes} minutes`}` : "soon"} after it began. The audit log keeps <Link to="/audit" search={{ action: "consent.grant" }} className="link">approvals</Link> and <Link to="/audit" search={{ action: "consent.refuse" }} className="link">refusals</Link> for longer.</p>
     <div className="flex flex-wrap gap-3">
       <input className="input max-w-sm min-w-56 flex-1" type="search" aria-label="Search sign-in requests" placeholder="Person or app" maxLength={254} {...searchBox} />
       <select className="input w-auto" aria-label="State" value={status} onChange={(event) => go({ status: event.target.value })}>

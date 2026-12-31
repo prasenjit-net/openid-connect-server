@@ -149,6 +149,13 @@ export class AdminClient {
     return res.json();
   }
 
+  /** The newest entries of the audit log that match, newest first. */
+  async auditLog(filters: { q?: string; action?: string }): Promise<{ action: string; detail?: string; sessionId?: string }[]> {
+    const res = await this.ctx.get("/api/admin/audit", { params: filters });
+    if (res.status() !== 200) throw new Error(`auditLog failed: ${res.status()} ${await res.text()}`);
+    return (await res.json()).entries;
+  }
+
   async listActivity(kind: "transactions" | "codes" | "tokens" | "consents" | "refresh", query: Record<string, string> = {}): Promise<{ records: ActivityRecord[]; [key: string]: unknown }> {
     const qs = new URLSearchParams(query).toString();
     const res = await this.ctx.get(`/api/admin/activity/${kind}${qs ? `?${qs}` : ""}`);

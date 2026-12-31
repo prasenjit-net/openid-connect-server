@@ -60,8 +60,8 @@ There's no real third-party relying party to redirect to. Most specs use `https:
 | `logout-sessions.spec.ts` | Two real local RPs with independent JWT validation; local versus shared logout, the sessions page with each app and whether it confirmed, second-device isolation, desktop/mobile screenshots (requires a development/test provider that permits loopback RPs) |
 | `discovery.spec.ts` | OIDC and OAuth metadata agree with configured grant flags; JWKS contains only public material; protocol methods never fall through to the SPA |
 | `authorization-code-flow.spec.ts` | The golden path: login → consent → redirect → code exchange → **independently signature-verified** ID token → UserInfo |
-| `consent-deny.spec.ts` | Denial still redirects the RP back with `error=access_denied`, and administrators see the request as refused |
-| `sign-in-requests.spec.ts` | An administrator follows a request in the console from the app to its end, with a declined scope, and cancels another one that waits for approval, which the person can then not complete |
+| `consent-deny.spec.ts` | Denial still redirects the RP back with `error=access_denied`, and administrators see the request as refused, also in the audit log |
+| `sign-in-requests.spec.ts` | An administrator follows a request in the console from the app to its end, with a declined scope, and from the approval in the audit log to the browser session, and cancels another one that waits for approval, which the person can then not complete |
 | `invalid-requests.spec.ts` | Unknown client / unregistered redirect_uri / duplicate params render an error page directly, never a redirect |
 | `pkce-enforcement.spec.ts` | Missing/`plain`/empty `code_challenge_method` all rejected — S256 only |
 | `code-replay.spec.ts` | A reused code fails, revokes the token from the original exchange and is reported on the Overview; concurrent exchange of one code yields exactly one success |
