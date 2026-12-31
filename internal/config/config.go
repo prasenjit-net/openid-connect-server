@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/spf13/viper"
 )
@@ -130,6 +131,9 @@ type ServerConfig struct {
 	WriteTimeout    time.Duration `mapstructure:"writeTimeout" yaml:"writeTimeout"`
 	IdleTimeout     time.Duration `mapstructure:"idleTimeout" yaml:"idleTimeout"`
 	ShutdownTimeout time.Duration `mapstructure:"shutdownTimeout" yaml:"shutdownTimeout"`
+	// TrustedProxies are the CIDR ranges whose X-Forwarded-For header is
+	// believed. Empty means the header is always ignored.
+	TrustedProxies []string `mapstructure:"trustedProxies" yaml:"trustedProxies"`
 }
 
 type LoggingConfig struct {
@@ -266,6 +270,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("server.writeTimeout", defaults.Server.WriteTimeout)
 	v.SetDefault("server.idleTimeout", defaults.Server.IdleTimeout)
 	v.SetDefault("server.shutdownTimeout", defaults.Server.ShutdownTimeout)
+	v.SetDefault("server.trustedProxies", []string{})
 	v.SetDefault("logging.level", defaults.Logging.Level)
 	v.SetDefault("logging.format", defaults.Logging.Format)
 	v.SetDefault("metrics.enabled", defaults.Metrics.Enabled)
@@ -305,6 +310,9 @@ func Load(v *viper.Viper) (Config, error) {
 	}
 	if cfg.Metrics.Enabled && (cfg.Metrics.Port < 1 || cfg.Metrics.Port > 65535 || cfg.Metrics.Port == cfg.Server.Port) {
 		return Config{}, fmt.Errorf("metrics.port must be between 1 and 65535, and different from server.port")
+	}
+	if _, err := clientaddr.ParseTrusted(cfg.Server.TrustedProxies); err != nil {
+		return Config{}, fmt.Errorf("server.trustedProxies: %w", err)
 	}
 	if cfg.Storage.DataDir == "" {
 		return Config{}, fmt.Errorf("storage.dataDir is required")
@@ -553,6 +561,7 @@ server:
   writeTimeout: 15s
   idleTimeout: 60s
   shutdownTimeout: 10s
+  # trustedProxies: [10.0.0.5/32] # reverse proxies that set X-Forwarded-For
 
 logging:
   level: info

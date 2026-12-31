@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
@@ -25,7 +26,7 @@ func (h *authHandler) register(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if !h.registerLimiter.allow(clientIP(r), strings.ToLower(strings.TrimSpace(in.Email))) {
+	if !h.registerLimiter.allow(clientaddr.From(r), strings.ToLower(strings.TrimSpace(in.Email))) {
 		w.Header().Set("Retry-After", "900")
 		respondError(w, 429, "RATE_LIMITED", "Too many attempts to create an account. Try again in 15 minutes.")
 		return
@@ -66,7 +67,7 @@ func (h *authHandler) confirmRegistration(w http.ResponseWriter, r *http.Request
 	if !decode(w, r, &in) {
 		return
 	}
-	if !h.registerConfirmLimiter.allow(clientIP(r), in.Token) {
+	if !h.registerConfirmLimiter.allow(clientaddr.From(r), in.Token) {
 		w.Header().Set("Retry-After", "900")
 		respondError(w, 429, "RATE_LIMITED", "Too many attempts. Try again in 15 minutes.")
 		return

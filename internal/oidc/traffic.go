@@ -1,22 +1,14 @@
 package oidc
 
 import (
-	"net"
 	"net/http"
 	"time"
+
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 )
 
-// Use the peer address, never attacker-controlled forwarding headers. Deployments
-// behind a proxy should also apply per-source limits at their trusted edge.
-func requestSource(r *http.Request) string {
-	source, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return source
-}
 func (s *Service) allowTraffic(w http.ResponseWriter, r *http.Request, endpoint string) bool {
-	if s.trafficLimiter.take(endpoint+"|"+requestSource(r), 240, time.Minute) {
+	if s.trafficLimiter.take(endpoint+"|"+clientaddr.From(r), 240, time.Minute) {
 		return true
 	}
 	w.Header().Set("Retry-After", "60")

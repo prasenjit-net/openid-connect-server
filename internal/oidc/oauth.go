@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
@@ -312,7 +313,7 @@ func (s *Service) issueResourceToken(w http.ResponseWriter, r *http.Request, for
 			writeOAuthError(w, 400, "invalid_request", "username and password are required.")
 			return
 		}
-		for _, key := range []string{"all", "peer:" + requestSource(r), "client:" + c.ID, "account:" + identity.SessionHash(strings.ToLower(strings.TrimSpace(form.Get("username"))))} {
+		for _, key := range []string{"all", "peer:" + clientaddr.From(r), "client:" + c.ID, "account:" + identity.SessionHash(strings.ToLower(strings.TrimSpace(form.Get("username"))))} {
 			if !s.passwordLimiter.take(key, 30, 15*time.Minute) {
 				w.Header().Set("Retry-After", "900")
 				writeOAuthError(w, 429, "temporarily_unavailable", "Too many password requests.")
