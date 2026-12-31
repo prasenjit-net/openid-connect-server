@@ -19,6 +19,7 @@ import (
 	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 	"github.com/prasenjit-net/openid-connect-server/internal/oidc"
 )
 
@@ -30,6 +31,8 @@ type authHandler struct {
 	logger  *slog.Logger
 	limiter *loginLimiter
 	slots   chan struct{}
+	// metrics is nil when metrics are off.
+	metrics *metrics.Metrics
 	// mail is nil when email is not configured.
 	mail                   *accountmail.Service
 	resetLimiter           *loginLimiter

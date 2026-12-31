@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
 
 var errInvalidGrant = errors.New("invalid or expired authorization code")
@@ -27,10 +29,15 @@ type tokenResponse struct {
 // rule), and every response is an OAuth-shaped error or a no-store token
 // response — never internal/api's management JSON envelope.
 func (s *Service) TokenHandler(w http.ResponseWriter, r *http.Request) {
-	form, client, ok := s.oauthRequest(w, r)
-	if !ok {
-		return
+	recorder := &tokenRecorder{ResponseWriter: w, result: metrics.ResultSuccess}
+	form, client, ok := s.oauthRequest(recorder, r)
+	if ok {
+		s.issueTokens(recorder, r, form, client)
 	}
+	s.Metrics.TokenRequest(form.Get("grant_type"), recorder.result)
+}
+
+func (s *Service) issueTokens(w http.ResponseWriter, r *http.Request, form url.Values, client identity.ProtocolClient) {
 	switch form.Get("grant_type") {
 	case "authorization_code":
 	case "client_credentials":

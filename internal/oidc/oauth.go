@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
 
 type oauthFailure struct{ code, description string }
@@ -24,6 +25,9 @@ func (s *Service) tokenFailure(w http.ResponseWriter, err error) {
 	}
 	writeOAuthError(w, 503, "server_error", "Unable to complete token operation.")
 }
+
+// oauthRequest authenticates the calling client. When it refuses the request it
+// has answered it, and still returns the form if that could be read.
 func (s *Service) oauthRequest(w http.ResponseWriter, r *http.Request) (url.Values, identity.ProtocolClient, bool) {
 	if !s.allowTraffic(w, r, r.URL.Path) {
 		return nil, identity.ProtocolClient{}, false
@@ -46,7 +50,7 @@ func (s *Service) oauthRequest(w http.ResponseWriter, r *http.Request) (url.Valu
 	if err != nil {
 		if errors.Is(err, ErrClientAuthUnavailable) {
 			writeOAuthError(w, 503, "server_error", "Client authentication is temporarily unavailable.")
-			return nil, c, false
+			return form, c, false
 		}
 		status := 401
 		code := "invalid_client"
@@ -62,7 +66,7 @@ func (s *Service) oauthRequest(w http.ResponseWriter, r *http.Request) (url.Valu
 			w.Header().Set("WWW-Authenticate", `Basic realm="oauth"`)
 		}
 		writeOAuthError(w, status, code, "Client authentication failed.")
-		return nil, c, false
+		return form, c, false
 	}
 	return form, c, true
 }
@@ -273,6 +277,17 @@ func (s *Service) resourceGrant(tx identity.ReadTx, c identity.ClientRecord, gra
 	}
 	return aud, scopes, nil
 }
+func passwordGrantResult(err error) string {
+	var refused *oauthFailure
+	switch {
+	case err == nil:
+		return metrics.ResultSuccess
+	case errors.As(err, &refused):
+		return metrics.ResultFailure
+	default:
+		return metrics.ResultError
+	}
+}
 func (s *Service) issueResourceToken(w http.ResponseWriter, r *http.Request, form url.Values, c identity.ProtocolClient) {
 	grant := form.Get("grant_type")
 	var user identity.User
@@ -312,6 +327,8 @@ func (s *Service) issueResourceToken(w http.ResponseWriter, r *http.Request, for
 			writeOAuthError(w, 429, "temporarily_unavailable", "Password verification is busy.")
 			return
 		}
+		// err holds the final outcome by the time this function returns.
+		defer func() { s.Metrics.SignIn(metrics.SignInPasswordGrant, passwordGrantResult(err)) }()
 		user, err = s.Identity.VerifyOAuthPassword(r.Context(), c.ID, form.Get("username"), form.Get("password"))
 		form.Del("password")
 		if err != nil {

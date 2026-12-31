@@ -36,7 +36,7 @@ func newMailRig(t *testing.T, configure ...func(*config.Config)) (authRig, *mail
 	done := make(chan struct{})
 	go func() { mail.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
-	rig.handler = NewRouter(cfg, logger, version.Current(), rig.service, nil, mail)
+	rig.handler = NewRouter(cfg, logger, version.Current(), rig.service, nil, mail, nil)
 	return rig, server
 }
 

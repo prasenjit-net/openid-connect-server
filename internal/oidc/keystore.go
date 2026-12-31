@@ -274,6 +274,17 @@ func (k *KeyStore) ActiveKID() string {
 	return k.active.record.KID
 }
 
+// ActiveExpiry is when the key in use stops being able to sign. It is zero
+// before Load.
+func (k *KeyStore) ActiveExpiry() time.Time {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	if k.active == nil {
+		return time.Time{}
+	}
+	return k.active.cert.NotAfter
+}
+
 // PublicJWKS returns the provider's public signing keys only; private
 // material is never included, per OIDC_IMPLEMENTATION_PLAN.md section 5.
 func (k *KeyStore) PublicJWKS() jose.JSONWebKeySet {

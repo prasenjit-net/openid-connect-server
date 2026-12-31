@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
 
 // Config carries the resolved, validated OIDC settings a Service needs at
@@ -42,6 +43,8 @@ type Service struct {
 	Keys             *KeyStore
 	Config           Config
 	Now              func() time.Time
+	// Metrics is nil when metrics are off.
+	Metrics *metrics.Metrics
 
 	clientAuthLimiter *clientAuthLimiter
 	trafficLimiter    *clientAuthLimiter

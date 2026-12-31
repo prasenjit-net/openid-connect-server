@@ -25,6 +25,7 @@ type Config struct {
 	App     AppConfig     `mapstructure:"app" yaml:"app"`
 	Server  ServerConfig  `mapstructure:"server" yaml:"server"`
 	Logging LoggingConfig `mapstructure:"logging" yaml:"logging"`
+	Metrics MetricsConfig `mapstructure:"metrics" yaml:"metrics"`
 	UI      UIConfig      `mapstructure:"ui" yaml:"ui"`
 	OIDC    OIDCConfig    `mapstructure:"oidc" yaml:"oidc"`
 	Email   EmailConfig   `mapstructure:"email" yaml:"email"`
@@ -136,6 +137,16 @@ type LoggingConfig struct {
 	Format string `mapstructure:"format" yaml:"format"`
 }
 
+// MetricsConfig serves Prometheus metrics. They always have their own address,
+// so exposing the main server never exposes them too.
+type MetricsConfig struct {
+	Enabled bool   `mapstructure:"enabled" yaml:"enabled"`
+	Host    string `mapstructure:"host" yaml:"host"`
+	Port    int    `mapstructure:"port" yaml:"port"`
+}
+
+func (m MetricsConfig) Address() string { return net.JoinHostPort(m.Host, strconv.Itoa(m.Port)) }
+
 type UIConfig struct {
 	DefaultTheme string `mapstructure:"defaultTheme" yaml:"defaultTheme"`
 	RepoURL      string `mapstructure:"repoURL" yaml:"repoURL"`
@@ -184,6 +195,7 @@ func Default() Config {
 			Level:  "info",
 			Format: "text",
 		},
+		Metrics: MetricsConfig{Host: "127.0.0.1", Port: 9464},
 		UI: UIConfig{
 			DefaultTheme: "auto",
 			RepoURL:      "https://github.com/prasenjit-net/openid-connect-server",
@@ -256,6 +268,9 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("server.shutdownTimeout", defaults.Server.ShutdownTimeout)
 	v.SetDefault("logging.level", defaults.Logging.Level)
 	v.SetDefault("logging.format", defaults.Logging.Format)
+	v.SetDefault("metrics.enabled", defaults.Metrics.Enabled)
+	v.SetDefault("metrics.host", defaults.Metrics.Host)
+	v.SetDefault("metrics.port", defaults.Metrics.Port)
 	v.SetDefault("ui.devProxyURL", defaults.UI.DevProxyURL)
 	v.SetDefault("ui.defaultTheme", defaults.UI.DefaultTheme)
 	v.SetDefault("ui.repoURL", defaults.UI.RepoURL)
@@ -287,6 +302,9 @@ func Load(v *viper.Viper) (Config, error) {
 
 	if cfg.UI.DefaultTheme != "auto" && cfg.UI.DefaultTheme != "light" && cfg.UI.DefaultTheme != "dark" {
 		return Config{}, fmt.Errorf("ui.defaultTheme must be auto, light, or dark")
+	}
+	if cfg.Metrics.Enabled && (cfg.Metrics.Port < 1 || cfg.Metrics.Port > 65535 || cfg.Metrics.Port == cfg.Server.Port) {
+		return Config{}, fmt.Errorf("metrics.port must be between 1 and 65535, and different from server.port")
 	}
 	if cfg.Storage.DataDir == "" {
 		return Config{}, fmt.Errorf("storage.dataDir is required")
@@ -539,6 +557,11 @@ server:
 logging:
   level: info
   format: text
+
+metrics:
+  enabled: false # Prometheus metrics at /metrics, on their own address
+  host: 127.0.0.1 # there is no sign-in, so only listen where your monitoring can reach it
+  port: 9464
 
 storage:
   backend: json # json, postgres, or mongodb

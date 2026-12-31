@@ -62,7 +62,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		logger.Info("starting server",
 			"addr", httpServer.Addr,
@@ -74,6 +74,23 @@ func runServe(cmd *cobra.Command, args []string) error {
 			errCh <- err
 		}
 	}()
+
+	var metricsServer *http.Server
+	if handler := appServer.MetricsHandler(); handler != nil {
+		metricsServer = &http.Server{
+			Addr:         cfg.Metrics.Address(),
+			Handler:      handler,
+			ReadTimeout:  cfg.Server.ReadTimeout,
+			WriteTimeout: cfg.Server.WriteTimeout,
+			IdleTimeout:  cfg.Server.IdleTimeout,
+		}
+		go func() {
+			logger.Info("serving metrics", "addr", metricsServer.Addr)
+			if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("serve metrics: %w", err)
+			}
+		}()
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -89,5 +106,9 @@ func runServe(cmd *cobra.Command, args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
 
-	return httpServer.Shutdown(shutdownCtx)
+	err = httpServer.Shutdown(shutdownCtx)
+	if metricsServer != nil {
+		err = errors.Join(err, metricsServer.Shutdown(shutdownCtx))
+	}
+	return err
 }
