@@ -8,7 +8,7 @@ import { useAuth } from "../context/AuthContext";
 const stamp = (value: string) => !value || value.startsWith("0001-") ? "—" : new Date(value).toLocaleString();
 export default function SessionsPage({kind: initialKind = "op-sessions", admin = false}: {kind?: SessionKind; admin?: boolean}) {
  const [kind, setKind] = useState(initialKind);
- const [filters, setFilters] = useState({q: new URLSearchParams(window.location.search).get("q") ?? "", status: "", page: 1});
+ const [filters, setFilters] = useState({q: new URLSearchParams(window.location.search).get("q") ?? "", status: new URLSearchParams(window.location.search).get("status") ?? "", page: 1});
  const [selected, setSelected] = useState<{record?: SessionRecord; scope?: string; revoke?: boolean; userId?: string} | null>(null);
  const [password, setPassword] = useState(""); const [offline, setOffline] = useState(false);
  const dialog = useRef<HTMLDialogElement>(null); const cache = useQueryClient(); const auth = useAuth();

@@ -678,11 +678,17 @@ Postman collections that exercise each flow against a running server are in [scr
 
 ### Administrative activity monitoring
 
-The admin sidebar has one **Activity** menu entry, with tabs for protocol activity and initial access tokens. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. The admin dashboard summarizes these records and shows the 10 newest records plus user/client totals. Regular users receive a personal dashboard and cannot see or request administrative activity.
+The admin sidebar has one **Activity** menu entry, with tabs for protocol activity and initial access tokens. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. **By sign-in** (`/activity/access`) joins the same records into one line per sign-in, from consent and session to code and tokens. Choosing a step to revoke first shows everything that would end, including tokens from the person's other sign-ins to the app. The server works this out by making the change and rolling it back, so the preview always matches the revocation.
+
+The Overview shows successful and refused sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and sign-out notices that failed in the last 24 hours. Regular users receive a personal dashboard and cannot see or request administrative activity.
 
 Monitoring endpoints use the existing admin browser session boundary:
 
 - `GET /api/admin/activity/overview`
+- `GET /api/admin/activity/access?q=...&page=1`: records grouped by sign-in
+- `GET /api/admin/activity/clients`: live access tokens and approvals per client, for clients that have any
+- `GET /api/admin/activity/sign-ins`: hourly counts for the last 24 hours
+- `GET /api/admin/activity/{kind}/{id}/revocation`: what revoking a record would end, without ending it
 - `GET /api/admin/activity/{transactions|codes|tokens|refresh|consents}?q=...&status=...&grantType=...&audience=...&page=1`
 - `POST /api/admin/activity/{kind}/{id}/revoke` with `{}` and the session CSRF header
 

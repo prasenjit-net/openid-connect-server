@@ -81,7 +81,7 @@ describe("routes for admins", () => {
 
   it("keeps the dashboard at / and supports its previous URL", async () => {
     const testRouter = renderRoute("/dashboard");
-    expect(await screen.findByRole("heading", { name: "Server overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(testRouter.state.location.pathname).toBe("/");
   });
 });

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import Badge from "../components/Badge";
@@ -5,11 +6,13 @@ import IssueInitialTokenDialog from "../components/IssueInitialTokenDialog";
 import Pager from "../components/Pager";
 import Seal from "../components/Seal";
 import { useClientSearch } from "../context/ClientSearchContext";
+import { api } from "../lib/api";
 import { clientKind } from "../lib/clients";
 
 export default function ClientsPage() {
   const [issuing, setIssuing] = useState(false);
   const { draft, setDraft, result, pending, error, search, goToPage, show } = useClientSearch();
+  const use = useQuery({ queryKey: ["clients-in-use"], queryFn: ({ signal }) => api.clientsInUse(signal) });
   // Only on arrival: the list survives a visit to a client.
   useEffect(show, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <>
@@ -26,19 +29,23 @@ export default function ClientsPage() {
       {!result && !error && <p role="status" className="py-10 text-center text-sm text-ink-muted">Loading clients…</p>}
       {result && <>
         <div className="overflow-x-auto" aria-busy={pending}>
-          <table className="table min-w-[640px]">
-            <thead><tr><th>Client</th><th>Type</th><th>Origin</th><th>Status</th></tr></thead>
+          <table className="table min-w-[800px]">
+            <thead><tr><th>Client</th><th>Type</th><th>Origin</th><th>People</th><th>Live tokens</th><th>Status</th></tr></thead>
             <tbody>
               {result.clients.map((client) => {
                 const name = client.client_name || "Unnamed client";
+                // Clients that nobody uses are not in the answer.
+                const { people, tokens } = use.data?.clients.find((entry) => entry.clientId === client.client_id) ?? { people: 0, tokens: 0 };
                 return <tr key={client.client_id}>
                   <td><div className="flex items-center gap-3"><Seal id={client.client_id} name={name} size={38} /><div className="min-w-0"><Link to="/clients/$clientId" params={{ clientId: client.client_id }} className="font-semibold [overflow-wrap:anywhere] hover:underline">{name}</Link><p className="font-mono text-xs break-all text-ink-muted">{client.client_id}</p></div></div></td>
                   <td>{clientKind(client)}</td>
                   <td>{client.registration_origin === "dynamic" ? "Registered itself" : "Added by an admin"}</td>
+                  <td className="tabular-nums">{use.data ? people : "–"}</td>
+                  <td className="tabular-nums">{use.data ? tokens : "–"}</td>
                   <td>{client.protocol_compatible ? <Badge tone="ok">Ready</Badge> : <Badge tone="err">Needs changes</Badge>}</td>
                 </tr>;
               })}
-              {result.clients.length === 0 && <tr><td colSpan={4} className="py-10 text-center text-ink-muted">{draft.q.trim() ? "No clients match." : "No clients yet. Add the first one."}</td></tr>}
+              {result.clients.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-ink-muted">{draft.q.trim() ? "No clients match." : "No clients yet. Add the first one."}</td></tr>}
             </tbody>
           </table>
         </div>

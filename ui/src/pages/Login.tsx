@@ -5,6 +5,7 @@ import PasswordField from "../components/PasswordField";
 import SubmitButton from "../components/SubmitButton";
 import { useAuth } from "../context/AuthContext";
 import { useConfig } from "../context/ConfigContext";
+import { usePendingApp } from "../hooks/usePendingApp";
 import { useRetryAfter } from "../hooks/useRetryAfter";
 import { safeRedirect } from "../lib/navigation";
 
@@ -18,12 +19,13 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const retry = useRetryAfter(() => setError(""));
   const redirect = safeRedirect(search.redirect);
+  const requester = usePendingApp(redirect);
   const navigate = useNavigate();
   const location = useLocation();
   useEffect(() => {
     if (auth.user && location.pathname === "/login") void navigate({ to: redirect, replace: true });
   }, [auth.user, location.pathname, redirect, navigate]);
-  if (auth.user) return null;
+  if (auth.user || requester.loading) return null;
   const submit = async (event: FormEvent) => {
     event.preventDefault(); if (busy || retry.wait) return;
     setBusy(true); setError("");
@@ -33,7 +35,7 @@ export default function LoginPage() {
   };
   // The wait is for this account, so another one can try at once.
   const changeEmail = (value: string) => { setEmail(value); if (retry.wait) { retry.clear(); setError(""); } };
-  return <AuthLayout cover={{ lead: "Sign in to", note: ui.tagline }}>
+  return <AuthLayout cover={requester.app ? { lead: "Sign in to continue to", app: requester.app, note: `With your ${ui.appName} account` } : { lead: "Sign in to", note: ui.tagline }}>
     <AuthTitle>Sign in</AuthTitle>
     <form onSubmit={submit} className="flex flex-col gap-5">
       <label className="flex flex-col gap-1.5 text-sm font-semibold">Email<input className="input font-normal" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => changeEmail(e.target.value)} /></label>

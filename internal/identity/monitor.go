@@ -32,6 +32,9 @@ type ActivityRecord struct {
 	ExpiresAt        *time.Time `json:"expiresAt"`
 	IDTokenExpiresAt *time.Time `json:"idTokenExpiresAt,omitempty"`
 	CanRevoke        bool       `json:"canRevoke"`
+	// signIn groups the records that began with the same sign-in, and session
+	// is its provider session. Both stay on the server.
+	signIn, session string
 }
 type ActivityOptions struct {
 	Query, Status, GrantType, Audience string
@@ -58,6 +61,14 @@ type ActivityOverview struct {
 	Clients     int                       `json:"clients"`
 	Counts      map[string]ActivityCounts `json:"counts"`
 	Recent      []ActivityRecord          `json:"recent"`
+	// BrokenClients cannot sign anybody in with their current settings.
+	BrokenClients []ClientName `json:"brokenClients"`
+	// FailedLogouts counts the sign-out notices given up on in the last day.
+	FailedLogouts int `json:"failedLogouts"`
+}
+type ClientName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 var ErrActivityNotActive = errors.New("Only active items can be revoked. Consumed, completed, or expired items cannot be revoked.")
@@ -104,6 +115,14 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 	for _, c := range tx.Clients() {
 		clients[c.ID] = c
 	}
+	// A code links the request before it to the tokens after it.
+	requests := map[string]string{}
+	signIn := func(codeHash string) string {
+		if request := requests[codeHash]; request != "" {
+			return "request|" + request
+		}
+		return "code|" + codeHash
+	}
 	appendRecord := func(kind, key, clientID, userID, status string, scopes []string, created, expires time.Time, canRevoke bool, idExpiry time.Time) {
 		user := users[userID]
 		client := clients[clientID]
@@ -112,10 +131,15 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 	for _, r := range tx.ListAuthzTransactions() {
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, "completed")
 		appendRecord("transactions", r.ID, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
+		row := &out[len(out)-1]
+		row.signIn, row.session = "request|"+r.ID, r.OPSessionID
 	}
 	for _, r := range tx.ListAuthorizationCodes() {
+		requests[r.Hash] = r.TransactionID
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, "consumed")
 		appendRecord("codes", r.Hash, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
+		row := &out[len(out)-1]
+		row.signIn, row.session = signIn(r.Hash), r.OPSessionID
 	}
 	for _, r := range tx.ListAccessTokens() {
 		status := activityStatus(r.Revoked, false, r.ExpiresAt, now, "")
@@ -132,6 +156,10 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		row.Audience = r.Audience
 		row.SubjectKind = r.SubjectKind
 		row.FamilyID = r.FamilyID
+		row.session = r.OPSessionID
+		if row.signIn = "token|" + r.Hash; r.CodeHash != "" {
+			row.signIn = signIn(r.CodeHash)
+		}
 	}
 	for _, r := range tx.ListRefreshTokens() {
 		f, err := tx.RefreshFamily(r.FamilyID)
@@ -159,6 +187,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		row.Audience = f.Audience
 		row.SubjectKind = "user"
 		row.FamilyID = f.ID
+		row.signIn, row.session = signIn(f.CodeHash), f.OPSessionID
 		row.AbsoluteExpiry = activityTime(f.AbsoluteExpiry)
 		row.IdleExpiry = activityTime(f.IdleExpiry)
 	}
@@ -240,7 +269,7 @@ func (s *Service) Activity(ctx context.Context, hash, kind string, opts Activity
 	return result, err
 }
 func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOverview, error) {
-	result := ActivityOverview{Counts: map[string]ActivityCounts{}, Recent: []ActivityRecord{}}
+	result := ActivityOverview{Counts: map[string]ActivityCounts{}, Recent: []ActivityRecord{}, BrokenClients: []ClientName{}}
 	err := s.store.Read(ctx, func(tx ReadTx) error {
 		if _, err := s.principal(tx, hash, true); err != nil {
 			return err
@@ -258,7 +287,17 @@ func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOv
 		}
 		result.GeneratedAt = s.now()
 		result.Users = len(tx.Users())
-		result.Clients = len(tx.Clients())
+		for _, c := range tx.Clients() {
+			result.Clients++
+			if !RuntimeClient(c).Compatible {
+				result.BrokenClients = append(result.BrokenClients, ClientName{ID: c.ID, Name: c.DisplayName()})
+			}
+		}
+		for _, d := range tx.ListLogoutDeliveries() {
+			if d.Status == "failed" && result.GeneratedAt.Sub(d.UpdatedAt) < 24*time.Hour {
+				result.FailedLogouts++
+			}
+		}
 		for _, kind := range activityKinds {
 			result.Counts[kind] = ActivityCounts{}
 		}
@@ -296,110 +335,112 @@ func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOv
 // transaction/code cascades to its issued tokens; consent revocation cancels
 // all currently stored grants for that user/client, including pending requests.
 func (s *Service) RevokeActivity(ctx context.Context, hash, kind, id string) error {
-	return s.store.Write(ctx, func(tx Tx) error {
-		p, err := s.principal(tx, hash, true)
-		if err != nil {
-			return err
-		}
-		if !validActivityKind(kind) {
-			return ErrNotFound
-		}
-		// Recheck lifecycle under the same lock as issuance and revocation.
-		// Lists and mutations deliberately use the same eligibility projection.
-		now := s.now()
-		found := false
-		records, err := activityRecords(tx, now, s.oauthResources)
-		if err != nil {
-			return err
-		}
-		for _, record := range records {
-			if record.Kind == kind && record.ID == id {
-				if record.Status == "revoked" {
-					return nil
-				} // idempotent retry
-				if !record.CanRevoke {
-					return ErrActivityNotActive
-				}
-				found = true
-				s.auditRevocation(ctx, tx, AuditUser(p.User), record)
-				break
-			}
-		}
-		if !found {
-			return ErrNotFound
-		}
-		revokeCode := func(c AuthorizationCode) {
-			if activityStatus(c.Revoked, c.Consumed, c.ExpiresAt, now, "consumed") != "active" {
-				return
-			}
-			c.Revoked = true
-			tx.SaveAuthorizationCode(c)
-			for _, a := range tx.ListAccessTokens() {
-				if a.CodeHash == c.Hash && activityStatus(a.Revoked, false, a.ExpiresAt, now, "") == "active" {
-					tx.RevokeAccessToken(a.Hash)
-				}
-			}
-		}
-		switch kind {
-		case "refresh":
-			for _, r := range tx.ListRefreshTokens() {
-				if activityID(kind, r.Hash) == id {
-					tx.RevokeRefreshFamily(r.FamilyID)
-					return nil
-				}
-			}
-		case "tokens":
-			for _, r := range tx.ListAccessTokens() {
-				if activityID(kind, r.Hash) == id {
-					tx.RevokeAccessToken(r.Hash)
-					return nil
-				}
-			}
-		case "codes":
-			for _, r := range tx.ListAuthorizationCodes() {
-				if activityID(kind, r.Hash) == id {
-					revokeCode(r)
-					return nil
-				}
-			}
-		case "transactions":
-			for _, r := range tx.ListAuthzTransactions() {
-				if activityID(kind, r.ID) == id {
-					r.Revoked = true
-					tx.SaveAuthzTransaction(r)
-					for _, c := range tx.ListAuthorizationCodes() {
-						if c.TransactionID == r.ID {
-							revokeCode(c)
-						}
-					}
-					return nil
-				}
-			}
-		case "consents":
-			for _, r := range tx.ListConsents() {
-				if activityID(kind, r.ID) == id {
-					r.Revoked = true
-					tx.SaveConsent(r)
-					for _, t := range tx.ListAuthzTransactions() {
-						if t.UserID == r.UserID && t.ClientID == r.ClientID && activityStatus(t.Revoked, t.Consumed, t.ExpiresAt, now, "completed") == "active" {
-							t.Revoked = true
-							tx.SaveAuthzTransaction(t)
-						}
-					}
-					for _, c := range tx.ListAuthorizationCodes() {
-						if c.UserID == r.UserID && c.ClientID == r.ClientID {
-							revokeCode(c)
-						}
-					}
-					for _, a := range tx.ListAccessTokens() {
-						if a.UserID == r.UserID && a.ClientID == r.ClientID && activityStatus(a.Revoked, false, a.ExpiresAt, now, "") == "active" {
-							tx.RevokeAccessToken(a.Hash)
-						}
-					}
-					return nil
-				}
-			}
-		}
+	return s.store.Write(ctx, func(tx Tx) error { return s.revokeActivity(ctx, tx, hash, kind, id) })
+}
+
+func (s *Service) revokeActivity(ctx context.Context, tx Tx, hash, kind, id string) error {
+	p, err := s.principal(tx, hash, true)
+	if err != nil {
+		return err
+	}
+	if !validActivityKind(kind) {
 		return ErrNotFound
-	})
+	}
+	// Recheck lifecycle under the same lock as issuance and revocation.
+	// Lists and mutations deliberately use the same eligibility projection.
+	now := s.now()
+	found := false
+	records, err := activityRecords(tx, now, s.oauthResources)
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		if record.Kind == kind && record.ID == id {
+			if record.Status == "revoked" {
+				return nil
+			} // idempotent retry
+			if !record.CanRevoke {
+				return ErrActivityNotActive
+			}
+			found = true
+			s.auditRevocation(ctx, tx, AuditUser(p.User), record)
+			break
+		}
+	}
+	if !found {
+		return ErrNotFound
+	}
+	revokeCode := func(c AuthorizationCode) {
+		if activityStatus(c.Revoked, c.Consumed, c.ExpiresAt, now, "consumed") != "active" {
+			return
+		}
+		c.Revoked = true
+		tx.SaveAuthorizationCode(c)
+		for _, a := range tx.ListAccessTokens() {
+			if a.CodeHash == c.Hash && activityStatus(a.Revoked, false, a.ExpiresAt, now, "") == "active" {
+				tx.RevokeAccessToken(a.Hash)
+			}
+		}
+	}
+	switch kind {
+	case "refresh":
+		for _, r := range tx.ListRefreshTokens() {
+			if activityID(kind, r.Hash) == id {
+				tx.RevokeRefreshFamily(r.FamilyID)
+				return nil
+			}
+		}
+	case "tokens":
+		for _, r := range tx.ListAccessTokens() {
+			if activityID(kind, r.Hash) == id {
+				tx.RevokeAccessToken(r.Hash)
+				return nil
+			}
+		}
+	case "codes":
+		for _, r := range tx.ListAuthorizationCodes() {
+			if activityID(kind, r.Hash) == id {
+				revokeCode(r)
+				return nil
+			}
+		}
+	case "transactions":
+		for _, r := range tx.ListAuthzTransactions() {
+			if activityID(kind, r.ID) == id {
+				r.Revoked = true
+				tx.SaveAuthzTransaction(r)
+				for _, c := range tx.ListAuthorizationCodes() {
+					if c.TransactionID == r.ID {
+						revokeCode(c)
+					}
+				}
+				return nil
+			}
+		}
+	case "consents":
+		for _, r := range tx.ListConsents() {
+			if activityID(kind, r.ID) == id {
+				r.Revoked = true
+				tx.SaveConsent(r)
+				for _, t := range tx.ListAuthzTransactions() {
+					if t.UserID == r.UserID && t.ClientID == r.ClientID && activityStatus(t.Revoked, t.Consumed, t.ExpiresAt, now, "completed") == "active" {
+						t.Revoked = true
+						tx.SaveAuthzTransaction(t)
+					}
+				}
+				for _, c := range tx.ListAuthorizationCodes() {
+					if c.UserID == r.UserID && c.ClientID == r.ClientID {
+						revokeCode(c)
+					}
+				}
+				for _, a := range tx.ListAccessTokens() {
+					if a.UserID == r.UserID && a.ClientID == r.ClientID && activityStatus(a.Revoked, false, a.ExpiresAt, now, "") == "active" {
+						tx.RevokeAccessToken(a.Hash)
+					}
+				}
+				return nil
+			}
+		}
+	}
+	return ErrNotFound
 }

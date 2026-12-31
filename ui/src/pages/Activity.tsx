@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import ActivityNavigation from "../components/ActivityNavigation";
 import { api, ApiError } from "../lib/api";
-import { activityLabels, type ActivityKind, type ActivityRecord } from "../lib/activity";
+import { activityLabels, countKinds, type ActivityKind, type ActivityRecord } from "../lib/activity";
 import ActivityTable from "../components/ActivityTable";
 import { useToast } from "../context/ToastContext";
 
@@ -22,6 +22,7 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
     useEffect(() => { if (selected) confirmation.current?.focus(); }, [selected]);
     const client = useQueryClient(); const { push } = useToast();
     const query = useQuery({ queryKey: ["activity", kind, filters], queryFn: ({ signal }) => api.activity(kind, filters, signal), refetchInterval: selected ? false : 15_000 });
+    const preview = useQuery({ queryKey: ["activity", "preview", kind, selected?.id], queryFn: ({ signal }) => api.previewRevocation(kind, selected!.id, signal), enabled: !!selected, staleTime: 0, gcTime: 0, retry: false });
     const revoke = useMutation({
         mutationFn: (record: ActivityRecord) => api.revokeActivity(kind, record.id), onError: error => {
             if (error instanceof ApiError && error.code === "ACTIVITY_NOT_ACTIVE") {
@@ -53,7 +54,7 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
             </>}
         </section>
         {selected && <section ref={confirmation} tabIndex={-1} role="dialog" aria-modal="false" aria-labelledby="revoke-title" className="card border border-err">
-            <h2 id="revoke-title" className="text-lg font-semibold">Confirm revocation</h2><p className="my-3 text-sm">{consequences[kind]}</p><p className="mb-3 break-all text-xs text-ink-muted">{selected.clientName || selected.clientId} · {selected.subjectKind === "client" ? "Machine client" : selected.userEmail || selected.userId || "Awaiting sign-in"} · {selected.id}</p>
+            <h2 id="revoke-title" className="text-lg font-semibold">Confirm revocation</h2><p className="my-3 text-sm">{consequences[kind]}</p>{preview.data && preview.data.ends.length > 0 && <p className="mb-3 text-sm font-semibold">Right now, that ends {countKinds(preview.data.ends)}.</p>}<p className="mb-3 break-all text-xs text-ink-muted">{selected.clientName || selected.clientId} · {selected.subjectKind === "client" ? "Machine client" : selected.userEmail || selected.userId || "Awaiting sign-in"} · {selected.id}</p>
             {revoke.error && <p role="alert" className="mb-3 text-err">{revoke.error.message}</p>}
             <div className="flex gap-2"><button type="button" className="btn btn-danger" disabled={revoke.isPending || (revoke.error instanceof ApiError && revoke.error.code === "ACTIVITY_NOT_ACTIVE")} onClick={() => revoke.mutate(selected)}>{revoke.isPending ? "Revoking…" : "Confirm revoke"}</button><button type="button" className="btn btn-secondary" disabled={revoke.isPending} onClick={() => setSelected(null)}>Cancel</button></div>
         </section>}

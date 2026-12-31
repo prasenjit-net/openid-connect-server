@@ -55,6 +55,25 @@ func (p *postgresTx) CountAuditEntries(f AuditFilter) (int, error) {
 	return total, err
 }
 
+func (p *postgresTx) CountAuditByHour(f AuditFilter) (map[int]int, error) {
+	where, args := postgresAuditWhere(f)
+	args = append(args, f.From)
+	rows, err := p.query(fmt.Sprintf(`SELECT floor(extract(epoch FROM at - $%d::timestamptz) / 3600)::int, count(*) FROM audit_log`, len(args))+where+` GROUP BY 1`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[int]int{}
+	for rows.Next() {
+		var hour, count int
+		if err := rows.Scan(&hour, &count); err != nil {
+			return nil, err
+		}
+		counts[hour] = count
+	}
+	return counts, rows.Err()
+}
+
 func (p *postgresTx) AuditEntries(f AuditFilter, offset, limit int) ([]AuditEntry, error) {
 	where, args := postgresAuditWhere(f)
 	args = append(args, limit, offset)
@@ -134,6 +153,32 @@ func mongoAuditFilter(f AuditFilter) bson.D {
 func (m *mongoTx) CountAuditEntries(f AuditFilter) (int, error) {
 	total, err := m.countDocuments(m.store.auditLog, mongoAuditFilter(f))
 	return int(total), err
+}
+
+func (m *mongoTx) CountAuditByHour(f AuditFilter) (map[int]int, error) {
+	hour := bson.D{{Key: "$toInt", Value: bson.D{{Key: "$floor", Value: bson.D{{Key: "$divide", Value: bson.A{
+		bson.D{{Key: "$subtract", Value: bson.A{"$at", f.From}}}, time.Hour.Milliseconds(),
+	}}}}}}}
+	cursor, err := m.aggregate(m.store.auditLog, bson.A{
+		bson.D{{Key: "$match", Value: mongoAuditFilter(f)}},
+		bson.D{{Key: "$group", Value: bson.D{{Key: "_id", Value: hour}, {Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}}}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.close()
+	counts := map[int]int{}
+	for cursor.next() {
+		var d struct {
+			Hour  int `bson:"_id"`
+			Count int `bson:"count"`
+		}
+		if err := cursor.Decode(&d); err != nil {
+			return nil, err
+		}
+		counts[d.Hour] = d.Count
+	}
+	return counts, cursor.Err()
 }
 
 func (m *mongoTx) AuditEntries(f AuditFilter, offset, limit int) ([]AuditEntry, error) {

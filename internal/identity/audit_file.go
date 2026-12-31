@@ -149,6 +149,15 @@ func (s *fileState) CountAuditEntries(filter AuditFilter) (int, error) {
 	return len(entries), err
 }
 
+func (s *fileState) CountAuditByHour(filter AuditFilter) (map[int]int, error) {
+	entries, err := s.auditEntries(filter)
+	counts := map[int]int{}
+	for _, e := range entries {
+		counts[int(e.At.Sub(filter.From)/time.Hour)]++
+	}
+	return counts, err
+}
+
 func (s *fileState) AuditEntries(filter AuditFilter, offset, limit int) ([]AuditEntry, error) {
 	entries, err := s.auditEntries(filter)
 	if err != nil {

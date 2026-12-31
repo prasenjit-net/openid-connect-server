@@ -35,7 +35,7 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"transactions", "codes", "tokens", "consents", "overview"} {
+	for _, kind := range []string{"transactions", "codes", "tokens", "consents", "overview", "access", "clients", "sign-ins"} {
 		path := "/admin/activity/" + kind
 		expectStatus(t, rig.request(t, "GET", path, nil, browserSession{}), 401)
 		expectStatus(t, rig.request(t, "GET", path, nil, regular), 403)
@@ -81,6 +81,19 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	if got := read("/admin/activity/tokens?status=revoked"); got.Total != 1 || got.Records[0].ID != id {
 		t.Fatal("revocation not reflected")
 	}
+	preview := "/admin/activity/tokens/" + page2.Records[0].ID + "/revocation"
+	expectStatus(t, rig.request(t, "GET", preview, nil, browserSession{}), 401)
+	expectStatus(t, rig.request(t, "GET", preview, nil, regular), 403)
+	result := rig.request(t, "GET", preview, nil, admin)
+	expectStatus(t, result, 200)
+	if !strings.Contains(result.Body.String(), page2.Records[0].ID) || strings.Contains(result.Body.String(), "sensitive-") {
+		t.Fatalf("bad preview: %s", result.Body.String())
+	}
+	if got := read("/admin/activity/tokens?status=revoked"); got.Total != 1 {
+		t.Fatal("a preview revoked something")
+	}
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens/missing/revocation", nil, admin), 404)
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?page=x", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?page=-1", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?status=bad", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/missing", nil, admin), 404)

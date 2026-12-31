@@ -27,6 +27,9 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 	r.Route("/public", func(r chi.Router) {
 		r.Get("/health", h.Health)
 		r.Get("/config", h.Config)
+		if oidcService != nil {
+			r.Get("/authorization/{id}", auth.pendingApp)
+		}
 	})
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", auth.login)
@@ -76,7 +79,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 		r.Get("/audit", auth.auditLog)
 		r.Get("/audit/export", auth.auditExport)
 		r.Get("/activity/overview", auth.overview)
+		r.Get("/activity/access", auth.accessBySignIn)
+		r.Get("/activity/clients", auth.clientsInUse)
+		r.Get("/activity/sign-ins", auth.signInHistory)
 		r.Get("/activity/{kind}", auth.activity)
+		r.Get("/activity/{kind}/{id}/revocation", auth.previewRevocation)
 		r.Post("/session-activity/{kind}/{id}/logout", auth.endSession)
 		r.Post("/sessions/{id}/logout", auth.endSession)
 		r.Post("/app-sessions/{id}/logout", auth.endSession)

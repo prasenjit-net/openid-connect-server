@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type Query } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
 import { api, ApiError, setCSRFToken, type Session, type User } from "../lib/api";
 
@@ -13,6 +13,8 @@ interface AuthState {
   refresh: () => Promise<void>;
   forget: () => void;
 }
+/** Whether a query belongs to the signed-in account. The app behind a sign-in request belongs to the browser. */
+const isPrivate = (query: Query) => !["config", "session", "pending-app"].includes(String(query.queryKey[0]));
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -31,16 +33,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCSRFToken(null);
     // Cancel in-flight private requests before removing cached data, so a
     // response from a previous account cannot repopulate another user's UI.
-    void client.cancelQueries({ predicate: (q) => q.queryKey[0] !== "config" });
-    client.removeQueries({ predicate: (q) => !["config", "session"].includes(String(q.queryKey[0])) });
+    void client.cancelQueries({ predicate: (q) => isPrivate(q) || q.queryKey[0] === "session" });
+    client.removeQueries({ predicate: isPrivate });
     client.setQueryData(["session"], null);
   }, [client]);
 
   useEffect(() => {
     setCSRFToken(query.data?.csrfToken ?? null);
     if (query.data === null) {
-      void client.cancelQueries({ predicate: (q) => !["config", "session"].includes(String(q.queryKey[0])) });
-      client.removeQueries({ predicate: (q) => !["config", "session"].includes(String(q.queryKey[0])) });
+      void client.cancelQueries({ predicate: isPrivate });
+      client.removeQueries({ predicate: isPrivate });
     }
   }, [query.data, client]);
   useEffect(() => {
@@ -55,8 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [query.data, forget]);
 
   const adopt = async (session: Session) => {
-    await client.cancelQueries({ predicate: (q) => q.queryKey[0] !== "config" });
-    client.removeQueries({ predicate: (q) => !["config", "session"].includes(String(q.queryKey[0])) });
+    await client.cancelQueries({ predicate: (q) => isPrivate(q) || q.queryKey[0] === "session" });
+    client.removeQueries({ predicate: isPrivate });
     setCSRFToken(session.csrfToken);
     client.setQueryData(["session"], session);
   };

@@ -1,28 +1,97 @@
-import { sessionKinds, sessionLabels } from "../lib/sessions";
-import { Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { Link, Navigate } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import CopyButton from "../components/CopyButton";
+import Seal from "../components/Seal";
+import SignInChart from "../components/SignInChart";
 import { useAuth } from "../context/AuthContext";
+import { IconAlertTriangle, IconCheckCircle, IconExternal, IconKey, IconPower } from "../icons";
+import type { ActivityOverview } from "../lib/activity";
 import { api } from "../lib/api";
-import { activityKinds, activityLabels, activityDate } from "../lib/activity";
-import ActivityTable from "../components/ActivityTable";
-import Badge from "../components/Badge";
+import { formatNumber, timeAgo } from "../lib/format";
 
 export default function DashboardPage() {
- const { user } = useAuth();
- if (user?.role !== "admin") return <Navigate to="/profile" replace />;
- return <AdminOverview />;
+  const { user } = useAuth();
+  if (user?.role !== "admin") return <Navigate to="/profile" replace />;
+  return <AdminOverview />;
 }
+
+const DAY = 86_400_000;
+const SHOWN = 3;
+
 function AdminOverview() {
- const query = useQuery({ queryKey: ["activity-overview"], queryFn: ({ signal }) => api.activityOverview(signal), refetchInterval: 15_000 });
- const data = query.data;
- return <div className="flex flex-col gap-5">
-  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Server overview</h2><p className="mt-1 text-sm text-ink-muted">Current retained activity · Updates every 15 seconds</p></div><button className="btn btn-secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh overview</button></div>
-  {query.isPending && <p role="status">Loading overview…</p>}{query.error && <p role="alert" className="text-err">{query.error.message}</p>}
-  {data && <>
-   <div className="flex flex-wrap items-center gap-3 text-sm"><Badge tone={data.protocolEnabled ? "ok" : "warn"}>OpenID Connect {data.protocolEnabled ? "enabled" : "disabled"}</Badge><Link to="/users" className="text-accent hover:underline">{data.users} users</Link><Link to="/clients" className="text-accent hover:underline">{data.clients} clients</Link><span className="ml-auto text-xs text-ink-faint">Updated {activityDate(data.generatedAt)}</span></div>
-   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">{activityKinds.map(kind => <Link key={kind} to={`/activity/${kind}`} className="card transition-colors hover:bg-surface-2"><h3 className="text-sm font-medium text-ink-muted">{activityLabels[kind]}</h3><p className="my-3 text-3xl font-semibold">{(data.counts[kind]?.active ?? 0)}<span className="ml-2 text-sm font-normal text-ink-muted">active</span></p><p className="text-xs text-ink-faint">{(data.counts[kind]?.total ?? 0)} retained · {(data.counts[kind]?.revoked ?? 0)} revoked · {(data.counts[kind]?.expired ?? 0)} expired</p></Link>)}</div>
-   <div className="grid gap-4 sm:grid-cols-3">{sessionKinds.map(kind => <Link key={kind} to={`/activity/${kind}`} className="card"><h3>{sessionLabels[kind]}</h3><p className="text-2xl">{data.sessions?.[kind] ?? 0}</p><span className="text-sm text-ink-muted">{kind === "logout-events" ? "retained events" : "active provider records"}</span></Link>)}</div>
-   <section className="card"><div className="card-head"><h2>Recent retained activity</h2></div><p className="mb-4 text-sm text-ink-muted">The 10 newest records across transactions, codes, tokens, refresh tokens, and consents. Expired records may be removed during cleanup.</p><ActivityTable records={data.recent} /></section>
-  </>}
- </div>;
+  const overview = useQuery({ queryKey: ["activity-overview"], queryFn: ({ signal }) => api.activityOverview(signal), refetchInterval: 15_000 });
+  const history = useQuery({ queryKey: ["sign-in-history"], queryFn: ({ signal }) => api.signInHistory(signal), refetchInterval: 60_000 });
+  const use = useQuery({ queryKey: ["clients-in-use"], queryFn: ({ signal }) => api.clientsInUse(signal), refetchInterval: 60_000 });
+  const latest = useQuery({ queryKey: ["activity", "access", "", 1], queryFn: ({ signal }) => api.accessBySignIn("", 1, signal), refetchInterval: 15_000 });
+  const { data } = overview;
+  const signIns = history.data?.succeeded.reduce((sum, count) => sum + count, 0);
+  const refused = history.data?.failed.reduce((sum, count) => sum + count, 0);
+  const busiest = use.data?.clients.filter(({ tokens }) => tokens > 0).slice(0, 6);
+  return <div className="flex flex-col gap-9">
+    {overview.isPending && <p role="status">Loading overview…</p>}
+    {overview.error && <p role="alert" className="text-err">{overview.error.message}</p>}
+    <section aria-label="Last 24 hours" className="grid gap-x-10 gap-y-7 rounded-2xl bg-field px-5 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
+      {history.data ? <SignInChart history={history.data} /> : <p role={history.error ? "alert" : "status"} className="text-ink-muted">{history.error ? history.error.message : "Loading sign-ins…"}</p>}
+      <div className="grid grid-cols-2 content-between gap-5 lg:grid-cols-1">
+        <Figure to="/audit" value={signIns} label="sign-ins in 24 hours" />
+        <Figure to="/audit" value={refused} label="refused" />
+        <Figure to="/activity/op-sessions" value={data && (data.sessions?.["op-sessions"] ?? 0)} label="open sessions" />
+        <Figure to="/activity/tokens" value={data?.counts.tokens?.active} label="live access tokens" />
+      </div>
+    </section>
+    {data && <NeedsYou overview={data} />}
+    <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
+      <section aria-labelledby="busiest">
+        <h2 id="busiest" className="mb-3 text-lg font-bold tracking-tight">Live access by client</h2>
+        {busiest?.length === 0 && <p className="text-ink-muted">No app holds a live access token.</p>}
+        <ul>{busiest?.map((client) => <li key={client.clientId} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] items-center gap-3 border-t border-line py-2.5">
+          <Link to="/clients/$clientId" params={{ clientId: client.clientId }} className="truncate font-semibold hover:underline">{client.clientName || client.clientId}</Link>
+          <span className="h-2.5 rounded-full bg-chart-1" style={{ width: `${(client.tokens / busiest[0].tokens) * 100}%` }} />
+          <span className="text-right font-semibold tabular-nums">{formatNumber(client.tokens)}</span>
+        </li>)}</ul>
+        {data && <p className="mt-3 text-sm text-ink-muted">Of <Link to="/clients" className="link">{formatNumber(data.clients)} {data.clients === 1 ? "client" : "clients"}</Link>, for <Link to="/users" className="link">{formatNumber(data.users)} {data.users === 1 ? "user" : "users"}</Link>.</p>}
+      </section>
+      <section aria-labelledby="latest">
+        <h2 id="latest" className="mb-3 text-lg font-bold tracking-tight">Latest sign-ins to apps</h2>
+        {latest.data?.signIns.length === 0 && <p className="text-ink-muted">Nobody has signed in to an app recently.</p>}
+        <ul>{latest.data?.signIns.slice(0, 5).map((signIn) => <li key={signIn.id} className="border-t border-line">
+          <Link to="/activity/access" search={{ id: signIn.id }} className="flex items-center gap-3 py-2.5 hover:bg-surface-2">
+            <Seal id={signIn.clientId} name={signIn.clientName || signIn.clientId} size={34} />
+            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{signIn.userName || signIn.userEmail || (signIn.steps[0]?.subjectKind === "client" ? "Service" : "Not signed in yet")}</span><span className="block truncate text-sm text-ink-muted">{signIn.clientName || signIn.clientId}</span></span>
+            {signIn.startedAt && <span className="text-sm whitespace-nowrap text-ink-muted">{timeAgo(new Date(signIn.startedAt).getTime())}</span>}
+          </Link>
+        </li>)}</ul>
+      </section>
+    </div>
+  </div>;
+}
+
+function Figure({ to, value, label }: { to: "/audit" | "/activity/op-sessions" | "/activity/tokens"; value?: number; label: string }) {
+  return <Link to={to} className="group block"><strong className="block text-4xl leading-none font-extrabold tracking-tight tabular-nums group-hover:text-mark">{value === undefined ? "–" : formatNumber(value)}</strong><span className="text-sm text-ink-muted">{label}</span></Link>;
+}
+
+/** What an administrator should deal with, most urgent first. */
+function NeedsYou({ overview }: { overview: ActivityOverview }) {
+  const broken = overview.brokenClients ?? [];
+  const daysLeft = overview.signingKeyExpiresAt ? Math.floor((new Date(overview.signingKeyExpiresAt).getTime() - Date.now()) / DAY) : Infinity;
+  const items: ReactNode[] = [];
+  if (!overview.protocolEnabled) items.push(<Item key="off" icon={<IconPower size={20} />} title="OpenID Connect is off" hint="No app can sign anyone in. Set oidc.enabled in the server configuration, then restart." />);
+  if (daysLeft <= 30) items.push(<Item key="key" icon={<IconKey size={20} />} title={daysLeft < 0 ? "The signing key has expired" : daysLeft === 0 ? "The signing key expires today" : `The signing key expires in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`} hint={<>After that, nobody can sign in to an app. Run <code>keys rotate</code> on the server, then restart it.</>} action={<CopyButton value="openid-connect-server keys rotate" label="command" />} />);
+  for (const client of broken.slice(0, SHOWN)) items.push(<Item key={client.id} icon={<IconAlertTriangle size={20} />} title={`Nobody can sign in to ${client.name}`} hint="Its settings ask for something this server does not support." action={<Link to="/clients/$clientId" params={{ clientId: client.id }} search={{ tab: "setup" }} className="btn btn-secondary btn-sm">Fix the client</Link>} />);
+  if (broken.length > SHOWN) items.push(<Item key="more" icon={<IconAlertTriangle size={20} />} title={`${broken.length - SHOWN} more clients have the same problem`} hint="They show “Needs changes” in the client list." action={<Link to="/clients" className="btn btn-secondary btn-sm">See clients</Link>} />);
+  // A full page load, because that page reads its filters from the address once.
+  if (overview.failedLogouts) items.push(<Item key="logouts" icon={<IconExternal size={20} />} title={overview.failedLogouts === 1 ? "An app missed a sign-out notice" : `${overview.failedLogouts} sign-out notices did not arrive`} hint="In the last 24 hours. People may still be signed in there." action={<a href="/activity/logout-events?status=failed" className="btn btn-secondary btn-sm">Review</a>} />);
+  return <section aria-labelledby="needs-you">
+    <h2 id="needs-you" className="mb-3 text-lg font-bold tracking-tight">Needs you</h2>
+    {items.length ? <ul>{items}</ul> : <p className="flex items-center gap-2.5 text-ink-muted"><IconCheckCircle size={20} className="text-ok" />Nothing right now.</p>}
+  </section>;
+}
+
+function Item({ icon, title, hint, action }: { icon: ReactNode; title: string; hint: ReactNode; action?: ReactNode }) {
+  return <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line py-3.5">
+    <span className="text-mark">{icon}</span>
+    <div className="min-w-0 flex-1 basis-60"><p className="font-semibold [overflow-wrap:anywhere]">{title}</p><p className="text-sm text-ink-muted">{hint}</p></div>
+    {action}
+  </li>;
 }

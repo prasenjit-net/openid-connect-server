@@ -250,3 +250,5 @@ export const IconPhone = icon(
     <path d="M11 18h2" />
   </>,
 );
+
+export const IconPower = icon(<path d="M12 3v9M6.8 6.8a7.5 7.5 0 1 0 10.4 0" />);

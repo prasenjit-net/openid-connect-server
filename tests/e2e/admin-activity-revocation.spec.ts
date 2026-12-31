@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AdminClient, type ClientView } from "../fixtures/admin-client";
-import { BASE_URL, RELYING_PARTY_REDIRECT_URI, RUN_ID } from "../fixtures/constants";
+import { ADMIN_STORAGE_STATE_PATH, BASE_URL, RELYING_PARTY_REDIRECT_URI, RUN_ID } from "../fixtures/constants";
 import { approveConsentIfShown, buildAuthorizeUrl, currentQueryParam, fillLoginForm } from "../fixtures/oidc-flow";
 import { generatePKCE, randomState } from "../fixtures/pkce";
 import { mockRelyingParty } from "../fixtures/relying-party";
@@ -33,6 +33,8 @@ test.describe("admin activity monitoring and revocation", () => {
       buildAuthorizeUrl({ clientId: client.client_id, redirectUri: RELYING_PARTY_REDIRECT_URI, state: randomState(), nonce: randomState(), codeChallenge: challenge }),
     );
     await page.waitForURL(/\/login\?/);
+    // The page says which app the person is signing in to.
+    await expect(page.getByText(clientName, { exact: true })).toBeVisible();
     await fillLoginForm(page, userEmail, userPassword);
     await page.waitForURL(/\/oidc\/continue\?tx=/);
     await approveConsentIfShown(page, RELYING_PARTY_REDIRECT_URI);
@@ -63,6 +65,26 @@ test.describe("admin activity monitoring and revocation", () => {
 
     // Revoking an already-revoked record is idempotent — it must not error.
     await expect(admin.revokeActivity("tokens", record!.id)).resolves.toBeUndefined();
+  });
+
+  test("the console shows what ending a consent takes down, and then ends exactly that", async ({ page, request, browser }) => {
+    const tokens = await obtainLiveAccessToken(page, request);
+    const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
+    try {
+      const console = await context.newPage();
+      await console.goto(`${BASE_URL}/activity/access`);
+      await console.getByLabel("Search sign-ins").fill(clientName);
+      const steps = console.getByRole("region", { name: new RegExp(`to ${clientName}`) });
+      await steps.getByRole("button", { name: "Revoke consent" }).click();
+      const summary = steps.getByRole("group", { name: "What this ends" });
+      await expect(summary).toContainText(/Ends 1 consent and \d+ access token/);
+      const still = await request.get(`${BASE_URL}/userinfo`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+      expect(still.status(), "a preview must not revoke anything").toBe(200);
+      await summary.getByRole("button", { name: /^End all/ }).click();
+      await expect(console.getByText("Access ended.")).toBeVisible();
+      const after = await request.get(`${BASE_URL}/userinfo`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+      expect(after.status()).toBe(401);
+    } finally { await context.close(); }
   });
 
   test("revoking a user's consent cascades: pending grants and future silent sign-in for that client both stop", async ({ page, request }) => {

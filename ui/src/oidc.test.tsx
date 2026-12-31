@@ -24,19 +24,27 @@ function setup(path: string) {
 }
 
 beforeEach(() => {
+  vi.spyOn(api, "pendingApp").mockRejectedValue(new ApiError("NOT_FOUND", 404, "Not found."));
   vi.spyOn(api, "session").mockResolvedValue(session());
 });
 
 describe("OIDC authorization continuation", () => {
   it("redirects unauthenticated visitors to login and back to the continuation page", async () => {
     vi.spyOn(api, "session").mockRejectedValue(new ApiError("UNAUTHORIZED", 401, "Sign in"));
+    vi.mocked(api.pendingApp).mockResolvedValue({ clientId: "app-1", clientName: "Example App" });
     const login = vi.spyOn(api, "login").mockResolvedValue(session());
-    setup("/oidc/continue?tx=abc123");
+    vi.spyOn(api, "authorization").mockResolvedValue({ status: "consent_required", clientName: "Example App", scopes: [] });
+    const { testRouter } = setup("/oidc/continue?tx=abc123");
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByText("Sign in to continue to")).toBeInTheDocument();
+    expect(screen.getByText("Example App")).toBeInTheDocument();
+    expect(api.pendingApp).toHaveBeenCalledWith("abc123");
     await userEvent.type(screen.getByLabelText("Email"), user.email);
     await userEvent.type(screen.getByLabelText("Password"), "a long safe password");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(login).toHaveBeenCalled();
+    expect(await screen.findByRole("heading", { name: "Share your details with Example App?" })).toBeInTheDocument();
+    expect(testRouter.state.location.href).toBe("/oidc/continue?tx=abc123");
   });
 
   it("renders the consent screen and approves with exactly the requested scopes", async () => {
