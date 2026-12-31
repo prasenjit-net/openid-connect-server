@@ -127,4 +127,4 @@ report separately. Traces and screenshots are retained on failure.
 
 - **OAuth scenarios report "skipped"** — refresh/password flags or enabled resources are absent. The disabled-grant boundary tests still run; use the disposable configuration above to exercise positive flows.
 
-- **Login returns 429** — repeated full runs can exhaust the server's 30-logins-per-peer / 15-minute limit. Wait for the window, or restart only a disposable test server between runs. The suite does not disable, evade, or automatically retry through this protection. Login helpers report the HTTP failure immediately instead of timing out waiting for navigation.
+- **Login returns 429** — repeated failed sign-ins make the server ask for a wait; successful ones do not count. Wait for the time in `Retry-After`, or restart only a disposable test server between runs. The suite does not disable, evade, or automatically retry through this protection. Login helpers report the HTTP failure immediately instead of timing out waiting for navigation.

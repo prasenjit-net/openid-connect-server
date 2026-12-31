@@ -63,8 +63,8 @@ func TestMetricsCoverTheServerWithoutIdentifyingAnyone(t *testing.T) {
 	got := res.Body.String()
 	for _, want := range []string{
 		`oidc_sign_ins_total{method="browser",result="success"} 1`,
-		`oidc_sign_ins_total{method="browser",result="failure"} 9`,
-		`oidc_rate_limited_requests_total{route="/api/auth/login"} 1`,
+		`oidc_sign_ins_total{method="browser",result="failure"} 5`,
+		`oidc_rate_limited_requests_total{route="/api/auth/login"} 5`,
 		`oidc_http_requests_total{method="GET",route="/api/admin/users/{id}",status="200"} 1`,
 		`oidc_http_requests_total{method="GET",route="/api/admin/*",status="401"} 1`, // refused before the rest matched
 		`oidc_http_requests_total{method="GET",route="/*",status="200"} 2`,

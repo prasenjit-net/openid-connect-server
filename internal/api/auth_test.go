@@ -89,7 +89,7 @@ func (rig authRig) login(t *testing.T, email, password string) browserSession {
 		t.Fatal(err)
 	}
 	cookies := res.Result().Cookies()
-	if len(cookies) != 1 || body.CSRF == "" {
+	if len(cookies) != 2 || cookies[0].Name != cookieName || body.CSRF == "" {
 		t.Fatal("missing session or CSRF")
 	}
 	return browserSession{cookies[0], body.CSRF}
@@ -219,10 +219,10 @@ func TestCSRFAndLoginThrottle(t *testing.T) {
 		rig.handler.ServeHTTP(res, req)
 		expectStatus(t, res, test.status)
 	}
-	for i := 0; i < 11; i++ {
+	for i := 0; i < 6; i++ {
 		res := rig.request(t, "POST", "/auth/login", map[string]string{"email": "missing@example.com", "password": "wrong"}, browserSession{})
 		want := 401
-		if i == 10 {
+		if i == 5 {
 			want = 429
 		}
 		expectStatus(t, res, want)
