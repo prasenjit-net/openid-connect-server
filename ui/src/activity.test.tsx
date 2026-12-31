@@ -97,14 +97,17 @@ describe("admin activity monitoring", () => {
  });
  it("lists what needs an administrator", async () => {
   const soon = new Date(Date.now() + 5.5 * 86_400_000).toISOString();
-  vi.mocked(api.activityOverview).mockResolvedValue({ ...overview, protocolEnabled: false, signingKeyExpiresAt: soon, failedLogouts: 2, brokenClients: ["one", "two", "three", "four", "five"].map(id => ({ id, name: `App ${id}` })) });
+  vi.mocked(api.activityOverview).mockResolvedValue({ ...overview, protocolEnabled: false, signingKeyExpiresAt: soon, failedLogouts: 2, tokenReuse: 3, brokenClients: ["one", "two", "three", "four", "five"].map(id => ({ id, name: `App ${id}` })) });
   setup("/");
   const list = within(await screen.findByRole("region", { name: "Needs you" }));
   expect(list.getByText("OpenID Connect is off")).toBeInTheDocument();
   expect(list.getByText("The signing key expires in 5 days")).toBeInTheDocument();
   expect(list.getAllByRole("link", { name: "Fix the client" })[0]).toHaveAttribute("href", "/clients/one?tab=setup");
   expect(list.getByText("2 more clients have the same problem")).toBeInTheDocument();
-  expect(list.getByRole("link", { name: "Review" })).toHaveAttribute("href", "/activity/logout-events?status=failed");
+  expect(list.getByText("3 refresh tokens or codes were used twice")).toBeInTheDocument();
+  expect(list.getAllByRole("link", { name: "Review" }).map(link => link.getAttribute("href"))).toEqual([
+   `/audit?action=token.reuse&from=${encodeURIComponent("2026-09-15T12:00:00.000Z")}`, "/activity/logout-events?status=failed",
+  ]);
  });
  it("follows a sign-in and shows what a revocation ends before doing it", async () => {
   vi.mocked(api.previewRevocation).mockResolvedValue({ ends: [step("consents", "c1"), step("tokens", "t1"), step("refresh", "f1"), step("tokens", "another-sign-in")] as ActivityRecord[], appSessions: 1 });

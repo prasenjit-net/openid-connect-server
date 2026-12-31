@@ -20,6 +20,7 @@ export const auditActionLabels: Record<string, string> = {
   "registration_token.issue": "Registration token issued",
   "registration_token.revoke": "Registration token revoked",
   "token.revoke": "Token revoked",
+  "token.reuse": "Token or code used twice",
   "consent.revoke": "Consent revoked",
   "authorization.revoke": "Authorization revoked",
   "signing_key.create": "Signing key created",

@@ -96,11 +96,8 @@ func (s *Service) issueTokens(w http.ResponseWriter, r *http.Request, form url.V
 		// Only an authenticated, correctly bound replay may revoke issued tokens.
 		// Commit the revocation; returning an error here would roll it back.
 		if record.Consumed {
-			for _, t := range tx.ListAccessTokens() {
-				if t.CodeHash == codeHash && !t.Revoked {
-					s.auditTokenRevoke(r.Context(), tx, identity.AuditSystem(), current, record.UserID, "authorization code reuse detected; tokens")
-					break
-				}
+			if codeGivesAccess(tx, codeHash) {
+				s.auditTokenReuse(r.Context(), tx, current, record.UserID, "authorization code")
 			}
 			tx.RevokeAccessTokensForCode(codeHash)
 			replay = true
@@ -193,4 +190,11 @@ func (s *Service) issueTokens(w http.ResponseWriter, r *http.Request, form url.V
 		IDToken:      idToken,
 		Scope:        strings.Join(scopes, " "),
 	})
+}
+
+// codeGivesAccess reports whether a used code still gives an app access. Its
+// refresh tokens can outlive every access token by weeks.
+func codeGivesAccess(tx identity.ReadTx, codeHash string) bool {
+	return slices.ContainsFunc(tx.ListAccessTokens(), func(t identity.AccessToken) bool { return t.CodeHash == codeHash && !t.Revoked }) ||
+		slices.ContainsFunc(tx.ListRefreshFamilies(), func(f identity.RefreshFamily) bool { return f.CodeHash == codeHash && !f.Revoked })
 }
