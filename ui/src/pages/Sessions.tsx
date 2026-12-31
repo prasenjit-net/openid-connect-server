@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import Pager from "../components/Pager";
 import SessionCard from "../components/SessionCard";
@@ -34,7 +34,7 @@ export default function SessionsPage({ admin = false }: { admin?: boolean }) {
       <button type="button" className="btn btn-secondary" onClick={() => setAction({ what: "everywhere" })}>Sign out everywhere</button>
     </div>}
     <div className="flex flex-wrap gap-3">
-      <input className="input max-w-sm min-w-56 flex-1" type="search" aria-label="Search sessions" placeholder={admin ? "Person, app or browser" : "App or browser"} maxLength={254} {...searchBox} />
+      <input className="input max-w-sm min-w-56 flex-1" type="search" aria-label="Search sessions" placeholder={admin ? "Person, app, browser or IP address" : "App or browser"} maxLength={254} {...searchBox} />
       <select className="input w-auto" aria-label="State" value={status} onChange={(event) => go({ status: event.target.value })}>
         <option value="">All sessions</option>
         {Object.entries(sessionFilters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -42,7 +42,7 @@ export default function SessionsPage({ admin = false }: { admin?: boolean }) {
     </div>
     {query.isPending && <p role="status" className="text-ink-muted">Loading sessions…</p>}
     {query.error && <p role="alert" className="text-err">{query.error.message}</p>}
-    {data?.records.length === 0 && <p className="py-4 text-ink-muted">{q || status ? "Nothing matches." : "Nobody has signed in yet."}</p>}
+    {data?.records.length === 0 && <p className="py-4 text-ink-muted">{q || status ? "Nothing matches." : "Nobody has signed in yet."}{admin && q && <> The <Link to="/audit" search={{ q }} className="link">audit log</Link> goes back further.</>}</p>}
     {!!data?.records.length && <ul aria-label="Sessions" aria-busy={query.isFetching} className="border-b border-line">{data.records.map((session) => <SessionCard key={session.id} session={session} admin={admin} onAction={setAction} onRetry={retry.mutate} />)}</ul>}
     {data && data.total > 0 && <Pager page={data.page} pages={Math.ceil(data.total / data.pageSize)} total={data.total} noun={["session", "sessions"]} busy={query.isFetching} onPage={(page) => go({ page })} />}
     {action && <SessionDialog action={action} admin={admin} onClose={() => setAction(undefined)} />}

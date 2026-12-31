@@ -58,7 +58,7 @@ func checkAuditLog(t *testing.T, store Store) {
 	}
 	if err := write(func(tx Tx) error {
 		Audit(ctx, tx, base.Add(time.Minute), AuditEntry{Action: AuditSignIn, Result: AuditFailure, Actor: actor, Target: actor, Detail: "one"})
-		Audit(ctx, tx, base.Add(2*time.Minute), AuditEntry{Action: AuditSignIn, Actor: actor, Target: actor, Detail: "two"})
+		Audit(WithAuditSession(ctx, "session-1"), tx, base.Add(2*time.Minute), AuditEntry{Action: AuditSignIn, Actor: actor, Target: actor, Detail: "two"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -74,8 +74,11 @@ func checkAuditLog(t *testing.T, store Store) {
 		t.Fatalf("want newest first without the rolled back entry, got %d: %s", total, details(entries))
 	}
 	e := entries[2]
-	if e.ID == "" || !e.At.Equal(base.Add(time.Minute)) || e.Action != AuditSignIn || e.Result != AuditFailure || e.Actor != actor || e.Target != actor || e.Address != "192.0.2.7" || e.RequestID != "request-1" {
+	if e.ID == "" || !e.At.Equal(base.Add(time.Minute)) || e.Action != AuditSignIn || e.Result != AuditFailure || e.Actor != actor || e.Target != actor || e.Address != "192.0.2.7" || e.RequestID != "request-1" || e.SessionID != "" {
 		t.Fatalf("entry was not returned intact: %+v", e)
+	}
+	if e = entries[1]; e.SessionID != "session-1" || e.Address != "192.0.2.7" || e.RequestID != "request-1" {
+		t.Fatalf("entry about a session: %+v", e)
 	}
 	if entries, total = read(AuditFilter{}, 1, 1); total != 3 || details(entries) != "two" {
 		t.Fatalf("paging: %d %s", total, details(entries))
@@ -94,6 +97,9 @@ func checkAuditLog(t *testing.T, store Store) {
 		"ignores case":     {AuditFilter{Query: "aCTOR@"}, "three,two,one"},
 		"address":          {AuditFilter{Query: "192.0.2.7"}, "three,two,one"},
 		"detail":           {AuditFilter{Query: "TWO"}, "two"},
+		"session":          {AuditFilter{Query: "Session-1"}, "two"},
+		"every word":       {AuditFilter{Query: "two  192.0.2.7 actor@"}, "two"},
+		"a missing word":   {AuditFilter{Query: "two nobody"}, ""},
 		"literal wildcard": {AuditFilter{Query: "100%_SURE (.*)"}, "three"},
 		"no pattern":       {AuditFilter{Query: "t.3"}, ""},
 		"combined":         {AuditFilter{Query: "actor", Action: AuditSignIn, Result: AuditSuccess}, "two"},

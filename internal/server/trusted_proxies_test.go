@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/version"
@@ -46,6 +47,21 @@ func TestLimitsAndAuditUseTheForwardedAddress(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app, send := start(t, test.proxies...)
+			address := test.remote
+			if test.separate {
+				address = "198.51.100.1"
+			}
+			service, err := identity.NewService(app.oidc.Store, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const email, password = "admin@example.com", "correct horse battery staple"
+			if _, err := service.Bootstrap(t.Context(), "Admin", email, password); err != nil {
+				t.Fatal(err)
+			}
+			if code := send("POST", "/api/auth/login", test.remote, "198.51.100.1", `{"email":"`+email+`","password":"`+password+`"}`); code != 200 {
+				t.Fatalf("not signed in: %d", code)
+			}
 			want := http.StatusTooManyRequests
 			if test.separate {
 				want = http.StatusUnauthorized
@@ -72,12 +88,11 @@ func TestLimitsAndAuditUseTheForwardedAddress(t *testing.T) {
 				t.Fatalf("another client's protocol request: %d", code)
 			}
 
-			address := test.remote
-			if test.separate {
-				address = "198.51.100.1"
-			}
 			found := false
 			if err := app.oidc.Store.Read(t.Context(), func(tx identity.ReadTx) error {
+				if sessions := tx.ListSessions(); len(sessions) != 1 || sessions[0].Address != address {
+					t.Errorf("want a session from %s: %+v", address, sessions)
+				}
 				entries, err := tx.AuditEntries(identity.AuditFilter{}, 0, 100)
 				for _, entry := range entries {
 					found = found || entry.Address == address

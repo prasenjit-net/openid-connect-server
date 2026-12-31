@@ -97,7 +97,7 @@ func (s *Service) issueTokens(w http.ResponseWriter, r *http.Request, form url.V
 		// Commit the revocation; returning an error here would roll it back.
 		if record.Consumed {
 			if codeGivesAccess(tx, codeHash) {
-				s.auditTokenReuse(r.Context(), tx, current, record.UserID, "authorization code")
+				s.auditTokenReuse(identity.WithAuditSession(r.Context(), record.OPSessionID), tx, current, record.UserID, "authorization code")
 			}
 			tx.RevokeAccessTokensForCode(codeHash)
 			replay = true

@@ -59,6 +59,8 @@ it("says what each request waits for, or how it ended", async () => {
     ["Someone to Ledgerlinetimed out", "Nobody finished it in time."],
   ]);
   expect(screen.getByText(/removed about 10 minutes after it began/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "approvals" })).toHaveAttribute("href", "/audit?action=consent.grant");
+  expect(screen.getByRole("link", { name: "refusals" })).toHaveAttribute("href", "/audit?action=consent.refuse");
   const list = await items();
   expect(list.map((item) => /\d+ min left/.exec(item.textContent ?? "")?.[0])).toEqual(["7 min left", "7 min left", "1 min left", ...Array(6).fill(undefined)]);
   expect(list.map((item) => within(item).queryAllByRole("button").length)).toEqual([1, 1, 1, 0, 0, 0, 0, 0, 0]); // only what waits can be cancelled

@@ -8,6 +8,9 @@ export const what = (access: Access) => access.audience ?? app(access);
 /** A search that finds this person's records with this app. */
 export const accessSearch = (access: Access) => `${access.userEmail || access.userId} ${app(access)}`.slice(0, 254);
 
+/** A search for what the audit log has about this access. Any app can copy a name, so it uses the ID. */
+export const accessHistory = (access: Access) => (access.audience ? access.clientId : `${access.clientId} ${access.userEmail || access.userId}`).slice(0, 254);
+
 export const approved = (access: Access) => access.approval?.status === "active";
 
 /** "signed in and offline access" */

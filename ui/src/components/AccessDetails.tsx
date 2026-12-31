@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useToast } from "../context/ToastContext";
-import { accessEnds, accessSearch, app, approved } from "../lib/access";
+import { accessEnds, accessHistory, accessSearch, app, approved } from "../lib/access";
 import { activityDate, countKinds, refreshActivity, timeLeft, type Access, type AccessPart } from "../lib/activity";
 import { api } from "../lib/api";
 import { browserName } from "../lib/browser";
@@ -87,6 +87,7 @@ export default function AccessDetails({ access, refreshEnabled, onEnded }: Props
       <Fact label="Live tokens">
         {access.token ? <>{access.tokens}, newest from {activityDate(access.token.createdAt)}<Note>{service && `For ${access.token.scopes.join(", ") || "no scopes"}. `}<Link to="/activity/records" search={{ kind: "tokens", status: "active", ...(service ? { q: access.clientId, grantType: "client_credentials", audience: access.audience } : { q: accessSearch(access) }) }} className="link">View tokens</Link></Note></> : "None"}
       </Fact>
+      <Fact label="History"><Link to="/audit" search={{ q: accessHistory(access) }} className="link">Entries in the audit log</Link></Fact>
     </dl>
     <div className="mt-4 flex flex-wrap gap-3">
       {access.refresh.length > 0 && <button type="button" className="btn btn-secondary" {...choose("offline")}>End offline access</button>}

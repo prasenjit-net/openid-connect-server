@@ -400,10 +400,12 @@ The server keeps a record of security events in all three storage backends. Admi
 | Users | Created, changed, enabled, disabled, or deleted; role and resource permission changes |
 | Passwords | Changed, reset, or a reset link sent by an administrator; a wrong current password when changing it |
 | Clients | Created, changed, or deleted; secret rotated; permissions changed; registration tokens issued or revoked |
-| Access | Tokens, consents, and authorizations revoked, and tokens the server ended because a code or refresh token was used twice (`token.reuse`) |
+| Access | What people answered when an app asked for access, with the scopes; tokens, consents, and authorizations revoked, and tokens the server ended because a code or refresh token was used twice (`token.reuse`) |
 | Signing keys | Created by `init` or rotated by `keys rotate` |
 
-Each entry holds the time, action, result, actor, target, a short detail, the client IP address, and the request ID, which also appears in the server's request log. An entry is saved in the same transaction as its change, so neither exists without the other. Signing keys are the exception: they are files, so their entry is saved just after the change.
+Each entry holds the time, action, result, actor, target, a short detail, the client IP address, the ID of a browser session, and the request ID, which also appears in the server's request log. The session is the one that the event is about, such as the one that was ended, or else the one in which it happened. An entry is saved in the same transaction as its change, so neither exists without the other. Signing keys are the exception: they are files, so their entry is saved just after the change.
+
+The search finds entries that have every word in their actor, target, detail, IP address, request ID or session ID. An entry with a session leads to it on the [Sessions](#session-pages-and-scope) page, where it stays for 30 days after it ended. The details of a session, and of someone's access to an app, lead back to their entries here.
 
 ```yaml
 audit:
@@ -412,18 +414,18 @@ audit:
 
 The environment variable is `APP_AUDIT_RETENTION`. The server deletes entries older than this once an hour. Nothing else deletes them, and the API and UI cannot change them. Someone with direct access to the storage still can, so export entries elsewhere if you need protection from that.
 
-**Personal data:** entries contain email addresses and IP addresses. They keep the email address an account had at the time, even after the account is changed or deleted, until retention removes them. Changes to an email address record the old and new address; for other profile and client fields, only the field names are recorded. Choose a retention period that fits your privacy obligations.
+**Personal data:** entries contain email addresses and IP addresses. They keep the email address an account had at the time, even after the account is changed or deleted, until retention removes them. Changes to an email address record the old and new address; for other profile and client fields, only the field names are recorded. Choose a retention period that fits your privacy obligations. The sessions themselves keep the browser and the IP address with which they were last used, until 30 days after they ended. The person sees both under **Your sessions**.
 
-**Not recorded:** passwords, tokens, secrets, and their hashes. A failed sign-in for an unknown account does not record what was typed, because people sometimes enter a password in the email field. Attempts refused by a rate limit, sessions that expire, and requests for a self-service reset link are not recorded either.
+**Not recorded:** passwords, tokens, secrets, and their hashes. A failed sign-in for an unknown account does not record what was typed, because people sometimes enter a password in the email field. Attempts refused by a rate limit, sessions that expire, and requests for a self-service reset link are not recorded either. Nor is a sign-in to an app that asks for nothing new, because the person is not asked again.
 
 **Behind a reverse proxy**, the IP address is the proxy's unless you set [`server.trustedProxies`](#client-addresses-behind-a-proxy). You can also match the request ID with your proxy's logs: the server uses the `X-Request-Id` header when it is present.
 
 The endpoints need an administrator's browser session:
 
-- `GET /api/admin/audit?q=...&action=...&result=success|failure&from=...&to=...&page=1`, with RFC 3339 times; `from` is inclusive and `to` is exclusive
+- `GET /api/admin/audit?q=...&action=...&result=success|failure&from=...&to=...&page=1`, with RFC 3339 times; `from` is inclusive and `to` is exclusive; every word of `q` must match
 - `GET /api/admin/audit/export?format=csv|json` with the same filters, for up to 50,000 entries at a time
 
-PostgreSQL gains an `audit_log` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
+PostgreSQL gains an `audit_log` table, and the columns `audit_log.session_id` and `sessions.address`, on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
 
 ## Metrics
 
@@ -686,7 +688,7 @@ In the admin sidebar, the **Activity** menu folds and unfolds, and the browser r
 
 **Access** (`/activity/access`) answers who can reach what right now. It joins the same records, and the browser sessions, into one entry for each person and app, however often they signed in, and one for each service and API that it gets tokens for with its own credentials. An entry says whether the person is signed in to the app, since when, and in which browser; how long the app keeps offline access through a refresh token, which outlives the session; which scopes they approved; and how many access tokens are live. People who have only an approval left, and access that has ended, are behind the page's filter. **End offline access** ends the refresh tokens with the access tokens they got, and leaves the person signed in. **End all access** also ends the approval and the session with the app. Both first show everything that would end. The server works this out by making the change and rolling it back, so the preview always matches the revocation. The list of all records does the same, and if a refresh token stays that can replace the access token you are ending, it says so and offers to end the refresh token instead. The page of a user shows which apps have access for them and in which browsers they are signed in, and can sign them out everywhere. The page of a client lists who has access through it, under **Access**. Each line leads to its details.
 
-**Sign-in requests** (`/activity/sign-in-requests`) lists each time an app sent someone here to sign in. It joins the request with the code that answered it, so one line says what the request is waiting for, or how it ended. It can wait for someone to sign in, for their approval, or for the app to exchange its code. It can end with a sign-in, with the scopes that the person declined; with a refusal; with a code that the app never exchanged, which points to a problem in the app; or because it was cancelled or ran out of time. A silent sign-in (`prompt=none`) is listed once it succeeds. Requests that the server turns down at once, such as one with an unknown redirect URI, are not stored and therefore not listed. An administrator can cancel what is still waiting. This is not a history: a request is removed soon after its time is up, by default 10 minutes after it began (`oidc.transactionTTL`), or later if the person needed an account email to sign in. Its code is kept as long, so the outcome does not change in the meantime.
+**Sign-in requests** (`/activity/sign-in-requests`) lists each time an app sent someone here to sign in. It joins the request with the code that answered it, so one line says what the request is waiting for, or how it ended. It can wait for someone to sign in, for their approval, or for the app to exchange its code. It can end with a sign-in, with the scopes that the person declined; with a refusal; with a code that the app never exchanged, which points to a problem in the app; or because it was cancelled or ran out of time. A silent sign-in (`prompt=none`) is listed once it succeeds. Requests that the server turns down at once, such as one with an unknown redirect URI, are not stored and therefore not listed. An administrator can cancel what is still waiting. This is not a history: a request is removed soon after its time is up, by default 10 minutes after it began (`oidc.transactionTTL`), or later if the person needed an account email to sign in. Its code is kept as long, so the outcome does not change in the meantime. The audit log keeps what people approved and refused for longer.
 
 **All records** (`/activity/records`) lists everything that the server keeps about sign-ins and tokens, one record at a time: sign-in requests, authorization codes, access tokens, refresh tokens, and consents. Filters narrow it down to a kind and a status, and tokens also to a grant type and an audience. A record opens to show what it came from and what it led to: a sign-in request leads to a code, a code to tokens, a refresh token to further access tokens, and a consent allows them all. It links to the browser session as well. A search for the ID of a record lists it first, and then everything that it led to, and the ID of a session finds the records of that session. Each kind used to have a page of its own; those addresses, such as `/activity/tokens`, lead here and keep their filters.
 
@@ -983,11 +985,12 @@ failed back-channel notification within the retry window. Bulk sign-out and endi
 offline access require password confirmation.
 
 The filter finds open, ended and expired sessions, and those with an app that could not
-be told or is not told yet. The search takes people, apps, browsers and session IDs.
-People see that an administrator ended their session, but not which one. **Details**
-has the full browser text and, for administrators, the last 50 delivery attempts. Last
-seen means provider-observed activity; app-only logout and app traffic are not
-observable here.
+be told or is not told yet. The search takes people, apps, browsers, IP addresses and
+session IDs. People see that an administrator ended their session, but not which one.
+**Details** has the full browser text, the IP address from which the browser was last
+seen, and, for administrators, the last 50 delivery attempts and a link to the entries
+of the session in the [audit log](#audit-log). Last seen means provider-observed
+activity; app-only logout and app traffic are not observable here.
 
 `GET /api/user/sessions` and `GET /api/admin/activity/op-sessions` return these entries
 with their `apps`. The addresses of the three lists that this page replaces lead to it.

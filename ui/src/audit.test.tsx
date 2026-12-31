@@ -15,7 +15,7 @@ const admin: User = { id: "admin", name: "Admin", email: "admin@example.com", ro
 const adminParty = { kind: "user", id: "admin", name: "admin@example.com" };
 const entries: AuditEntry[] = [
   { id: "4", at: "2026-12-01T10:03:00Z", action: "user.delete", result: "success", actor: adminParty, target: { kind: "user", id: "gone", name: "gone@example.com" } },
-  { id: "3", at: "2026-12-01T10:02:00Z", action: "client.update", result: "success", actor: adminParty, target: { kind: "client", id: "shop", name: "Shop" }, detail: "changed: client_name", address: "192.0.2.7", requestId: "req-3" },
+  { id: "3", at: "2026-12-01T10:02:00Z", action: "client.update", result: "success", actor: adminParty, target: { kind: "client", id: "shop", name: "Shop" }, detail: "changed: client_name", address: "192.0.2.7", requestId: "req-3", sessionId: "browser" },
   { id: "2", at: "2026-12-01T10:01:00Z", action: "user.sign_in", result: "failure", actor: { kind: "user", name: "Unknown account" }, target: { kind: "user", name: "Unknown account" } },
   { id: "0", at: "2026-12-01T10:00:30Z", action: "client.create", result: "success", actor: { kind: "registration_token", id: "invitation", name: "Partner" }, target: { kind: "client", id: "notes", name: "Fieldnotes" } },
   { id: "1", at: "2026-12-01T10:00:00Z", action: "future.action", result: "success", actor: { kind: "system", name: "Server" }, target: { kind: "signing_key", id: "key-1" } },
@@ -47,6 +47,8 @@ describe("audit log", () => {
     expect(within(changed).getByRole("link", { name: "Shop" })).toHaveAttribute("href", "/clients/shop");
     expect(within(changed).getByText("192.0.2.7")).toBeInTheDocument();
     expect(within(changed).getByText("changed: client_name")).toBeInTheDocument();
+    expect(within(changed).getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/sessions?q=browser");
+    expect(within(deleted).queryByRole("link", { name: "View session" })).not.toBeInTheDocument();
     expect(within(failed).getByText("failed")).toBeInTheDocument();
     expect(within(failed).getByText("Same as actor")).toBeInTheDocument();
     expect(within(registered).getByRole("link", { name: "Partner" })).toHaveAttribute("href", "/clients/initial-access-tokens?q=invitation");
@@ -83,6 +85,12 @@ describe("audit log", () => {
     expect(screen.getByLabelText("From")).toHaveValue("2026-12-29");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(history.location.search).toBe("?action=user.sign_in&result=failure&from=2026-12-29"));
+  });
+  it("says that nothing matches outside the table, which is wider than a phone", async () => {
+    vi.mocked(api.auditLog).mockResolvedValue({ entries: [], total: 0, page: 1, pageSize: 25, retentionHours: 8760 });
+    setup(admin, "?q=gone");
+    expect(await screen.findByText("No audit entries match.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
   it("includes the whole of both chosen days", () => {
     const params = auditParams({ ...noFilters, from: "2026-12-30", to: "2026-12-31" });

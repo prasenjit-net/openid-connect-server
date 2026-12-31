@@ -19,7 +19,7 @@ test.describe("sign-in requests in the console", () => {
   });
   test.afterAll(async () => { await admin.dispose(); });
 
-  test("an administrator follows a request to its end, and cancels one that waits", async ({ page, request, browser }) => {
+  test("an administrator follows a request to its end and into the audit log, and cancels one that waits", async ({ page, request, browser }) => {
     await mockRelyingParty(page);
     const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
     try {
@@ -54,6 +54,16 @@ test.describe("sign-in requests in the console", () => {
       await expect(console.getByRole("button", { name: "Sign-in request", exact: true, expanded: true })).toBeVisible();
       await console.getByRole("button", { name: "Access token", exact: true }).click();
       await expect(console.getByRole("definition").first()).toHaveText("Sign-in requestAuthorization codeConsent");
+
+      // The audit log keeps the approval for longer, and leads to the browser in which it was given.
+      await console.goto(`${BASE_URL}/activity/sign-in-requests`);
+      await console.getByRole("link", { name: "approvals" }).click();
+      const approval = console.getByRole("row", { name: new RegExp(`Consent given.*${email}.*${clientName}`) });
+      await expect(approval).toContainText("scopes: openid, profile; declined: email");
+      await approval.getByRole("link", { name: "View session" }).click();
+      const session = console.getByRole("list", { name: "Sessions" }).getByRole("listitem").first();
+      await expect(session).toContainText("Requests User");
+      await expect(session).toContainText(clientName);
 
       await authorize("consent");
       await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();

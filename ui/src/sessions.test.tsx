@@ -105,6 +105,34 @@ it("searches while typing, and keeps what was typed in the address",async()=>{
  await userEvent.selectOptions(screen.getByLabelText("State"),"An app could not be told");
  await waitFor(()=>expect(history.location.href).toBe("/activity/sessions?q=tomas&status=failed"));
 });
+it("says from where a browser was last seen, and leads administrators to its history",async()=>{
+ show({...row,address:"192.0.2.7"});
+ setup("/activity/sessions");
+ const session = await card();
+ expect(session.getByText(/last seen/)).toHaveTextContent("from 192.0.2.7. Ends");
+ expect(session.getByText("Last IP address").nextSibling).toHaveTextContent("192.0.2.7");
+ expect(session.getByRole("link",{name:"Entries in the audit log"})).toHaveAttribute("href","/audit?q=session-1");
+});
+it("shows people the address of their own browser, without links they cannot open",async()=>{
+ show({...row,address:"192.0.2.7"});
+ setup();
+ const session = await card();
+ expect(session.getByText(/last seen/)).toHaveTextContent("from 192.0.2.7.");
+ expect(session.queryByRole("link")).not.toBeInTheDocument();
+});
+it("leads administrators to the audit log for a session that is gone",async()=>{
+ show();
+ setup("/activity/sessions?q=gone-id");
+ expect(await screen.findByText(/^Nothing matches\./)).toHaveTextContent("Nothing matches. The audit log goes back further.");
+ expect(within(screen.getByText(/^Nothing matches\./)).getByRole("link",{name:"audit log"})).toHaveAttribute("href","/audit?q=gone-id");
+ await userEvent.clear(screen.getByLabelText("Search sessions"));
+ expect(await screen.findByText("Nobody has signed in yet.")).toBeInTheDocument();
+});
+it("does not send people to the audit log",async()=>{
+ show();
+ setup("/sessions?q=gone-id");
+ expect((await screen.findByText(/^Nothing matches\./)).textContent).toBe("Nothing matches.");
+});
 it.each(["op-sessions","app-sessions","logout-events"])("sends the old address /activity/%s to the sessions, with its filters",async(path)=>{
  const {history} = setup(`/activity/${path}?q=tomas&status=failed&page=2`);
  await waitFor(()=>expect(api.sessions).toHaveBeenLastCalledWith(true,{q:"tomas",status:"failed",page:1},expect.any(AbortSignal)));
