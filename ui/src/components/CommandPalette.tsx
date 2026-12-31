@@ -20,7 +20,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const [at, setAt] = useState(0);
   const typed = text.trim().toLowerCase();
   const q = useDebounced(text.trim());
-  useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
+  useEffect(() => {
+    const element = dialog.current;
+    // A click on the backdrop lands on the dialog itself. Escape works too, without help.
+    const outside = (event: MouseEvent) => { if (event.target === element) element?.close(); };
+    element?.showModal();
+    element?.addEventListener("click", outside);
+    return () => { element?.removeEventListener("click", outside); element?.close(); };
+  }, []);
 
   const clients = useQuery({ queryKey: ["find", "clients", q], queryFn: ({ signal }) => api.clients({ q, page: 1 }, signal), enabled: q !== "" });
   const users = useQuery({ queryKey: ["find", "users", q], queryFn: ({ signal }) => api.users({ q, role: "", status: "", page: 1 }, signal), enabled: q !== "" });
@@ -51,16 +58,16 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       if (found.length) setAt((current + (event.key === "ArrowDown" ? 1 : -1) + found.length) % found.length);
     } else if (event.key === "Enter") { event.preventDefault(); found[current]?.go(); }
   };
-  return <dialog ref={dialog} className="modal mt-[12vh] max-w-xl p-0 sm:p-0" aria-label="Find anything" onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  return <dialog ref={dialog} className="modal mt-[12vh] max-w-xl p-0 sm:p-0" aria-label="Find anything" onClose={onClose}>
     <div className="flex max-h-[70dvh] flex-col">
       <input className="w-full border-b border-line bg-transparent px-5 py-4 text-lg outline-none placeholder:text-ink-faint" role="combobox" aria-expanded="true" aria-controls={list} aria-activedescendant={found[current] ? `${list}-${current}` : undefined} aria-label="Find a client, person or page" placeholder="Find a client, person or page" autoFocus autoComplete="off" spellCheck={false} maxLength={254} value={text} onChange={(event) => { setText(event.target.value); setAt(0); }} onKeyDown={move} />
       <ul id={list} role="listbox" aria-label="Results" className="overflow-y-auto p-2">
         {found.map((item, i) => <li key={item.key} role="presentation">
           {item.group !== found[i - 1]?.group && <p className="px-3 pt-3 pb-1 text-xs font-semibold text-ink-faint" aria-hidden="true">{item.group}</p>}
-          <div id={`${list}-${i}`} role="option" aria-selected={i === current} ref={(element) => { if (i === current) element?.scrollIntoView?.({ block: "nearest" }); }} className={`flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 ${i === current ? "bg-field" : ""}`} onMouseMove={() => setAt(i)} onClick={item.go}>
+          <button type="button" tabIndex={-1} id={`${list}-${i}`} role="option" aria-selected={i === current} ref={(element) => { if (i === current) element?.scrollIntoView?.({ block: "nearest" }); }} className={`flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-left ${i === current ? "bg-field" : ""}`} onMouseMove={() => setAt(i)} onClick={item.go}>
             <span className="flex w-7 shrink-0 justify-center text-ink-muted">{item.icon}</span>
             <span className="min-w-0"><span className="block truncate font-semibold">{item.label}</span>{item.hint && <span className="block truncate text-sm text-ink-muted">{item.hint}</span>}</span>
-          </div>
+          </button>
         </li>)}
       </ul>
       <p role="status" className={`px-5 text-sm text-ink-muted ${searching || failed || !found.length ? "pb-4" : ""}`}>{failed ? "Unable to search clients and people." : searching ? "Searching…" : found.length ? "" : `Nothing matches “${text.trim()}”.`}</p>
