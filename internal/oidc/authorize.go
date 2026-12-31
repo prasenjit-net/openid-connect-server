@@ -48,32 +48,32 @@ func (s *Service) AuthorizeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	params, ok := parseAuthorizeParams(r)
 	if !ok {
-		writeAuthorizeErrorPage(w, "Use GET query parameters or a form-encoded POST without duplicate, malformed, or oversized parameters.")
+		s.writeAuthorizeErrorPage(w, r, "Use GET query parameters or a form-encoded POST without duplicate, malformed, or oversized parameters.")
 		return
 	}
 	for key := range params {
 		if len(params[key]) > 1 {
-			writeAuthorizeErrorPage(w, "The request contains a duplicate "+key+" parameter.")
+			s.writeAuthorizeErrorPage(w, r, "The request contains a duplicate "+key+" parameter.")
 			return
 		}
 	}
 	clientID := strings.TrimSpace(params.Get("client_id"))
 	if clientID == "" {
-		writeAuthorizeErrorPage(w, "A client_id is required.")
+		s.writeAuthorizeErrorPage(w, r, "A client_id is required.")
 		return
 	}
 	client, err := s.Identity.ProtocolClient(r.Context(), clientID)
 	if err != nil {
-		writeAuthorizeErrorPage(w, "This client is not registered.")
+		s.writeAuthorizeErrorPage(w, r, "This client is not registered.")
 		return
 	}
 	if !client.Compatible {
-		writeAuthorizeErrorPage(w, "This client is registered with settings this provider does not support yet: "+strings.Join(client.IncompatibilityReasons, "; "))
+		s.writeAuthorizeErrorPage(w, r, "This client is registered with settings this provider does not support yet: "+strings.Join(client.IncompatibilityReasons, "; "))
 		return
 	}
 	redirectURI := params.Get("redirect_uri")
 	if !slices.Contains(client.RedirectURIs, redirectURI) {
-		writeAuthorizeErrorPage(w, "The redirect_uri does not exactly match a URI registered for this client.")
+		s.writeAuthorizeErrorPage(w, r, "The redirect_uri does not exactly match a URI registered for this client.")
 		return
 	}
 
@@ -199,7 +199,7 @@ func (s *Service) AuthorizeHandler(w http.ResponseWriter, r *http.Request) {
 			userID: principal.User.ID, authTime: principal.Session.AuthTime, sessionHash: principal.Session.Hash, maxAge: maxAge, requireConsent: true,
 		})
 		if responseMode == responseModeFormPost {
-			writeFormPost(w, redirectURI, redirectTo)
+			s.writeFormPost(w, r, redirectURI, redirectTo)
 		} else {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")

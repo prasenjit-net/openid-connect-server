@@ -235,6 +235,8 @@ The UI uses React 19, TanStack Router, and Tailwind CSS 4. Theme tokens and shar
 
 Each app and person has a *seal*, an engraved emblem drawn only from its ID (`ui/src/lib/seal.ts`), so it looks the same everywhere. `ui/public/cover.svg` and `cover-broken.svg` are saved copies of the `CoverArt` component; after changing the artwork, run `npm test -- -u` in `ui/`.
 
+The server renders the sign-out and sign-in error pages itself, from `internal/oidc/pages`. Its small style sheet repeats the same colours, and follows the system's light or dark mode.
+
 The fonts, Schibsted Grotesk and Spline Sans Mono, are served from `ui/public/fonts`, so pages load nothing from other sites. Both use the SIL Open Font License; the license files are next to them.
 
 Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
@@ -252,7 +254,7 @@ There are no default accounts or passwords. Create the first administrator in th
 While the server has no users, `serve` offers a setup page at every address, and everything else except the `/livez` health check answers 503.
 
 1. Start the server and find `setup_code` in its log. The code changes each time the server starts.
-2. Open the server in a browser and enter the code, then the administrator's name, email, and password.
+2. Open the server in a browser and enter the code, then the administrator's name, email, and password. If the server can save settings, choose which features to turn on.
 3. Finish setup. The server creates the signing key if OpenID Connect is on, and starts all its features without a restart. Then sign in.
 
 - **Optional settings:** the page offers the same settings as `init` if it can create `config.yaml`, or the `.yaml` file named by `--config`. It never changes an existing file. Otherwise, change the configuration yourself and restart the server.
@@ -585,8 +587,8 @@ Regular users access only their own profile through `/api/user/profile`; the ser
 ### Content Security Policy
 
 The server sends an enforced Content Security Policy with the web app, the
-sign-in error page, and the `form_post` and sign-out pages. The app may load only
-its own scripts, styles, images and API, and other sites cannot frame it. The
+sign-in error page, and the `form_post` and sign-out pages. They may load only
+their own scripts, styles, fonts, images and API, and other sites cannot frame them. The
 inline theme script in `ui/index.html` is allowed by a hash calculated at startup,
 so you can edit it without updating the policy.
 
@@ -640,7 +642,7 @@ Set `oidc.enabled: true` in `config.yaml` (or `APP_OIDC_ENABLED=true`) to serve 
 
 `./build/openid-connect-server init`, or [setup in the browser](#in-the-browser), provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` needs access to the identity storage, to record the rotation in the audit log. It generates and activates a new key while keeping the retired one published in `/jwks` for verification of still-unexpired tokens. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
 
-Login/consent reuse the existing form-login flow: `/authorize` persists a short-lived transaction and a dedicated browser-binding cookie, then continues at `/oidc/continue` in the React app (a consent screen or an immediate redirect), independent of the admin console's session-authenticated pages. `prompt=none` requests never render UI — they redirect straight back to the relying party with a result or an `interaction_required`-style error. Consent is recorded per user/client/scope set at the client's current metadata revision; a metadata change invalidates prior consent.
+Login/consent reuse the existing form-login flow: `/authorize` persists a short-lived transaction and a dedicated browser-binding cookie, then continues at `/oidc/continue` in the React app (a consent screen or an immediate redirect), independent of the admin console's session-authenticated pages. The consent screen shows the details each scope would share, and people can turn off any scope except `openid`. The application receives only the scopes left on; if it asks for the others again, the screen returns. Applications that registered themselves carry a warning. `prompt=none` requests never render UI — they redirect straight back to the relying party with a result or an `interaction_required`-style error. Consent is recorded per user/client/scope set at the client's current metadata revision; a metadata change invalidates prior consent.
 
 The provider implements OpenID Connect authorization code with required PKCE S256, discovery, opaque access tokens, RS256 ID tokens, and scope-gated UserInfo. OpenID Connect sign-in requires compatible client metadata; unsupported signing, encryption, pairwise subjects, and implicit/hybrid response types are flagged in client detail. Dynamic client registration and OAuth token lifecycle endpoints are described below. RP-initiated, front-channel, and back-channel logout are implemented. Request objects and WebFinger are not implemented. OAuth grants are controlled separately by explicit administrative permissions.
 

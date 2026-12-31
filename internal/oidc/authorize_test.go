@@ -215,7 +215,7 @@ func TestAuthorizeErrorPageSendsContentSecurityPolicy(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected an error page, got %d", rec.Code)
 	}
-	const want = "default-src 'none'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+	const want = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 	if got := rec.Header().Get("Content-Security-Policy"); got != want {
 		t.Fatalf("policy = %q, want %q", got, want)
 	}

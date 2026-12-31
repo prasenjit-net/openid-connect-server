@@ -13,6 +13,8 @@ import (
 // runtime. It mirrors config.OIDCConfig but lives here so this package
 // doesn't depend on internal/config for its core logic.
 type Config struct {
+	// AppName is shown on the pages this service renders itself.
+	AppName               string
 	LogoutAllowedCIDRs    []string
 	PasswordGrantEnabled  bool
 	RefreshTokensEnabled  bool

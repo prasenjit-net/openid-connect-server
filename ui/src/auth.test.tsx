@@ -66,6 +66,42 @@ describe("authentication UI", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(client.getQueriesData({ queryKey: ["users"] })).toEqual([]);
   });
+  it("counts down after too many attempts, but only for that account", async () => {
+    vi.mocked(api.session).mockRejectedValue(new ApiError("UNAUTHORIZED", 401, "Sign in"));
+    const login = vi.spyOn(api, "login").mockRejectedValue(new ApiError("RATE_LIMITED", 429, "Too many attempts.", 78));
+    setup("/login");
+    await userEvent.type(await screen.findByLabelText("Email"), admin.email);
+    await userEvent.type(screen.getByLabelText("Password"), "wrong");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: /^Try again in 1:1[78]$/ })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Too many attempts.");
+    await userEvent.type(screen.getByLabelText("Password"), "{Enter}");
+    expect(login).toHaveBeenCalledTimes(1);
+    await userEvent.type(screen.getByLabelText("Email"), "x");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("lets people try again once the wait is over", async () => {
+    vi.mocked(api.session).mockRejectedValue(new ApiError("UNAUTHORIZED", 401, "Sign in"));
+    vi.spyOn(api, "login").mockRejectedValue(new ApiError("RATE_LIMITED", 429, "Too many attempts.", 1));
+    setup("/login");
+    await userEvent.type(await screen.findByLabelText("Email"), admin.email);
+    await userEvent.type(screen.getByLabelText("Password"), "wrong");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: "Try again in 0:01" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Sign in" }, { timeout: 3000 })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("shows and hides the password", async () => {
+    vi.mocked(api.session).mockRejectedValue(new ApiError("UNAUTHORIZED", 401, "Sign in"));
+    setup("/login");
+    const password = await screen.findByLabelText("Password");
+    expect(password).toHaveAttribute("type", "password");
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(password).toHaveAttribute("type", "text");
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(password).toHaveAttribute("type", "password");
+  });
   it("rejects unsafe redirect targets", () => {
     for (const target of ["//evil.example", "https://evil.example", "/\\evil.example", "/login", "/\nevil"]) expect(safeRedirect(target)).toBe("/");
     expect(safeRedirect("/profile?tab=password")).toBe("/profile?tab=password");

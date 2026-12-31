@@ -54,12 +54,15 @@ export function setCSRFToken(token: string | null) { csrfToken = token; }
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
+  /** Seconds to wait before trying again, when the server said. */
+  readonly retryAfter?: number;
 
-  constructor(code: string, status: number, message: string) {
+  constructor(code: string, status: number, message: string, retryAfter?: number) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -97,7 +100,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/session") {
       window.dispatchEvent(new Event("session-expired"));
     }
-    throw new ApiError(code, res.status, message);
+    const retryAfter = Number(res.headers.get("Retry-After"));
+    throw new ApiError(code, res.status, message, retryAfter > 0 ? retryAfter : undefined);
   }
 
   return res;

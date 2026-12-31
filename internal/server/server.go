@@ -93,6 +93,7 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 			return nil, fmt.Errorf("load signing keys: %w", err)
 		}
 		app.oidc = oidc.New(auth, store, keys, oidc.Config{
+			AppName:               cfg.App.Name,
 			LogoutAllowedCIDRs:    cfg.OIDC.LogoutAllowedCIDRs,
 			PasswordGrantEnabled:  cfg.OAuth.PasswordGrantEnabled,
 			RefreshTokensEnabled:  cfg.OAuth.RefreshTokensEnabled,
@@ -181,7 +182,7 @@ func (a *App) Handler() http.Handler {
 	if a.oidc != nil {
 		r.Get("/.well-known/openid-configuration", a.oidc.DiscoveryHandler)
 		r.Get("/jwks", a.oidc.JWKSHandler)
-		r.Get("/logout/style.css", a.oidc.LogoutStyleHandler)
+		r.Get("/pages/style.css", a.oidc.PageStyleHandler)
 		r.Get("/logout", a.oidc.LogoutHandler)
 		r.Post("/logout", a.oidc.LogoutHandler)
 		r.Get("/logout/interaction/{id}", a.oidc.LogoutInteractionHandler)

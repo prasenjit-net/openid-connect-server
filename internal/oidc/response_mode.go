@@ -28,15 +28,15 @@ func validCodeResponseMode(mode string) bool {
 	return mode == "" || mode == "query" || mode == responseModeFormPost
 }
 
-func writeFormPost(w http.ResponseWriter, action string, responseURL string) {
+func (s *Service) writeFormPost(w http.ResponseWriter, r *http.Request, action string, responseURL string) {
 	u, err := url.Parse(responseURL)
 	if err != nil {
-		writeAuthorizeErrorPage(w, "Unable to deliver the authorization response.")
+		s.writeAuthorizeErrorPage(w, r, "Unable to deliver the authorization response.")
 		return
 	}
 	actionURL, err := url.Parse(action)
 	if err != nil {
-		writeAuthorizeErrorPage(w, "Unable to deliver the authorization response.")
+		s.writeAuthorizeErrorPage(w, r, "Unable to deliver the authorization response.")
 		return
 	}
 	values := u.Query()

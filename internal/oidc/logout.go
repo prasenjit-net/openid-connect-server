@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -174,37 +173,16 @@ func (s *Service) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, path, http.StatusSeeOther)
 }
 
-type logoutPageData struct {
-	Title, Message, Action, CSRF, Return string
-	Confirm                              bool
-	Frames                               []string
+// logoutProblem explains a failed sign-out to the person in front of the browser.
+func (s *Service) logoutProblem(w http.ResponseWriter, status int, message string) {
+	s.renderPage(w, status, page{Title: "Sign-out did not finish", Lead: "Stopped by", Broken: true, Text: []string{message}, Return: "/"})
 }
 
-var logoutPage = template.Must(template.New("logout").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/logout/style.css"></head><body><main><img src="/favicon.svg" alt="" width="48" height="48"><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Confirm}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="decision" value="logout">Sign out of this provider session and connected apps</button> <button name="decision" value="cancel">Cancel</button></form>{{end}}{{range .Frames}}<iframe title="Application logout" src="{{.}}" hidden></iframe>{{end}}{{if .Return}}<p><a href="{{.Return}}">Continue</a></p>{{end}}</main></body></html>`))
-
-func renderLogout(w http.ResponseWriter, data logoutPageData) {
-	origins := []string{}
-	for _, raw := range data.Frames {
-		u, e := url.Parse(raw)
-		if e == nil {
-			origins = append(origins, u.Scheme+"://"+u.Host)
-		}
-	}
-	frames := "'none'"
-	if len(origins) > 0 {
-		frames = strings.Join(origins, " ")
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-src "+frames+"; frame-ancestors 'none'; base-uri 'none'")
-	_ = logoutPage.Execute(w, data)
-}
 func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	cookie, e := r.Cookie(logoutBindingCookie)
 	if e != nil {
-		writeOAuthError(w, 400, "invalid_request", "Logout interaction expired. Start again.")
+		s.logoutProblem(w, 400, "This sign-out request has expired. Start again.")
 		return
 	}
 	var v identity.LogoutInteraction
@@ -217,7 +195,7 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 		return nil
 	})
 	if e != nil {
-		writeOAuthError(w, 400, "invalid_request", "Logout interaction expired. Start again.")
+		s.logoutProblem(w, 400, "This sign-out request has expired. Start again.")
 		return
 	}
 	// Cross-site POSTs can omit a Lax session cookie. Bind only after the safe
@@ -228,7 +206,7 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 			v.UserID = p.User.ID
 			e = s.Store.Write(r.Context(), func(tx identity.Tx) error { tx.SaveLogoutInteraction(v); return nil })
 			if e != nil {
-				writeOAuthError(w, 503, "server_error", "Unable to prepare logout.")
+				s.logoutProblem(w, 503, "The server could not prepare the sign-out. Try again shortly.")
 				return
 			}
 		}
@@ -236,20 +214,20 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 	if r.Method == "POST" {
 		form, e := parseProtocolForm(r)
 		if e != nil || subtle.ConstantTimeCompare([]byte(form.Get("csrf")), []byte(v.CSRF)) != 1 {
-			writeOAuthError(w, 403, "invalid_request", "Invalid logout confirmation.")
+			s.logoutProblem(w, 403, "This confirmation is not valid. Start again.")
 			return
 		}
 		if form.Get("decision") == "cancel" {
 			_ = s.Store.Write(r.Context(), func(tx identity.Tx) error { v.ExpiresAt = s.Now(); tx.SaveLogoutInteraction(v); return nil })
-			renderLogout(w, logoutPageData{Title: "Logout cancelled", Message: "Your provider session remains signed in.", Return: "/"})
+			s.renderPage(w, http.StatusOK, page{Title: "Logout cancelled", Lead: "Still signed in to", Text: []string{"Nothing changed. You are still signed in."}, Return: "/"})
 			return
 		}
 		if p, e := s.currentPrincipal(r); e == nil && v.OPSessionID != "" && p.Session.ID != v.OPSessionID {
-			writeOAuthError(w, 400, "invalid_request", "The signed-in session changed. Start logout again.")
+			s.logoutProblem(w, 400, "You signed in again since this page opened. Start again.")
 			return
 		}
 		if form.Get("decision") != "logout" {
-			writeOAuthError(w, 400, "invalid_request", "Invalid decision.")
+			s.logoutProblem(w, 400, "Choose to sign out or cancel.")
 			return
 		}
 		e = s.Store.Write(r.Context(), func(tx identity.Tx) error {
@@ -269,7 +247,7 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 			return nil
 		})
 		if e != nil {
-			writeOAuthError(w, 400, "invalid_request", "Logout interaction already completed or expired.")
+			s.logoutProblem(w, 400, "This sign-out has already finished or has expired.")
 			return
 		}
 		// Attempt the initiating RP before showing the return link. Slow RPs
@@ -282,17 +260,25 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 		// Do not clear a different account's cookie after an account switch.
 		if p, e := s.currentPrincipal(r); e == nil && p.Session.ID != v.OPSessionID {
 		} else {
-		http.SetCookie(w, &http.Cookie{Name: identity.SessionCookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Config.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: -1}) // NOSONAR: CookieSecure is explicitly configured for HTTPS and loopback development.
+			http.SetCookie(w, &http.Cookie{Name: identity.SessionCookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Config.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: -1}) // NOSONAR: CookieSecure is explicitly configured for HTTPS and loopback development.
 		}
 		http.Redirect(w, r, "/logout/interaction/"+id, http.StatusSeeOther)
 		return
 	}
 	if !v.Completed {
-		renderLogout(w, logoutPageData{Title: "Sign out", Message: "End this provider session and request logout from connected apps. Approved offline access is preserved.", Action: "/logout/interaction/" + id, CSRF: v.CSRF, Confirm: true})
+		var apps []pageApp
+		if e = s.Store.Read(r.Context(), func(tx identity.ReadTx) error { apps = connectedApps(tx, v.OPSessionID); return nil }); e != nil {
+			s.logoutProblem(w, 503, "The server could not load your connected apps. Try again shortly.")
+			return
+		}
+		text := []string{"This signs you out here and in connected apps, as far as they allow it.", "Apps you let work while you are away keep their access."}
+		s.renderPage(w, http.StatusOK, page{Title: "Sign out", Lead: "Signed in to", Text: text, Apps: apps, Action: "/logout/interaction/" + id, CSRF: v.CSRF})
 		return
 	}
-	frames := []string{}
+	var frames []string
+	var apps []pageApp
 	e = s.Store.Write(r.Context(), func(tx identity.Tx) error {
+		frames = nil // the database may run this again
 		for _, d := range tx.ListLogoutDeliveries() {
 			if (d.OPSessionID != v.OPSessionID || (v.AppSessionID != "" && d.AppSessionID != v.AppSessionID)) || d.Channel != "frontchannel" || d.Status != "browser_unavailable" {
 				continue
@@ -317,10 +303,11 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 			d.UpdatedAt = s.Now()
 			tx.SaveLogoutDelivery(d)
 		}
+		apps = appOutcomes(tx, v.OPSessionID, v.AppSessionID)
 		return nil
 	})
 	if e != nil {
-		writeOAuthError(w, 503, "server_error", "Unable to load logout status.")
+		s.logoutProblem(w, 503, "The server could not load the result. You may be signed out already.")
 		return
 	}
 	next := "/login"
@@ -334,8 +321,8 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 		next = u.String()
 	}
 	if v.AppSessionID != "" {
-		renderLogout(w, logoutPageData{Title: "App session ended", Message: "This app association has ended at the provider. Notifications may still be pending or unconfirmed. Your provider session remains signed in.", Frames: frames, Return: "/sessions"})
+		s.renderPage(w, http.StatusOK, page{Title: "App session ended", Lead: "Still signed in to", Text: []string{"This server no longer counts you as signed in to the app. You are still signed in here."}, Apps: apps, Frames: frames, Return: "/sessions"})
 		return
 	}
-	renderLogout(w, logoutPageData{Title: "Signed out", Message: "The provider session has ended. App notifications may still be pending. Browser logout requests cannot confirm that an app cleared its session. You can continue safely; server notifications retry in the background.", Frames: frames, Return: next})
+	s.renderPage(w, http.StatusOK, page{Title: "Signed out", Lead: "Signed out of", Text: []string{"Your session here has ended."}, Apps: apps, Frames: frames, Return: next})
 }

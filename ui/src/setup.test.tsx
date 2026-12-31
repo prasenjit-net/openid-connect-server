@@ -10,8 +10,11 @@ const password = "a long safe password";
 const ready: ServerConfig = { ui: { appName: "Test App", tagline: "", defaultTheme: "light" }, version: "1", startedAtMs: 0 };
 const setupConfig = (canSaveSettings: boolean, oidcEnabled = false): ServerConfig => ({ ...ready, setup: { canSaveSettings, oidcEnabled } });
 
+const next = () => userEvent.click(screen.getByRole("button", { name: "Continue" }));
+/** Enters the code and the administrator, up to the last button of that step. */
 async function fill(confirm = password) {
   await userEvent.type(await screen.findByLabelText("Setup code"), "ABCDE-12345");
+  await next();
   await userEvent.type(screen.getByLabelText("Email"), "admin@example.com");
   await userEvent.type(screen.getByLabelText("Password"), password);
   await userEvent.type(screen.getByLabelText("Confirm password"), confirm);
@@ -30,7 +33,7 @@ describe("setup", () => {
     const setup = vi.spyOn(api, "setup").mockImplementation(async () => { config.mockResolvedValue(ready); });
     render(<App />);
     await fill();
-    expect(screen.queryByText("Optional settings")).not.toBeInTheDocument();
+    expect(screen.queryByText("Features")).not.toBeInTheDocument();
     expect(api.session).not.toHaveBeenCalled();
     await submit();
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
@@ -42,6 +45,7 @@ describe("setup", () => {
     const setup = vi.spyOn(api, "setup").mockResolvedValue(undefined);
     render(<App />);
     await fill();
+    await next();
     expect(screen.queryByLabelText("Refresh tokens")).not.toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("OpenID Connect"));
     await userEvent.click(screen.getByLabelText("Refresh tokens"));
@@ -59,13 +63,16 @@ describe("setup", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Passwords do not match.");
     expect(setup).not.toHaveBeenCalled();
   });
-  it("shows why the server refused, and stays on the page", async () => {
+  it("returns to the setup code when it is wrong, and keeps the rest", async () => {
     vi.spyOn(api, "config").mockResolvedValue(setupConfig(false));
     vi.spyOn(api, "setup").mockRejectedValue(new ApiError("INVALID_SETUP_CODE", 403, "The setup code is incorrect."));
     render(<App />);
     await fill();
     await submit();
     expect(await screen.findByRole("alert")).toHaveTextContent("The setup code is incorrect.");
+    expect(screen.getByLabelText("Setup code")).toHaveValue("ABCDE-12345");
+    await next();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toHaveValue(password);
   });
   it("opens the sign-in page when someone else finished setup", async () => {

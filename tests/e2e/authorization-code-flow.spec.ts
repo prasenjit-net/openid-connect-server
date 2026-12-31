@@ -54,7 +54,7 @@ test.describe("authorization code flow (golden path)", () => {
 
     // Back at the continuation page, a fresh grant always needs consent.
     await page.waitForURL(/\/oidc\/continue\?tx=/);
-    await expect(page.getByText("This application would like to:")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Share your details with .+\?$/ })).toBeVisible();
     await expect(page.getByText("Confirm your identity")).toBeVisible();
     await expect(page.getByText("Your email address")).toBeVisible();
     await page.getByRole("button", { name: "Approve" }).click();

@@ -37,7 +37,7 @@ test("local logout stays local; provider logout reaches two RPs and preserves an
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath("app-sessions-mobile.png"),fullPage:true,animations:"disabled"});
   await page.goto(`${a.origin}/shared-logout`);
-  await page.getByRole("button",{name:"Sign out of this provider session and connected apps"}).click();
+  await page.getByRole("button",{name:"Sign out",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Signed out",exact:true})).toBeVisible();
   await expect.poll(async()=>(await context.request.get(`${a.origin}/protected`)).status()).toBe(401);
   await expect.poll(async()=>(await context.request.get(`${b.origin}/protected`)).status()).toBe(401);
@@ -52,7 +52,7 @@ test("local logout stays local; provider logout reaches two RPs and preserves an
   await remote.getByRole("button",{name:"Cancel",exact:true}).click();
   expect((await other.request.get(`${BASE_URL}/api/auth/session`)).status()).toBe(200);
   await remote.goto(`${BASE_URL}/logout`);
-  await remote.getByRole("button",{name:"Sign out of this provider session and connected apps"}).click();
+  await remote.getByRole("button",{name:"Sign out",exact:true}).click();
   await expect.poll(async()=>(await other.request.get(`${b.origin}/protected`)).status()).toBe(401);
  } finally {await context.close();await other.close();await admin.dispose();await a.close();await b.close();}
 });
