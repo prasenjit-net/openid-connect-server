@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
 import NotFoundPage from "./pages/NotFound";
 import { router } from "./router";
@@ -17,9 +18,6 @@ vi.mock("./context/ConfigContext", () => ({
     version: "1.0.0", startedAtMs: 0,
   }),
 }));
-vi.mock("./context/ThemeContext", () => ({
-  useTheme: () => ({ mode: "light", setMode: vi.fn() }),
-}));
 
 function renderRoute(path: string) {
   const testRouter = createRouter({
@@ -29,7 +27,7 @@ function renderRoute(path: string) {
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ToastProvider><RouterProvider router={testRouter} /></ToastProvider>
+      <ToastProvider><ThemeProvider><RouterProvider router={testRouter} /></ThemeProvider></ToastProvider>
     </QueryClientProvider>,
   );
   return testRouter;
@@ -79,15 +77,16 @@ describe("routes for admins", () => {
     expect(navLabels()).toEqual(["Overview", "Clients", "Users", "Activity", "Audit log", "Server metadata", "Settings", "Your sessions", "My profile"]);
   });
 
-  it("tries other colours on this page only", async () => {
+  it("keeps the colours chosen in this browser", async () => {
     renderRoute("/settings");
     await userEvent.click(await screen.findByRole("button", { name: "Cobalt and sunflower" }));
     expect(document.documentElement.dataset.palette).toBe("cobalt");
     expect(screen.getByText("theme: cobalt")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Petrol and salmon.*In use/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /Petrol and salmon.*Server default/ })).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(within(screen.getByRole("navigation")).getByRole("link", { name: "My profile" }));
     await screen.findByRole("heading", { name: "Change password" });
-    expect(document.documentElement.dataset.palette).toBe("petrol");
+    expect(document.documentElement.dataset.palette).toBe("cobalt");
+    expect(localStorage.getItem("openid-connect-server-palette")).toBe("cobalt");
   });
 
   it("keeps the dashboard at / and supports its previous URL", async () => {

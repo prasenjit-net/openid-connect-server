@@ -45,6 +45,13 @@
           (mode !== "light" &&
             window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        // Colours saved in this browser replace the server's ui.theme.
+        try {
+          var palette = localStorage.getItem("openid-connect-server-palette");
+          if (palette) document.documentElement.dataset.palette = palette;
+        } catch (e) {
+          /* storage unavailable */
+        }
       })();
     </script>
   </head>

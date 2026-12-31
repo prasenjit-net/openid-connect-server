@@ -241,7 +241,7 @@ The fonts, Schibsted Grotesk and Spline Sans Mono, are served from `ui/public/fo
 
 Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
 
-Set `ui.theme` to `petrol`, `cobalt`, `oxblood`, or `graphite` to choose the colours of every page, including the ones the server renders itself. The Settings page shows each one, and lets an administrator try it without changing it for anyone else. The colours are in `ui/public/palettes.css`; `favicon.ico` and the Apple touch icon stay petrol. The colours other than petrol need a browser from mid-2024 or later.
+Set `ui.theme` to `petrol`, `cobalt`, `oxblood`, or `graphite` to choose the colours of every page, including the ones the server renders itself. An administrator can pick other colours on the Settings page; that choice is saved in the browser and changes nothing for anyone else. The sign-out and sign-in error pages always use `ui.theme`. The colours are in `ui/public/palettes.css`; `favicon.ico` and the Apple touch icon stay petrol. The colours other than petrol need a browser from mid-2024 or later.
 
 Set `ui.defaultTheme` to `auto`, `light`, or `dark` and `ui.repoURL` in `config.yaml`. `app.name` and `app.description` supply the visible branding. The server injects the default theme before the first paint; a saved browser preference takes priority.
 

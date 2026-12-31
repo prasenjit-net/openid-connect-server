@@ -8,7 +8,4 @@ export const palettes = [
 
 export type PaletteId = typeof palettes[number]["id"];
 
-/** Colours this page. Everyone's colours come from the server. */
-export function applyPalette(id: PaletteId) {
-  document.documentElement.dataset.palette = id;
-}
+export const isPalette = (id: unknown): id is PaletteId => palettes.some((palette) => palette.id === id);

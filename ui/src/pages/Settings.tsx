@@ -1,12 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { type CSSProperties, type ReactElement, type ReactNode } from "react";
 import CoverArt from "../components/CoverArt";
 import { useConfig } from "../context/ConfigContext";
 import { useTheme, type ThemeMode } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { IconMonitor, IconMoon, IconServer, IconSun } from "../icons";
 import { api } from "../lib/api";
-import { applyPalette, palettes, type PaletteId } from "../lib/palettes";
+import { palettes, type PaletteId } from "../lib/palettes";
 
 const MODES: { mode: ThemeMode; label: string; icon: ReactElement }[] = [
   { mode: "light", label: "Light", icon: <IconSun size={16} /> },
@@ -23,27 +23,25 @@ function ConfigRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-/** The colours everyone sees, and a look at the others. */
-function Palettes({ current }: { current: PaletteId }) {
-  const [shown, setShown] = useState(current);
-  useEffect(() => () => applyPalette(current), [current]);
-  const show = (id: PaletteId) => { setShown(id); applyPalette(id); };
+/** The colours of the app in this browser. */
+function Palettes({ server }: { server: PaletteId }) {
+  const { palette, setPalette } = useTheme();
   return (
     <section className="card">
       <div className="card-head">
         <h2>Colours</h2>
-        <span className="card-hint">for everyone, on every page</span>
+        <span className="card-hint">stored in this browser</span>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {palettes.map(({ id, name, cover, engrave }) => (
-          <button key={id} type="button" aria-pressed={id === shown} onClick={() => show(id)} className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-line-strong text-left aria-pressed:border-mark aria-pressed:ring-1 aria-pressed:ring-mark">
+          <button key={id} type="button" aria-pressed={id === palette} onClick={() => setPalette(id)} className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-line-strong text-left aria-pressed:border-mark aria-pressed:ring-1 aria-pressed:ring-mark">
             <span className="flex h-24 items-center justify-center overflow-hidden" style={{ background: cover, "--engrave-1": engrave[0], "--engrave-2": engrave[1] } as CSSProperties}><CoverArt keyhole={false} className="size-36 shrink-0" /></span>
-            <span className="px-3 py-2.5 text-sm font-semibold">{name}{id === current && <span className="block font-normal text-ink-muted">In use</span>}</span>
+            <span className="px-3 py-2.5 text-sm font-semibold">{name}{id === server && <span className="block font-normal text-ink-muted">Server default</span>}</span>
           </button>
         ))}
       </div>
       <p role="status" className="mt-3 text-sm text-ink-muted">
-        {shown === current ? "Choose one to try it on this page. Nobody else sees that." : <>You are trying this out. To use it for everyone, set <code>theme: {shown}</code> under <code>ui</code> in <code>config.yaml</code>, then restart the server.</>}
+        {palette === server ? "Your choice changes this browser only." : <>Only this browser uses these colours. To make them the default for everyone, set <code>theme: {palette}</code> under <code>ui</code> in <code>config.yaml</code>, then restart the server.</>} The sign-out page and sign-in error pages always use the server default.
       </p>
     </section>
   );
@@ -88,7 +86,7 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      <Palettes current={config.ui.theme ?? "petrol"} />
+      <Palettes server={config.ui.theme ?? "petrol"} />
 
       <section className="card">
         <div className="card-head">
@@ -98,6 +96,7 @@ export default function SettingsPage() {
         <dl className="mb-1 flex flex-col">
           <ConfigRow label="App name">{config.ui.appName}</ConfigRow>
           <ConfigRow label="Tagline">{config.ui.tagline}</ConfigRow>
+          <ConfigRow label="Colours">{config.ui.theme ?? "petrol"}</ConfigRow>
           <ConfigRow label="Default theme">{config.ui.defaultTheme}</ConfigRow>
           <ConfigRow label="Server version">v{config.version}</ConfigRow>
           <ConfigRow label="Server started">
