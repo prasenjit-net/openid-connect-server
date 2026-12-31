@@ -67,21 +67,24 @@ test.describe("admin activity monitoring and revocation", () => {
     await expect(admin.revokeActivity("tokens", record!.id)).resolves.toBeUndefined();
   });
 
-  test("the console shows what ending a consent takes down, and then ends exactly that", async ({ page, request, browser }) => {
+  test("the console shows what a person can reach, what ending it takes down, and then ends exactly that", async ({ page, request, browser }) => {
     const tokens = await obtainLiveAccessToken(page, request);
     const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
     try {
       const console = await context.newPage();
       await console.goto(`${BASE_URL}/activity/access`);
-      await console.getByLabel("Search sign-ins").fill(clientName);
-      const steps = console.getByRole("region", { name: new RegExp(`to ${clientName}`) });
-      await steps.getByRole("button", { name: "Revoke consent" }).click();
-      const summary = steps.getByRole("group", { name: "What this ends" });
+      await console.getByLabel("Search access").fill(`${clientName} ${userEmail}`);
+      const access = console.getByRole("region", { name: `Activity Revocation User to ${clientName}` });
+      await expect(access.getByRole("definition").first()).toContainText("has access");
+      await access.getByRole("button", { name: "End all access" }).click();
+      const summary = access.getByRole("group", { name: "What this ends" });
       await expect(summary).toContainText(/Ends 1 consent and \d+ access token/);
       const still = await request.get(`${BASE_URL}/userinfo`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
       expect(still.status(), "a preview must not revoke anything").toBe(200);
       await summary.getByRole("button", { name: /^End all/ }).click();
       await expect(console.getByText("Access ended.")).toBeVisible();
+      await expect(access.getByRole("definition").first()).toContainText("no access");
+      await expect(access.getByText(/Access withdrawn by/)).toBeVisible();
       const after = await request.get(`${BASE_URL}/userinfo`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
       expect(after.status()).toBe(401);
     } finally { await context.close(); }

@@ -99,7 +99,26 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens/missing/revocation", nil, admin), 404)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?page=x", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?subject=robot", nil, admin), 400)
-	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?subject=user", nil, admin), 200)
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?show=some", nil, admin), 400)
+	access := func(query string) (list struct {
+		identity.AccessPage
+		RefreshEnabled bool `json:"refreshEnabled"`
+	}) {
+		t.Helper()
+		result := rig.request(t, "GET", "/admin/activity/access?"+query, nil, admin)
+		expectStatus(t, result, 200)
+		if err := json.Unmarshal(result.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	found := access("subject=user&q=portal")
+	if found.Total != 1 || found.Access[0].Tokens != 11 || found.Selected != nil {
+		t.Fatalf("bad access list: %+v", found)
+	}
+	if other := access("subject=client&show=all&id=" + found.Access[0].ID); other.Total != 0 || other.Selected == nil || other.Selected.ClientID != "portal" {
+		t.Fatalf("the entry that was asked for is missing: %+v", other)
+	}
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?page=-1", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?status=bad", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/missing", nil, admin), 404)
@@ -188,8 +207,8 @@ func TestActivityRejectsConsumedCompletedAndExpiredRevocation(t *testing.T) {
 }
 
 // While refresh tokens are off for the whole server, none of them can replace
-// a revoked access token, however long they are still valid.
-func TestRevocationPreviewKnowsWhetherRefreshTokensWork(t *testing.T) {
+// a revoked access token or give access, however long they are still valid.
+func TestMonitoringKnowsWhetherRefreshTokensWork(t *testing.T) {
 	rig := newAuthRig(t)
 	admin := rig.login(t, "admin@example.com", testPassword)
 	store, err := identity.NewFileStore(rig.dir)
@@ -226,6 +245,17 @@ func TestRevocationPreviewKnowsWhetherRefreshTokensWork(t *testing.T) {
 		expectStatus(t, res, 200)
 		if named := strings.Contains(res.Body.String(), `"renewedBy":{`); named != enabled || strings.Contains(res.Body.String(), "sensitive-") {
 			t.Fatalf("refresh tokens on: %v, preview: %s", enabled, res.Body.String())
+		}
+	}
+	expectStatus(t, rig.request(t, "POST", "/admin/activity/tokens/"+list.Records[0].ID+"/revoke", map[string]any{}, admin), 204)
+	for _, enabled := range []bool{false, true} {
+		cfg := config.Default()
+		cfg.OAuth.RefreshTokensEnabled = enabled
+		rig.handler = NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), rig.service, nil, nil, nil)
+		res := rig.request(t, "GET", "/admin/activity/access?show=all", nil, admin)
+		expectStatus(t, res, 200)
+		if !strings.Contains(res.Body.String(), fmt.Sprintf(`"active":%v,`, enabled)) || !strings.Contains(res.Body.String(), fmt.Sprintf(`"refreshEnabled":%v`, enabled)) {
+			t.Fatalf("refresh tokens on: %v, access: %s", enabled, res.Body.String())
 		}
 	}
 }

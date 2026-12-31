@@ -35,7 +35,7 @@ const activityIcons: Record<SessionKind | ActivityKind, NavPage["icon"]> = {
 };
 
 export const activityPages: NavPage[] = [
-  { to: "/activity/access", label: "Sign-ins", icon: IconUser },
+  { to: "/activity/access", label: "Access", icon: IconUser },
   ...sessionKinds.map((kind): NavPage => ({ to: `/activity/${kind}`, label: sessionLabels[kind], icon: activityIcons[kind] })),
   ...activityKinds.map((kind): NavPage => ({ to: `/activity/${kind}`, label: activityLabels[kind], icon: activityIcons[kind] })),
   { to: "/activity/initial-access-tokens", label: "Initial access tokens", icon: IconLayers },

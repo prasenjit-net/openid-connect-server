@@ -45,13 +45,17 @@ func (h *authHandler) overview(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, 200, body)
 }
 
-func (h *authHandler) accessBySignIn(w http.ResponseWriter, r *http.Request) {
+func (h *authHandler) accessList(w http.ResponseWriter, r *http.Request) {
 	page, ok := searchPage(w, r)
 	if !ok {
 		return
 	}
-	result, err := h.service.AccessBySignIn(r.Context(), current(r).Session.Hash, identity.AccessOptions{Query: r.URL.Query().Get("q"), Subject: r.URL.Query().Get("subject"), Page: page})
-	h.respondActivity(w, result, err)
+	q, refresh := r.URL.Query(), h.cfg.OAuth.RefreshTokensEnabled
+	result, err := h.service.AccessList(r.Context(), current(r).Session.Hash, identity.AccessOptions{Query: q.Get("q"), Subject: q.Get("subject"), Show: q.Get("show"), ID: q.Get("id"), RefreshDisabled: !refresh, Page: page})
+	h.respondActivity(w, struct {
+		identity.AccessPage
+		RefreshEnabled bool `json:"refreshEnabled"`
+	}{result, refresh}, err)
 }
 
 func (h *authHandler) clientsInUse(w http.ResponseWriter, r *http.Request) {
