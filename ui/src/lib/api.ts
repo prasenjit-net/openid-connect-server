@@ -2,6 +2,7 @@ import type { SessionKind, SessionList, LogoutResult } from "./sessions";
 import type { OAuthSettings, OAuthPolicy, OAuthAccess } from "./oauth";
 import type { InitialToken, InitialTokenList, RegistrationSettings } from "./registration";
 import type { ActivityKind, ActivityList, ActivityOverview } from "./activity";
+import { auditParams, type AuditFilters, type AuditList } from "./audit";
 import type { ClientMetadata, ClientList, ClientResult, OIDCClient } from "./clients";
 import type { TransactionView } from "./oidc";
 import type { JsonWebKeySet, ServerMetadata } from "./metadata";
@@ -54,7 +55,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -91,6 +92,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(code, res.status, message);
   }
 
+  return res;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
   if (res.status === 204) {
     return undefined as T;
   }
@@ -119,6 +125,18 @@ export const api = {
  issueClientRegistrationToken: (id: string) => request<{token: string}>(`/api/admin/clients/${encodeURIComponent(id)}/registration-token`, {method: "POST", body: "{}"}),
  revokeClientRegistrationToken: (id: string) => request<void>(`/api/admin/clients/${encodeURIComponent(id)}/registration-token`, {method: "DELETE"}),
   activity: (kind: ActivityKind, params: { q: string; status: string; grantType?: string; audience?: string; page: number }, signal?: AbortSignal) => request<ActivityList>(`/api/admin/activity/${kind}?${new URLSearchParams({ ...params, page: String(params.page) })}`, { signal }),
+  auditLog: (filters: AuditFilters, page: number, signal?: AbortSignal) => {
+    const params = auditParams(filters);
+    params.set("page", String(page));
+    return request<AuditList>(`/api/admin/audit?${params}`, { signal });
+  },
+  exportAuditLog: async (filters: AuditFilters, format: "csv" | "json") => {
+    const params = auditParams(filters);
+    params.set("format", format);
+    const res = await send(`/api/admin/audit/export?${params}`);
+    const filename = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `audit-log.${format}`;
+    return { blob: await res.blob(), filename };
+  },
   activityOverview: (signal?: AbortSignal) => request<ActivityOverview>("/api/admin/activity/overview", { signal }),
   revokeActivity: (kind: ActivityKind, id: string) => request<void>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revoke`, { method: "POST", body: "{}" }),
   clients: (params: { q: string; page: number }, signal?: AbortSignal) => request<ClientList>(`/api/admin/clients?${new URLSearchParams({ q: params.q, page: String(params.page) })}`, { signal }),

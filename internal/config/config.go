@@ -20,6 +20,7 @@ import (
 type Config struct {
 	OAuth   OAuthConfig   `mapstructure:"oauth" yaml:"oauth"`
 	Storage StorageConfig `mapstructure:"storage" yaml:"storage"`
+	Audit   AuditConfig   `mapstructure:"audit" yaml:"audit"`
 	Auth    AuthConfig    `mapstructure:"auth" yaml:"auth"`
 	App     AppConfig     `mapstructure:"app" yaml:"app"`
 	Server  ServerConfig  `mapstructure:"server" yaml:"server"`
@@ -71,6 +72,21 @@ type StorageConfig struct {
 	DataDir  string         `mapstructure:"dataDir" yaml:"dataDir"`
 	Postgres PostgresConfig `mapstructure:"postgres" yaml:"postgres"`
 	MongoDB  MongoDBConfig  `mapstructure:"mongodb" yaml:"mongodb"`
+}
+
+// Options locates the store, with dataDir already resolved by the caller.
+func (s StorageConfig) Options(dataDir string) identity.StoreOptions {
+	return identity.StoreOptions{
+		Backend: s.Backend, DataDir: dataDir,
+		PostgresDSN: s.Postgres.DSN, PostgresMaxOpen: s.Postgres.MaxOpenConns, PostgresMaxIdle: s.Postgres.MaxIdleConns,
+		PostgresConnMaxLifetime: s.Postgres.ConnMaxLifetime, PostgresConnectTimeout: s.Postgres.ConnectTimeout, PostgresStatementTimeout: s.Postgres.StatementTimeout, PostgresSSLMode: s.Postgres.SSLMode,
+		MongoURI: s.MongoDB.URI, MongoDatabase: s.MongoDB.Database,
+	}
+}
+
+type AuditConfig struct {
+	// Retention is how long audit entries are kept. Zero keeps them forever.
+	Retention time.Duration `mapstructure:"retention" yaml:"retention"`
 }
 type PostgresConfig struct {
 	DSN              string        `mapstructure:"dsn" yaml:"dsn"`
@@ -149,6 +165,7 @@ func Default() Config {
 		Storage: StorageConfig{Backend: "json", DataDir: "data", Postgres: PostgresConfig{MaxOpenConns: 20, MaxIdleConns: 5, ConnMaxLifetime: 30 * time.Minute, ConnectTimeout: 5 * time.Second, StatementTimeout: 10 * time.Second, SSLMode: "verify-full"}, MongoDB: MongoDBConfig{Database: "openid_connect_server", ConnectTimeout: 5 * time.Second, ServerSelectionTimeout: 5 * time.Second}},
 		Auth:    AuthConfig{SessionTTL: 8 * time.Hour, PasswordResetTTL: 15 * time.Minute},
 		Email:   EmailConfig{Port: 587, TLS: "starttls"},
+		Audit:   AuditConfig{Retention: 365 * 24 * time.Hour},
 		App: AppConfig{
 			Name:        "OpenID Connect Server",
 			Env:         "development",
@@ -214,6 +231,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("storage.mongodb.database", defaults.Storage.MongoDB.Database)
 	v.SetDefault("storage.mongodb.connectTimeout", defaults.Storage.MongoDB.ConnectTimeout)
 	v.SetDefault("storage.mongodb.serverSelectionTimeout", defaults.Storage.MongoDB.ServerSelectionTimeout)
+	v.SetDefault("audit.retention", defaults.Audit.Retention)
 	v.SetDefault("auth.sessionTTL", defaults.Auth.SessionTTL)
 	v.SetDefault("auth.cookieSecure", defaults.Auth.CookieSecure)
 	v.SetDefault("auth.passwordResetTTL", defaults.Auth.PasswordResetTTL)
@@ -295,6 +313,9 @@ func Load(v *viper.Viper) (Config, error) {
 	}
 	if cfg.Auth.SessionTTL < time.Minute || cfg.Auth.SessionTTL > 30*24*time.Hour {
 		return Config{}, fmt.Errorf("auth.sessionTTL must be between 1m and 720h")
+	}
+	if cfg.Audit.Retention != 0 && cfg.Audit.Retention < 24*time.Hour {
+		return Config{}, fmt.Errorf("audit.retention must be at least 24h, or 0 to keep entries forever")
 	}
 	if cfg.Auth.PasswordResetTTL < 5*time.Minute || cfg.Auth.PasswordResetTTL > time.Hour {
 		return Config{}, fmt.Errorf("auth.passwordResetTTL must be between 5m and 1h")
@@ -553,6 +574,9 @@ auth:
   selfRegistration:
     enabled: false # let people create their own accounts, always as regular users
     allowUnverifiedEmail: false # true skips email verification; required without email settings
+
+audit:
+  retention: 8760h # how long security events are kept; at least 24h, or 0 to keep them forever
 
 # Account emails and self-service password reset, off unless host is set.
 # Set the password through APP_EMAIL_PASSWORD rather than in this file.

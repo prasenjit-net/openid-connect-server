@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -105,12 +106,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(abs, dir)
 	}
-	store, err := identity.OpenStore(cmd.Context(), identity.StoreOptions{
-		Backend: cfg.Storage.Backend, DataDir: dir,
-		PostgresDSN: cfg.Storage.Postgres.DSN, PostgresMaxOpen: cfg.Storage.Postgres.MaxOpenConns, PostgresMaxIdle: cfg.Storage.Postgres.MaxIdleConns,
-		PostgresConnMaxLifetime: cfg.Storage.Postgres.ConnMaxLifetime, PostgresConnectTimeout: cfg.Storage.Postgres.ConnectTimeout, PostgresStatementTimeout: cfg.Storage.Postgres.StatementTimeout, PostgresSSLMode: cfg.Storage.Postgres.SSLMode,
-		MongoURI: cfg.Storage.MongoDB.URI, MongoDatabase: cfg.Storage.MongoDB.Database,
-	})
+	store, err := identity.OpenStore(cmd.Context(), cfg.Storage.Options(dir))
 	if err != nil {
 		return err
 	}
@@ -157,9 +153,18 @@ func runInit(cmd *cobra.Command, args []string) error {
 		}
 		// Provision is idempotent and never wired to --force: it preserves any
 		// valid existing key rather than replacing it.
+		_, existing, err := keys.Status(cmd.Context())
+		if err != nil {
+			return fmt.Errorf("read signing keys: %w", err)
+		}
 		record, err := keys.Provision(cmd.Context())
 		if err != nil {
 			return fmt.Errorf("provision signing key: %w", err)
+		}
+		if !slices.ContainsFunc(existing, func(r oidc.KeyRecord) bool { return r.KID == record.KID }) {
+			if err := service.AuditSigningKey(cmd.Context(), identity.AuditKeyCreate, record.KID); err != nil {
+				return fmt.Errorf("the signing key was created, but not recorded in the audit log: %w", err)
+			}
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Signing key %s active (expires %s)\n", record.KID, record.NotAfter.Format(time.RFC3339))
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -45,12 +46,7 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	store := options.Store
 	if store == nil {
 		var err error
-		store, err = identity.OpenStore(context.Background(), identity.StoreOptions{
-			Backend: cfg.Storage.Backend, DataDir: cfg.Storage.DataDir,
-			PostgresDSN: cfg.Storage.Postgres.DSN, PostgresMaxOpen: cfg.Storage.Postgres.MaxOpenConns, PostgresMaxIdle: cfg.Storage.Postgres.MaxIdleConns,
-			PostgresConnMaxLifetime: cfg.Storage.Postgres.ConnMaxLifetime, PostgresConnectTimeout: cfg.Storage.Postgres.ConnectTimeout, PostgresStatementTimeout: cfg.Storage.Postgres.StatementTimeout, PostgresSSLMode: cfg.Storage.Postgres.SSLMode,
-			MongoURI: cfg.Storage.MongoDB.URI, MongoDatabase: cfg.Storage.MongoDB.Database,
-		})
+		store, err = identity.OpenStore(context.Background(), cfg.Storage.Options(cfg.Storage.DataDir))
 		if err != nil {
 			return nil, err
 		}
@@ -113,6 +109,7 @@ func (a *App) Handler() http.Handler {
 		})
 	}
 	r.Use(middleware.RequestID)
+	r.Use(auditRequest)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(requestLogger(a.logger))
@@ -282,6 +279,17 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// auditRequest lets audit entries say where a request came from.
+func auditRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			address = r.RemoteAddr
+		}
+		next.ServeHTTP(w, r.WithContext(identity.WithAuditRequest(r.Context(), address, middleware.GetReqID(r.Context()))))
+	})
+}
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -298,6 +306,9 @@ func (a *App) RunBackground(ctx context.Context) {
 	if a.mail != nil {
 		go a.mail.Run(ctx)
 	}
+	if a.cfg.Audit.Retention > 0 {
+		go a.runAuditCleanup(ctx)
+	}
 	if a.oidc != nil {
 		a.oidc.RunLogoutWorker(ctx, func(err error) { a.logger.Error("logout worker failed", "error", err) })
 	} else {
@@ -312,6 +323,24 @@ func (a *App) RunBackground(ctx context.Context) {
 				return
 			case <-ticker.C:
 			}
+		}
+	}
+}
+
+func (a *App) runAuditCleanup(ctx context.Context) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		deleted, err := a.identity.PruneAuditLog(ctx, a.cfg.Audit.Retention)
+		if err != nil && ctx.Err() == nil {
+			a.logger.Error("audit log cleanup failed", "error", err)
+		} else if deleted > 0 {
+			a.logger.Info("expired audit entries deleted", "count", deleted)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

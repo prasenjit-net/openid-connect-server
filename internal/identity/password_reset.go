@@ -84,6 +84,7 @@ func (s *Service) AdminCreatePasswordReset(ctx context.Context, adminHash, id st
 		tx.DeleteUserSessions(id)
 		tx.PrunePasswordResets(now)
 		tx.SavePasswordReset(PasswordReset{Hash: SessionHash(token), UserID: id, CreatedAt: now, ExpiresAt: now.Add(ttl)})
+		s.audit(ctx, tx, AuditUser(admin.User), AuditPasswordResetSend, AuditUser(user.Profile), "all sessions ended and app access revoked")
 		owner = user.Profile
 		return nil
 	})
@@ -130,6 +131,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) (Pr
 		if err := tx.SaveUser(user); err != nil {
 			return err
 		}
+		s.audit(ctx, tx, AuditUser(user.Profile), AuditPasswordReset, AuditUser(user.Profile), "used an emailed link")
 		result = user.Profile
 		return nil
 	})

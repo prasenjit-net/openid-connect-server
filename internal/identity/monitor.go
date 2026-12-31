@@ -297,7 +297,8 @@ func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOv
 // all currently stored grants for that user/client, including pending requests.
 func (s *Service) RevokeActivity(ctx context.Context, hash, kind, id string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
 		if !validActivityKind(kind) {
@@ -320,6 +321,7 @@ func (s *Service) RevokeActivity(ctx context.Context, hash, kind, id string) err
 					return ErrActivityNotActive
 				}
 				found = true
+				s.auditRevocation(ctx, tx, AuditUser(p.User), record)
 				break
 			}
 		}

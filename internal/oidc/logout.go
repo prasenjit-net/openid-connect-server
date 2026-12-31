@@ -258,6 +258,10 @@ func (s *Service) LogoutInteractionHandler(w http.ResponseWriter, r *http.Reques
 				return identity.ErrUnauthorized
 			}
 			if v.OPSessionID != "" {
+				if identity.SessionActive(tx, v.OPSessionID, s.Now()) {
+					user := identity.AuditUserByID(tx, v.UserID)
+					identity.Audit(r.Context(), tx, s.Now(), identity.AuditEntry{Action: identity.AuditSignOut, Actor: user, Target: user})
+				}
 				tx.EndSession(v.OPSessionID, v.UserID, "browser_logout", s.Now())
 			}
 			current.Completed = true

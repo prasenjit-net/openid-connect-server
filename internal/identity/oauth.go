@@ -108,7 +108,8 @@ func (s *Service) GetOAuthPolicy(ctx context.Context, session, id string) (OAuth
 }
 func (s *Service) SetOAuthPolicy(ctx context.Context, session, id string, p OAuthPolicy, resources []Resource) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		if _, e := s.principal(tx, session, true); e != nil {
+		actor, e := s.principal(tx, session, true)
+		if e != nil {
 			return e
 		}
 		c, e := tx.Client(id)
@@ -153,7 +154,9 @@ func (s *Service) SetOAuthPolicy(ctx context.Context, session, id string, p OAut
 				}
 			}
 		}
+		before := tx.OAuthPolicy(id)
 		tx.SaveOAuthPolicy(id, p)
+		s.audit(ctx, tx, AuditUser(actor.User), AuditClientPermissions, AuditClient(c), policyChanges(before, tx.OAuthPolicy(id)))
 		return nil
 	})
 }
@@ -173,10 +176,12 @@ func (s *Service) GetOAuthAccess(ctx context.Context, session, id string) (OAuth
 }
 func (s *Service) SetOAuthAccess(ctx context.Context, session, id string, a OAuthAccess, resources []Resource) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		if _, e := s.principal(tx, session, true); e != nil {
+		actor, e := s.principal(tx, session, true)
+		if e != nil {
 			return e
 		}
-		if _, e := tx.User(id); e != nil {
+		u, e := tx.User(id)
+		if e != nil {
 			return e
 		}
 		if len(a) > 100 {
@@ -188,18 +193,26 @@ func (s *Service) SetOAuthAccess(ctx context.Context, session, id string, a OAut
 				return ValidationError("Invalid user resource entitlement.")
 			}
 		}
+		before := tx.OAuthAccess(id)
 		tx.SaveOAuthAccess(id, a)
+		s.audit(ctx, tx, AuditUser(actor.User), AuditUserPermissions, AuditUser(u.Profile), scopeChanges(before, a))
 		return nil
 	})
 }
 
 // VerifyOAuthPassword checks credentials without creating a browser session.
 // Callers must recheck this snapshot during their issuance transaction.
-func (s *Service) VerifyOAuthPassword(ctx context.Context, email, password string) (User, error) {
-	if len(email) > 254 || len(password) > 128 || password == "" {
+func (s *Service) VerifyOAuthPassword(ctx context.Context, clientID, email, password string) (User, error) {
+	var u User
+	refuse := func() (User, error) {
+		if err := s.AuditSignInFailure(ctx, u.Profile, "password grant for client "+clientID); err != nil {
+			return User{}, err
+		}
 		return User{}, ErrCredentials
 	}
-	var u User
+	if len(email) > 254 || len(password) > 128 || password == "" {
+		return refuse()
+	}
 	err := s.store.Read(ctx, func(tx ReadTx) error {
 		var e error
 		u, e = tx.UserByEmail(strings.ToLower(strings.TrimSpace(email)))
@@ -213,7 +226,7 @@ func (s *Service) VerifyOAuthPassword(ctx context.Context, email, password strin
 		hash = s.dummyHash
 	}
 	if !VerifyPassword(hash, password) || err != nil || !u.Active {
-		return User{}, ErrCredentials
+		return refuse()
 	}
 	return u, nil
 }

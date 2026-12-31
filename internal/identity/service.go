@@ -119,7 +119,11 @@ func (s *Service) Bootstrap(ctx context.Context, name, email, password string) (
 		if len(tx.Users()) != 0 {
 			return ErrInitialized
 		}
-		return tx.SaveUser(user)
+		if err := tx.SaveUser(user); err != nil {
+			return err
+		}
+		s.audit(ctx, tx, AuditCommandLine(), AuditUserCreate, AuditUser(user.Profile), "first administrator")
+		return nil
 	})
 	return user.Profile, err
 }
@@ -159,8 +163,15 @@ func (s *Service) Login(ctx context.Context, email, password, oldHash string) (L
 	if err != nil {
 		hash = s.dummyHash
 	}
-	if !VerifyPassword(hash, password) || err != nil || !found.Active {
+	// Every refusal does the same work, so timing does not reveal the reason.
+	refuse := func() (LoginResult, error) {
+		if err := s.AuditSignInFailure(ctx, found.Profile, ""); err != nil {
+			return LoginResult{}, err
+		}
 		return LoginResult{}, ErrCredentials
+	}
+	if !VerifyPassword(hash, password) || err != nil || !found.Active {
+		return refuse()
 	}
 	token, err := randomToken()
 	if err != nil {
@@ -193,16 +204,23 @@ func (s *Service) Login(ctx context.Context, email, password, oldHash string) (L
 			tx.RemoveSessionCredential(oldHash)
 		} else if e == nil {
 			tx.EndSession(old.ID, found.ID, "account_switch", now)
+			s.audit(ctx, tx, AuditUser(current.Profile), AuditSignOut, AuditUserByID(tx, old.UserID), "another account signed in")
 		}
 		tx.SaveSession(result.Session)
+		s.audit(ctx, tx, AuditUser(current.Profile), AuditSignIn, AuditUser(current.Profile), "")
 		return nil
 	})
+	if errors.Is(err, ErrCredentials) {
+		return refuse()
+	}
 	return result, err
 }
 func (s *Service) Logout(ctx context.Context, hash string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
 		if session, err := tx.Session(hash); err == nil {
 			tx.EndSession(session.ID, session.UserID, "sign_out", s.now())
+			user := AuditUserByID(tx, session.UserID)
+			s.audit(ctx, tx, user, AuditSignOut, user, "")
 		}
 		return nil
 	})
@@ -301,10 +319,15 @@ func (s *Service) CreateUser(ctx context.Context, hash string, input UserInput, 
 		return Profile{}, err
 	}
 	err = s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
-		return tx.SaveUser(user)
+		if err := tx.SaveUser(user); err != nil {
+			return err
+		}
+		s.audit(ctx, tx, AuditUser(p.User), AuditUserCreate, AuditUser(user.Profile), "role: "+string(user.Role))
+		return nil
 	})
 	return user.Profile, err
 }
@@ -326,13 +349,15 @@ func (s *Service) UpdateUser(ctx context.Context, hash, id string, input UserInp
 	}
 	var result Profile
 	err = s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
 		user, err := tx.User(id)
 		if err != nil {
 			return err
 		}
+		before := user.Profile
 		if (!input.Active || input.Role != RoleAdmin) && lastAdmin(tx, user) {
 			return ErrLastAdmin
 		}
@@ -353,6 +378,7 @@ func (s *Service) UpdateUser(ctx context.Context, hash, id string, input UserInp
 		if err = tx.SaveUser(user); err != nil {
 			return err
 		}
+		s.auditUserUpdate(ctx, tx, AuditUser(p.User), before, user.Profile)
 		result = user.Profile
 		return nil
 	})
@@ -360,7 +386,8 @@ func (s *Service) UpdateUser(ctx context.Context, hash, id string, input UserInp
 }
 func (s *Service) DeleteUser(ctx context.Context, hash, id string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, hash, true); err != nil {
+		p, err := s.principal(tx, hash, true)
+		if err != nil {
 			return err
 		}
 		user, err := tx.User(id)
@@ -371,6 +398,7 @@ func (s *Service) DeleteUser(ctx context.Context, hash, id string) error {
 			return ErrLastAdmin
 		}
 		tx.DeleteUser(id)
+		s.audit(ctx, tx, AuditUser(p.User), AuditUserDelete, AuditUser(user.Profile), "")
 		return nil
 	})
 }
@@ -388,6 +416,7 @@ func (s *Service) UpdateProfile(ctx context.Context, hash string, input ProfileI
 		if err != nil {
 			return err
 		}
+		before := u.Profile
 		email := u.Email
 		if input.Email != nil {
 			email = *input.Email
@@ -412,6 +441,7 @@ func (s *Service) UpdateProfile(ctx context.Context, hash string, input ProfileI
 		if err = tx.SaveUser(u); err != nil {
 			return err
 		}
+		s.auditUserUpdate(ctx, tx, AuditUser(before), before, u.Profile)
 		result = u.Profile
 		return nil
 	})
@@ -431,6 +461,14 @@ func (s *Service) ChangePassword(ctx context.Context, hash, current, password st
 		return err
 	}
 	if !VerifyPassword(original.PasswordHash, current) {
+		// Repeated failures can mean that someone is using a stolen session.
+		user := AuditUser(original.Profile)
+		if err := s.store.Write(ctx, func(tx Tx) error {
+			Audit(ctx, tx, s.now(), AuditEntry{Action: AuditPasswordChange, Result: AuditFailure, Actor: user, Target: user, Detail: "current password was incorrect"})
+			return nil
+		}); err != nil {
+			return err
+		}
 		return ValidationError("Current password is incorrect.")
 	}
 	if current == password {
@@ -458,6 +496,7 @@ func (s *Service) ChangePassword(ctx context.Context, hash, current, password st
 			return err
 		}
 		tx.DeleteUserSessions(u.ID)
+		s.audit(ctx, tx, AuditUser(u.Profile), AuditPasswordChange, AuditUser(u.Profile), "")
 		return nil
 	})
 }

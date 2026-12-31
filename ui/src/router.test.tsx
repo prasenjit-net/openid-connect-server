@@ -76,7 +76,7 @@ describe("routes for admins", () => {
   it("opens settings directly and shows the full navigation", async () => {
     renderRoute("/settings");
     expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
-    expect(navLabels()).toEqual(["Dashboard", "Users", "Clients", "Activity", "Server metadata", "Your sessions", "My profile", "Settings"]);
+    expect(navLabels()).toEqual(["Dashboard", "Users", "Clients", "Activity", "Audit log", "Server metadata", "Your sessions", "My profile", "Settings"]);
   });
 
   it("keeps the dashboard at / and supports its previous URL", async () => {

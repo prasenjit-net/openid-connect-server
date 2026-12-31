@@ -104,6 +104,7 @@ func (s *Service) IssueInitialToken(ctx context.Context, session string, in Init
 		now := s.now().UTC()
 		t := InitialAccessToken{ID: id, Hash: SessionHash(token), Label: in.Label, IssuedBy: p.User.ID, IssuedAt: now, ExpiresAt: now.Add(time.Duration(in.LifetimeHours) * time.Hour), MaxUses: in.MaxUses}
 		tx.SaveInitialToken(t)
+		s.audit(ctx, tx, AuditUser(p.User), AuditRegistrationTokenIssue, auditInitialToken(t), "")
 		view = initialTokenView(t, now)
 		return nil
 	})
@@ -142,7 +143,8 @@ func (s *Service) ListInitialTokens(ctx context.Context, session, query string, 
 }
 func (s *Service) RevokeInitialToken(ctx context.Context, session, id string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, session, true); err != nil {
+		p, err := s.principal(tx, session, true)
+		if err != nil {
 			return err
 		}
 		for _, t := range tx.InitialTokens() {
@@ -152,6 +154,7 @@ func (s *Service) RevokeInitialToken(ctx context.Context, session, id string) er
 				}
 				t.Revoked = true
 				tx.SaveInitialToken(t)
+				s.audit(ctx, tx, AuditUser(p.User), AuditRegistrationTokenRevoke, auditInitialToken(t), "")
 				return nil
 			}
 		}
@@ -168,17 +171,21 @@ func (s *Service) ManageRegistrationToken(ctx context.Context, session, id strin
 		}
 	}
 	err = s.store.Write(ctx, func(tx Tx) error {
-		if _, err := s.principal(tx, session, true); err != nil {
+		p, err := s.principal(tx, session, true)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Client(id); err != nil {
+		c, err := tx.Client(id)
+		if err != nil {
 			return err
 		}
 		if !issue {
 			tx.DeleteRegistrationToken(id)
+			s.audit(ctx, tx, AuditUser(p.User), AuditRegistrationTokenRevoke, AuditClient(c), "client registration access token")
 			return nil
 		}
 		tx.SaveRegistrationToken(RegistrationAccessToken{Hash: SessionHash(token), ClientID: id, IssuedAt: s.now().UTC()})
+		s.audit(ctx, tx, AuditUser(p.User), AuditRegistrationTokenIssue, AuditClient(c), "client registration access token")
 		return nil
 	})
 	if err != nil {
@@ -313,6 +320,7 @@ func (s *Service) RegisterClient(ctx context.Context, initial string, input Clie
 		tx.SaveRegistrationToken(RegistrationAccessToken{Hash: SessionHash(rat), ClientID: id, IssuedAt: c.UpdatedAt})
 		t.Uses++
 		tx.SaveInitialToken(t)
+		s.audit(ctx, tx, auditInitialToken(t), AuditClientCreate, AuditClient(c), "dynamic registration")
 		return nil
 	})
 	if err != nil {
