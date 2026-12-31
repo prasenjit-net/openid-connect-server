@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { api, ApiError, type User } from "./lib/api";
-import { activityKinds, type AccessStep, type ActivityOverview, type ActivityRecord, type SignInAccess } from "./lib/activity";
+import { type AccessStep, type ActivityOverview, type ActivityRecord, type SignInAccess } from "./lib/activity";
+import { activityPages } from "./lib/pages";
 import { router } from "./router";
 
 vi.mock("./context/ConfigContext", () => ({ useConfig: () => ({ ui: { appName: "Test App", defaultTheme: "auto" }, version: "1", startedAtMs: 0 }) }));
@@ -37,12 +38,15 @@ beforeEach(() => {
  vi.spyOn(api, "signInHistory").mockResolvedValue({ from: "2026-09-15T13:00:00Z", succeeded: [...Array(23).fill(0), 1200], failed: [3, ...Array(23).fill(0)] });
 });
 describe("admin activity monitoring", () => {
- it.each(activityKinds)("guards the %s page and hides activity links for regular users", async kind => {
+ it.each(["/activity", "/activity/unknown", ...activityPages.map(page => page.to)])("keeps %s from regular users, asks the server nothing and hides the menu", async path => {
+  const request = vi.spyOn(globalThis, "fetch");
+  const sessions = vi.spyOn(api, "sessionActivity"), tokens = vi.spyOn(api, "registrationTokens");
   vi.mocked(api.session).mockResolvedValue({ user: { ...admin, role: "user" }, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
-  setup(`/activity/${kind}`);
+  setup(path);
   expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
-  expect(api.activity).not.toHaveBeenCalled(); expect(api.activityOverview).not.toHaveBeenCalled();
-  expect(within(screen.getByRole("navigation")).queryByRole("link", { name: "Activity" })).not.toBeInTheDocument();
+  for (const call of [request, sessions, tokens, api.activity, api.accessBySignIn, api.activityOverview]) expect(call).not.toHaveBeenCalled();
+  expect(within(screen.getByRole("navigation")).queryByRole("button", { name: "Activity" })).not.toBeInTheDocument();
+  expect(within(screen.getByRole("navigation")).getAllByRole("link")).toHaveLength(2);
  });
  it("shows overview counts and links to records", async () => {
   setup("/");
@@ -55,6 +59,15 @@ describe("admin activity monitoring", () => {
   await userEvent.click(screen.getByRole("link", { name: /8 live access tokens/ }));
   expect(await screen.findByLabelText("Search activity")).toBeInTheDocument();
   expect(api.activity).toHaveBeenCalledWith("tokens", { q: "", status: "", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal));
+ });
+ it("filters sessions by the address, and starts again from the menu", async () => {
+  const sessions = vi.spyOn(api, "sessionActivity").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
+  HTMLDialogElement.prototype.close = vi.fn(); // jsdom has none
+  setup("/activity/logout-events?status=failed&q=42");
+  await waitFor(() => expect(sessions).toHaveBeenLastCalledWith("logout-events", true, { q: "42", status: "failed", page: 1 }, expect.any(AbortSignal)));
+  await userEvent.click(screen.getByRole("link", { name: "Logout events" }));
+  await waitFor(() => expect(sessions).toHaveBeenLastCalledWith("logout-events", true, { q: "", status: "", page: 1 }, expect.any(AbortSignal)));
+  expect(screen.getByLabelText("Search")).toHaveValue("");
  });
  it("lists what needs an administrator", async () => {
   const soon = new Date(Date.now() + 5.5 * 86_400_000).toISOString();

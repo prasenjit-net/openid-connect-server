@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { useDebounced } from "../hooks/useDebounced";
 import { IconPlus } from "../icons";
 import { api } from "../lib/api";
-import { adminPages, ownPages } from "../lib/pages";
+import { adminPages, ownPages, type NavPage } from "../lib/pages";
 import Seal from "./Seal";
 
 interface Found { key: string; group: string; icon: ReactNode; label: string; hint?: string; go: () => void }
@@ -33,12 +33,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const users = useQuery({ queryKey: ["find", "users", q], queryFn: ({ signal }) => api.users({ q, role: "", status: "", page: 1 }, signal), enabled: q !== "" });
 
   const go = (to: () => Promise<void>) => () => { onClose(); void to(); };
-  const pages: Found[] = [...adminPages, ...ownPages].map(({ to, label, icon: Icon }) => ({ key: to, group: "Pages", icon: <Icon size={20} />, label, go: go(() => navigate({ to })) }));
+  const page = ({ to, label, icon: Icon }: NavPage, hint?: string): Found => ({ key: to, group: "Pages", icon: <Icon size={20} />, label, hint, go: go(() => navigate({ to })) });
+  // The pages of a menu also match its name, and wait until something is typed.
+  const pages: Found[] = [...adminPages, ...ownPages].flatMap((entry) => "pages" in entry ? (typed ? entry.pages.map((child) => page(child, entry.label)) : []) : [page(entry)]);
   const actions: Found[] = [
     { key: "add-client", group: "Pages", icon: <IconPlus size={20} />, label: "Add client", go: go(() => navigate({ to: "/clients/new" })) },
     { key: "add-user", group: "Pages", icon: <IconPlus size={20} />, label: "Add user", go: go(() => navigate({ to: "/users/new" })) },
   ];
-  const found: Found[] = [...pages, ...actions].filter((page) => page.label.toLowerCase().includes(typed));
+  const found: Found[] = [...pages, ...actions].filter(({ label, hint = "" }) => `${hint} ${label}`.toLowerCase().includes(typed));
   if (typed && q) {
     for (const client of clients.data?.clients.slice(0, SHOWN) ?? []) {
       const name = client.client_name || "Unnamed client";

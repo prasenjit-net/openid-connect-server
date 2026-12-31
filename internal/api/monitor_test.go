@@ -35,7 +35,7 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"transactions", "codes", "tokens", "consents", "overview", "access", "clients", "sign-ins"} {
+	for _, kind := range []string{"transactions", "codes", "tokens", "consents", "refresh", "overview", "access", "clients", "sign-ins"} {
 		path := "/admin/activity/" + kind
 		expectStatus(t, rig.request(t, "GET", path, nil, browserSession{}), 401)
 		expectStatus(t, rig.request(t, "GET", path, nil, regular), 403)

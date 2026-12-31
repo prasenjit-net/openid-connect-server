@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import Sidebar from "./Sidebar";
 import PageTitle from "./PageTitle";
 import Topbar from "./Topbar";
+import { activityPages } from "../lib/pages";
 import { readPreference } from "../lib/preferences";
 
 const COLLAPSE_KEY = "openid-connect-server-sidebar";
@@ -22,12 +23,12 @@ const TITLES: Record<string, string> = {
   "/settings": "Settings",
   "/profile": "My profile",
   "/sessions": "Your sessions",
+  ...Object.fromEntries(activityPages.map(({ to, label }) => [to, label])),
 };
 
 /** The heading of a page, or nothing where the page shows its own. */
 function titleOf(path: string): string | undefined {
-  const page = path.replace(/\/$/, "") || "/";
-  return TITLES[page] ?? (page.startsWith("/activity/") ? "Activity" : undefined);
+  return TITLES[path.replace(/\/$/, "") || "/"];
 }
 
 export default function Layout() {

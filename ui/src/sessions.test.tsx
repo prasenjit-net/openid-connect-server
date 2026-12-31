@@ -7,7 +7,6 @@ import { api } from "./lib/api";
 import type { SessionRecord } from "./lib/sessions";
 
 vi.mock("./context/AuthContext", () => ({ useAuth: () => ({user:{id:"user"},forget:vi.fn()}) }));
-vi.mock("./components/ActivityNavigation", () => ({default: () => <nav>Activity</nav>}));
 const row: SessionRecord = {id:"session-1",kind:"op-sessions",userId:"user",userName:"User",opSessionId:"session-1",status:"active",current:false,createdAt:"2026-01-01",lastSeenAt:"2026-01-01",expiresAt:"2026-01-02",endedAt:"0001-01-01",appCount:2,deliveryStatuses:[]};
 beforeEach(() => {
  HTMLDialogElement.prototype.showModal = function(){this.setAttribute("open","");};

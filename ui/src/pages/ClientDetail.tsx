@@ -59,7 +59,7 @@ export default function ClientDetailPage() {
  const tab = search.tab ?? (data.protocol_compatible ? "connect" : "setup");
  return <>
   <Link to="/clients" className="link self-start text-sm">← Back to client search</Link>
-  <Banner seal={<Seal id={clientId} name={name} size={112} />} title={name} actions={<a className="btn btn-secondary" href={`/activity/app-sessions?q=${encodeURIComponent(clientId)}`}>View sessions</a>}>
+  <Banner seal={<Seal id={clientId} name={name} size={112} />} title={name} actions={<Link className="btn btn-secondary" to="/activity/app-sessions" search={{ q: clientId }}>View sessions</Link>}>
    <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><Badge tone={data.protocol_compatible ? "ok" : "err"}>{data.protocol_compatible ? "Ready" : "Needs changes"}</Badge>{clientKind(data)}<span className="text-ink-muted">{data.registration_origin === "dynamic" ? "Registered itself" : "Added by an admin"}</span></p>
    <p className="mt-2 font-mono text-sm break-all">{data.client_id}</p>
    <p className="mt-2 text-sm text-ink-muted">Created {new Date(data.client_id_issued_at*1000).toLocaleString()} · Updated {new Date(data.updated_at*1000).toLocaleString()}</p>

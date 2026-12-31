@@ -79,7 +79,7 @@ describe("dynamic registration administration", () => {
  });
  it("redirects the former registration page to Activity monitoring", async () => {
   setup("/clients/registration");
-  await screen.findByRole("heading", { name: "Initial access tokens", level: 2 });
+  await screen.findByRole("heading", { name: "Initial access tokens", level: 1 });
   expect(screen.getByRole("link", { name: "Initial access tokens" })).toHaveAttribute("aria-current", "page");
   expect(screen.queryByRole("button", { name: "Issue token" })).not.toBeInTheDocument();
   await waitFor(() => expect(api.registrationTokens).toHaveBeenCalledWith("", 1));
