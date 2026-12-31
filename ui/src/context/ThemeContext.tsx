@@ -2,6 +2,9 @@
 // <html data-theme="…">, which the CSS custom properties key off.
 // Priority: the visitor's saved choice > the server's default_theme
 // ([ui] in config.yaml) > "auto" (follow the OS setting live).
+//
+// The colours, <html data-palette="…">, work the same way: the visitor's saved
+// choice, or else ui.theme from config.yaml.
 import {
   createContext,
   useCallback,
@@ -12,16 +15,21 @@ import {
   type ReactNode,
 } from "react";
 import { useConfig } from "./ConfigContext";
+import { isPalette, type PaletteId } from "../lib/palettes";
 import { readPreference } from "../lib/preferences";
 
 export type ThemeMode = "light" | "dark" | "auto";
 
 const STORAGE_KEY = "openid-connect-server-theme";
+const PALETTE_KEY = "openid-connect-server-palette";
 
 interface ThemeContextValue {
   mode: ThemeMode;
   resolved: "light" | "dark";
   setMode: (mode: ThemeMode) => void;
+  palette: PaletteId;
+  /** Saves the colours in this browser. Choosing the server's own forgets the choice. */
+  setPalette: (palette: PaletteId) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -54,12 +62,25 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = resolved;
   }, [resolved]);
 
+  const serverPalette = config.ui.theme ?? "petrol";
+  const [chosen, setChosen] = useState(() => localStorage.getItem(PALETTE_KEY));
+  const palette = isPalette(chosen) ? chosen : serverPalette;
+  useEffect(() => {
+    document.documentElement.dataset.palette = palette;
+  }, [palette]);
+
+  const setPalette = useCallback((next: PaletteId) => {
+    setChosen(next);
+    if (next === serverPalette) localStorage.removeItem(PALETTE_KEY);
+    else localStorage.setItem(PALETTE_KEY, next);
+  }, [serverPalette]);
+
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
     localStorage.setItem(STORAGE_KEY, next);
   }, []);
 
-  const value = useMemo(() => ({ mode, resolved, setMode }), [mode, resolved, setMode]);
+  const value = useMemo(() => ({ mode, resolved, setMode, palette, setPalette }), [mode, resolved, setMode, palette, setPalette]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

@@ -8,6 +8,7 @@ import (
 
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,7 +154,15 @@ type MetricsConfig struct {
 
 func (m MetricsConfig) Address() string { return net.JoinHostPort(m.Host, strconv.Itoa(m.Port)) }
 
+// DefaultPalette is the value of ui.theme when it is not set.
+const DefaultPalette = "petrol"
+
+// Palettes are the values of ui.theme.
+var Palettes = []string{DefaultPalette, "cobalt", "oxblood", "graphite"}
+
 type UIConfig struct {
+	// Theme is a set of colours. DefaultTheme is light or dark mode.
+	Theme        string `mapstructure:"theme" yaml:"theme"`
 	DefaultTheme string `mapstructure:"defaultTheme" yaml:"defaultTheme"`
 	RepoURL      string `mapstructure:"repoURL" yaml:"repoURL"`
 	DevProxyURL  string `mapstructure:"devProxyURL" yaml:"devProxyURL"`
@@ -204,6 +213,7 @@ func Default() Config {
 		},
 		Metrics: MetricsConfig{Host: "127.0.0.1", Port: 9464},
 		UI: UIConfig{
+			Theme:        DefaultPalette,
 			DefaultTheme: "auto",
 			RepoURL:      "https://github.com/prasenjit-net/openid-connect-server",
 			DevProxyURL:  "http://localhost:5173",
@@ -281,6 +291,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("metrics.host", defaults.Metrics.Host)
 	v.SetDefault("metrics.port", defaults.Metrics.Port)
 	v.SetDefault("ui.devProxyURL", defaults.UI.DevProxyURL)
+	v.SetDefault("ui.theme", defaults.UI.Theme)
 	v.SetDefault("ui.defaultTheme", defaults.UI.DefaultTheme)
 	v.SetDefault("ui.repoURL", defaults.UI.RepoURL)
 
@@ -311,6 +322,9 @@ func Load(v *viper.Viper) (Config, error) {
 
 	if cfg.UI.DefaultTheme != "auto" && cfg.UI.DefaultTheme != "light" && cfg.UI.DefaultTheme != "dark" {
 		return Config{}, fmt.Errorf("ui.defaultTheme must be auto, light, or dark")
+	}
+	if !slices.Contains(Palettes, cfg.UI.Theme) {
+		return Config{}, fmt.Errorf("ui.theme must be one of: %s", strings.Join(Palettes, ", "))
 	}
 	if cfg.Metrics.Enabled && (cfg.Metrics.Port < 1 || cfg.Metrics.Port > 65535 || cfg.Metrics.Port == cfg.Server.Port) {
 		return Config{}, fmt.Errorf("metrics.port must be between 1 and 65535, and different from server.port")
@@ -629,7 +643,8 @@ audit:
 #   tls: starttls # starttls, tls (usually port 465), or none (development or a local server only)
 
 ui:
-  defaultTheme: auto
+  theme: petrol # the colours: petrol, cobalt, oxblood, or graphite
+  defaultTheme: auto # auto, light, or dark
   repoURL: https://github.com/prasenjit-net/openid-connect-server
   devProxyURL: http://localhost:5173
 

@@ -15,9 +15,9 @@ import (
 
 func TestAuthorizeErrorPageNeverRepeatsTheRequest(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example.com/cb")
-	f.svc.Config.AppName = "Acme <ID>"
+	f.svc.Config.AppName, f.svc.Config.Theme = "Acme <ID>", "cobalt"
 	body := doAuthorize(f, baseAuthorizeParams("untrusted-client-name", f.redirectURI), "").Body.String()
-	for _, want := range []string{"<title>This sign-in request cannot be completed</title>", "This client is not registered.", "Acme &lt;ID&gt;", `class="cover broken"`} {
+	for _, want := range []string{"<title>This sign-in request cannot be completed</title>", "This client is not registered.", "Acme &lt;ID&gt;", `class="cover broken"`, `data-palette="cobalt"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}

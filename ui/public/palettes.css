@@ -1,0 +1,52 @@
+/* The colours of ui.theme in config.yaml, for the app and for the pages the
+   server renders itself. Petrol is the default, in ui/src/styles/index.css and
+   internal/oidc/pages/style.css. A new theme also needs an entry in
+   config.Themes, internal/server/theme.go and ui/src/lib/palettes.ts.
+   "html:root" outranks the dark mode selector of the app. */
+html:root[data-palette="cobalt"] {
+  --field: light-dark(#fff3cf, #171d30);
+  --accent: light-dark(#2138ad, #a9b8ff);
+  --accent-strong: light-dark(#16267f, #c6d0ff);
+  --on-accent: light-dark(#ffffff, #0b1445);
+  --mark: light-dark(#b06a00, #ffd45c);
+  --cover: light-dark(#16267f, #0e1748);
+  --cover-strong: light-dark(#24379c, #1d2a68);
+  --on-cover-muted: #bcc6f2;
+  --engrave-1: #ffd45c;
+  --engrave-2: #9db4ff;
+  --badge: #2138ad;
+}
+
+html:root[data-palette="oxblood"] {
+  --field: light-dark(#fbe6ea, #26191d);
+  --accent: light-dark(#7a1b38, #ffb0bf);
+  --accent-strong: light-dark(#4d1024, #ffcdd6);
+  --on-accent: light-dark(#ffffff, #3a0716);
+  --mark: light-dark(#c25716, #ffd9a0);
+  --cover: light-dark(#4d1024, #330a18);
+  --cover-strong: light-dark(#681b35, #4e1628);
+  --on-cover-muted: #e3b9c3;
+  --engrave-1: #ffb3a7;
+  --engrave-2: #e9c9ff;
+  --badge: #7a1b38;
+}
+
+html:root[data-palette="graphite"] {
+  --field: light-dark(#eceeed, #1d2223);
+  --accent: light-dark(#1c2324, #e3e9e8);
+  --accent-strong: light-dark(#303a3b, #ffffff);
+  --on-accent: light-dark(#ffffff, #111616);
+  --mark: light-dark(#c4512f, #ff9d85);
+  --cover: light-dark(#1c2324, #1b2122);
+  --cover-strong: light-dark(#303a3b, #2d3637);
+  --on-cover-muted: #b4bdbd;
+  --engrave-1: #f4f1ea;
+  --engrave-2: #93a5a5;
+  --badge: #1c2324;
+}
+
+html:root:is([data-palette="cobalt"], [data-palette="oxblood"], [data-palette="graphite"]) {
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --chart-1: var(--accent);
+  --chart-2: var(--mark);
+}

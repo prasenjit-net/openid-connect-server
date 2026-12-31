@@ -24,6 +24,7 @@ type page struct {
 	// Lead is the line above the app name on the cover.
 	Lead    string
 	AppName string
+	Theme   string
 	Broken  bool
 	Text    []string
 	Apps    []pageApp
@@ -42,6 +43,7 @@ type pageApp struct{ Name, State, Tone string }
 
 func (s *Service) renderPage(w http.ResponseWriter, status int, p page) {
 	p.AppName = s.Config.AppName
+	p.Theme = s.Config.Theme
 	if p.AppName == "" {
 		p.AppName = "this server"
 	}

@@ -94,6 +94,7 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 		}
 		app.oidc = oidc.New(auth, store, keys, oidc.Config{
 			AppName:               cfg.App.Name,
+			Theme:                 cfg.UI.Theme,
 			LogoutAllowedCIDRs:    cfg.OIDC.LogoutAllowedCIDRs,
 			PasswordGrantEnabled:  cfg.OAuth.PasswordGrantEnabled,
 			RefreshTokensEnabled:  cfg.OAuth.RefreshTokensEnabled,
@@ -219,7 +220,7 @@ func newUIHandler(cfg config.Config, logger *slog.Logger, options Options) http.
 			http.Error(w, "embedded UI missing; run `make build-ui` before building the binary", http.StatusServiceUnavailable)
 		})
 	}
-	return newSPAHandler(distFS, cfg.UI.DefaultTheme)
+	return newSPAHandler(distFS, cfg.UI)
 }
 
 func newDevProxy(rawURL string, logger *slog.Logger) http.Handler {
@@ -245,20 +246,23 @@ type spaHandler struct {
 	fsys       fs.FS
 	fileServer http.Handler
 	index      []byte // nil when the UI has not been built
+	images     map[string][]byte
 	policy     string
 }
 
-func newSPAHandler(fsys fs.FS, defaultTheme string) http.Handler {
-	h := &spaHandler{fsys: fsys, fileServer: http.FileServer(http.FS(fsys))}
+func newSPAHandler(fsys fs.FS, ui config.UIConfig) http.Handler {
+	h := &spaHandler{fsys: fsys, fileServer: http.FileServer(http.FS(fsys)), images: themedImages(fsys, ui.Theme)}
 	index, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
 		return h
 	}
 	// Render the initial theme before React loads.
+	defaultTheme := ui.DefaultTheme
 	if defaultTheme != "light" && defaultTheme != "dark" {
 		defaultTheme = "auto"
 	}
 	h.index = bytes.ReplaceAll(index, []byte("__DEFAULT_THEME__"), []byte(defaultTheme))
+	h.index = bytes.ReplaceAll(h.index, []byte("__THEME__"), []byte(ui.Theme))
 	h.policy = spaContentSecurityPolicy(h.index)
 	return h
 }
@@ -269,6 +273,11 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cleanPath = "index.html"
 	}
 
+	if image, themed := h.images[cleanPath]; themed {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		http.ServeContent(w, r, cleanPath, time.Time{}, bytes.NewReader(image))
+		return
+	}
 	if cleanPath != "index.html" && fileExists(h.fsys, cleanPath) {
 		if strings.HasPrefix(cleanPath, "fonts/") {
 			// Embedded files have no modification time, so without this

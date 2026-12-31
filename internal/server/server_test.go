@@ -159,7 +159,7 @@ func TestSPAInitialTheme(t *testing.T) {
 		for _, route := range []string{"/", "/settings", "/nested/missing", "/index.html"} {
 			t.Run(theme+route, func(t *testing.T) {
 				res := httptest.NewRecorder()
-				newSPAHandler(files, theme).ServeHTTP(res, httptest.NewRequest(http.MethodGet, route, nil))
+				newSPAHandler(files, config.UIConfig{DefaultTheme: theme}).ServeHTTP(res, httptest.NewRequest(http.MethodGet, route, nil))
 				if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `content="`+theme+`"`) {
 					t.Fatalf("theme missing on SPA route: %d %s", res.Code, res.Body.String())
 				}

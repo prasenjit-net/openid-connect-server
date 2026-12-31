@@ -14,7 +14,9 @@ import (
 // doesn't depend on internal/config for its core logic.
 type Config struct {
 	// AppName is shown on the pages this service renders itself.
-	AppName               string
+	AppName string
+	// Theme is the name of their colours, from ui.theme.
+	Theme                 string
 	LogoutAllowedCIDRs    []string
 	PasswordGrantEnabled  bool
 	RefreshTokensEnabled  bool

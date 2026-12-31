@@ -18,6 +18,7 @@ type Handler struct {
 type uiConfigResponse struct {
 	AppName      string `json:"appName"`
 	Tagline      string `json:"tagline"`
+	Theme        string `json:"theme"`
 	DefaultTheme string `json:"defaultTheme"`
 	RepoURL      string `json:"repoUrl"`
 	// PasswordReset tells the sign-in page whether to offer a reset.
@@ -52,6 +53,7 @@ func (h *Handler) configResponse() configResponse {
 		UI: uiConfigResponse{
 			AppName:          h.config.App.Name,
 			Tagline:          h.config.App.Description,
+			Theme:            h.config.UI.Theme,
 			DefaultTheme:     h.config.UI.DefaultTheme,
 			RepoURL:          h.config.UI.RepoURL,
 			PasswordReset:    h.config.Email.Enabled(),
