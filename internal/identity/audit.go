@@ -39,6 +39,8 @@ const (
 	AuditRegistrationTokenRevoke AuditAction = "registration_token.revoke"
 	AuditTokenRevoke             AuditAction = "token.revoke"
 	AuditTokenReuse              AuditAction = "token.reuse"
+	AuditConsentGrant            AuditAction = "consent.grant"
+	AuditConsentRefuse           AuditAction = "consent.refuse"
 	AuditConsentRevoke           AuditAction = "consent.revoke"
 	AuditAuthorizationRevoke     AuditAction = "authorization.revoke"
 	AuditKeyCreate               AuditAction = "signing_key.create"
@@ -49,7 +51,7 @@ var auditActions = []AuditAction{
 	AuditSignIn, AuditSignOut, AuditSessionEnd, AuditUserCreate, AuditUserUpdate, AuditUserRole, AuditUserEnable, AuditUserDisable,
 	AuditUserDelete, AuditUserPermissions, AuditPasswordChange, AuditPasswordResetSend, AuditPasswordReset, AuditClientCreate,
 	AuditClientUpdate, AuditClientDelete, AuditClientSecret, AuditClientPermissions, AuditRegistrationTokenIssue,
-	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditTokenReuse, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate,
+	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditTokenReuse, AuditConsentGrant, AuditConsentRefuse, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate,
 }
 
 const (
@@ -76,10 +78,14 @@ type AuditEntry struct {
 	Detail    string      `json:"detail,omitempty"`
 	Address   string      `json:"address,omitempty"`
 	RequestID string      `json:"requestId,omitempty"`
+	// SessionID is the browser session that the event is about, or in which it
+	// happened.
+	SessionID string `json:"sessionId,omitempty"`
 }
 
-// AuditFilter selects entries. Query matches parties, detail, address and
-// request ID, ignoring case. From is inclusive and To is exclusive.
+// AuditFilter selects entries. Each word of Query must be in the parties, the
+// detail, the address, the request ID or the session ID, ignoring case. From is
+// inclusive and To is exclusive.
 type AuditFilter struct {
 	Query  string
 	Action AuditAction
@@ -96,11 +102,27 @@ type AuditList struct {
 }
 
 type auditRequestKey struct{}
-type auditRequest struct{ address, id string }
+type auditRequest struct{ address, id, session string }
 
 // WithAuditRequest attaches the origin of a request to entries recorded for it.
 func WithAuditRequest(ctx context.Context, address, requestID string) context.Context {
-	return context.WithValue(ctx, auditRequestKey{}, auditRequest{address, requestID})
+	return context.WithValue(ctx, auditRequestKey{}, auditRequest{address: address, id: requestID})
+}
+
+// WithAuditSession attaches the browser session that entries are about, or in
+// which the events happen. An empty ID leaves the session that ctx has.
+func WithAuditSession(ctx context.Context, sessionID string) context.Context {
+	request, _ := ctx.Value(auditRequestKey{}).(auditRequest)
+	if sessionID != "" {
+		request.session = sessionID
+	}
+	return context.WithValue(ctx, auditRequestKey{}, request)
+}
+
+// requestAddress is where the request came from, if ctx is that of a request.
+func requestAddress(ctx context.Context) string {
+	request, _ := ctx.Value(auditRequestKey{}).(auditRequest)
+	return auditText(request.address, 64)
 }
 
 // auditText keeps outside input, such as a request ID header, bounded and
@@ -129,8 +151,9 @@ func Audit(ctx context.Context, tx Tx, now time.Time, e AuditEntry) {
 		e.Result = AuditSuccess
 	}
 	request, _ := ctx.Value(auditRequestKey{}).(auditRequest)
-	e.Address = auditText(request.address, 64)
+	e.Address = requestAddress(ctx)
 	e.RequestID = auditText(request.id, 128)
+	e.SessionID = request.session
 	e.Detail = auditText(e.Detail, 1000)
 	for _, party := range []*AuditParty{&e.Actor, &e.Target} {
 		party.ID = auditText(party.ID, 300)
@@ -370,11 +393,7 @@ func (f AuditFilter) matches(e AuditEntry) bool {
 	if !f.From.IsZero() && e.At.Before(f.From) || !f.To.IsZero() && !e.At.Before(f.To) {
 		return false
 	}
-	if f.Query == "" {
-		return true
-	}
-	text := strings.Join([]string{e.Actor.ID, e.Actor.Name, e.Target.ID, e.Target.Name, e.Detail, e.Address, e.RequestID}, "\n")
-	return strings.Contains(strings.ToLower(text), strings.ToLower(f.Query))
+	return matchesWords(f.Query, e.Actor.ID, e.Actor.Name, e.Target.ID, e.Target.Name, e.Detail, e.Address, e.RequestID, e.SessionID)
 }
 
 // policyChanges names changed settings, and lists changed scopes.
@@ -414,5 +433,5 @@ func (s *Service) auditRevocation(ctx context.Context, tx Tx, actor AuditParty, 
 	if r.UserID != "" {
 		name += " of " + AuditUserByID(tx, r.UserID).Name
 	}
-	s.audit(ctx, tx, actor, action, auditClientByID(tx, r.ClientID), name)
+	s.audit(WithAuditSession(ctx, r.SessionID), tx, actor, action, auditClientByID(tx, r.ClientID), name)
 }

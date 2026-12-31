@@ -92,9 +92,9 @@ func (h *authHandler) auditExport(w http.ResponseWriter, r *http.Request) {
 
 func writeAuditCSV(body *bytes.Buffer, entries []identity.AuditEntry) error {
 	out := csv.NewWriter(body)
-	_ = out.Write([]string{"id", "time", "action", "result", "actor_kind", "actor_id", "actor_name", "target_kind", "target_id", "target_name", "detail", "address", "request_id"})
+	_ = out.Write([]string{"id", "time", "action", "result", "actor_kind", "actor_id", "actor_name", "target_kind", "target_id", "target_name", "detail", "address", "request_id", "session_id"})
 	for _, e := range entries {
-		row := []string{e.ID, e.At.Format(time.RFC3339Nano), string(e.Action), e.Result, e.Actor.Kind, e.Actor.ID, e.Actor.Name, e.Target.Kind, e.Target.ID, e.Target.Name, e.Detail, e.Address, e.RequestID}
+		row := []string{e.ID, e.At.Format(time.RFC3339Nano), string(e.Action), e.Result, e.Actor.Kind, e.Actor.ID, e.Actor.Name, e.Target.Kind, e.Target.ID, e.Target.Name, e.Detail, e.Address, e.RequestID, e.SessionID}
 		for i, value := range row {
 			// Names and request IDs come from outside. Stop spreadsheets from
 			// running them as formulas.

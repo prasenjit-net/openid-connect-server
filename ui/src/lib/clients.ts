@@ -10,6 +10,7 @@ export interface ClientMetadata {
 export interface OIDCClient extends ClientMetadata {
  registration_origin?: string;
  registration_initial_token_id?: string;
+ registration_initial_token_label?: string;
  registration_token_active?: boolean;
  registration_token_issued_at?: string;
  client_id: string;

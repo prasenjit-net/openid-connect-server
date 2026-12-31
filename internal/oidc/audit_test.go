@@ -37,6 +37,20 @@ func expectAudit(t *testing.T, f *testFixture, seen int, want ...string) int {
 	return seen + len(want)
 }
 
+// inSession counts the entries about an action that name a browser session.
+func inSession(t *testing.T, f *testFixture, session string, action identity.AuditAction) int {
+	t.Helper()
+	count := 0
+	if err := f.store.Read(t.Context(), func(tx identity.ReadTx) error {
+		entries, err := tx.AuditEntries(identity.AuditFilter{Query: session, Action: action}, 0, 1000)
+		count = len(entries)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
 func TestPasswordGrantIsAudited(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
 	f.svc.Config.PasswordGrantEnabled = true
@@ -80,7 +94,9 @@ func TestCredentialReuseIsAuditedOnce(t *testing.T) {
 	}
 	seen = expectAudit(t, f, seen, "token.reuse success system Server > client | refresh token reuse detected; tokens of admin@example.com")
 
+	const approval = "consent.grant success user admin@example.com > client | scopes: openid, profile, offline_access"
 	form = tokenForm(f.clientID, offlineCode(t, f), f.redirectURI, testPKCEVerifier)
+	seen = expectAudit(t, f, seen, approval)
 	responseToken(t, doToken(f, form))
 	for range 2 {
 		expectOAuth(t, doToken(f, form), 400, "invalid_grant")
@@ -89,6 +105,7 @@ func TestCredentialReuseIsAuditedOnce(t *testing.T) {
 
 	// Offline access remains when the access tokens have expired and are gone.
 	form = tokenForm(f.clientID, offlineCode(t, f), f.redirectURI, testPKCEVerifier)
+	seen = expectAudit(t, f, seen, approval)
 	responseToken(t, doToken(f, form))
 	if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
 		tx.PruneOIDCState(f.svc.Now().Add(2 * f.svc.Config.AccessTokenTTL))
@@ -113,8 +130,39 @@ func TestCredentialReuseIsAuditedOnce(t *testing.T) {
 	}
 }
 
+// What an app does with its tokens counts for the browser session that they
+// came from.
+func TestAppsAreAuditedInTheBrowserSession(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example/cb")
+	enableRefresh(t, f)
+	session := principalFor(t, f, f.adminToken).Session.ID
+	exchange := func() (url.Values, tokenResponse) {
+		t.Helper()
+		form := tokenForm(f.clientID, offlineCode(t, f), f.redirectURI, testPKCEVerifier)
+		return form, responseToken(t, doToken(f, form))
+	}
+	_, given := exchange()
+	for _, token := range []string{given.AccessToken, given.RefreshToken} {
+		if w := oauthCall(f, "/revoke", url.Values{"client_id": {f.clientID}, "token": {token}}); w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	code, _ := exchange()
+	expectOAuth(t, doToken(f, code), 400, "invalid_grant")
+	_, given = exchange()
+	refresh := url.Values{"client_id": {f.clientID}, "grant_type": {"refresh_token"}, "refresh_token": {given.RefreshToken}}
+	responseToken(t, doToken(f, refresh))
+	expectOAuth(t, doToken(f, refresh), 400, "invalid_grant")
+	for action, want := range map[identity.AuditAction]int{identity.AuditConsentGrant: 3, identity.AuditTokenRevoke: 2, identity.AuditTokenReuse: 2} {
+		if got := inSession(t, f, session, action); got != want {
+			t.Errorf("%d entries about %s in the session, want %d", got, action, want)
+		}
+	}
+}
+
 func TestBrowserLogoutIsAudited(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
+	browser := principalFor(t, f, f.adminToken).Session.ID
 	seen := len(auditSince(t, f, 0))
 	session := func(r *testRequest) { r.cookie(identity.SessionCookieName, f.adminToken) }
 	start := newTestRequest("GET", "/logout", nil)
@@ -140,4 +188,56 @@ func TestBrowserLogoutIsAudited(t *testing.T) {
 		f.svc.LogoutInteractionHandler(httptest.NewRecorder(), confirm.Request)
 	}
 	expectAudit(t, f, seen, "user.sign_out success user admin@example.com > user | ")
+	if got := inSession(t, f, browser, identity.AuditSignOut); got != 1 {
+		t.Fatalf("%d entries about the end of the session, want 1", got)
+	}
+}
+
+// queryParam reads a parameter that the redirect of a response must have.
+func queryParam(t *testing.T, rec *httptest.ResponseRecorder, name string) string {
+	t.Helper()
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil || location.Query().Get(name) == "" {
+		t.Fatalf("no %s in the redirect: %d %s", name, rec.Code, rec.Header().Get("Location"))
+	}
+	return location.Query().Get(name)
+}
+
+func TestDecisionsAreAudited(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example/cb")
+	seen := len(auditSince(t, f, 0))
+	// decide opens a sign-in request that asks the person, and answers it.
+	decide := func(approve bool, scopes ...string) {
+		t.Helper()
+		params := baseAuthorizeParams(f.clientID, f.redirectURI)
+		params.Set("scope", "openid profile email")
+		params.Set("prompt", "consent")
+		rec := doAuthorize(f, params, f.adminToken)
+		id := queryParam(t, rec, "tx")
+		if view := f.svc.Decide(statusRequest(f, f.adminToken, rec.Result().Cookies()[0].Value), principalFor(t, f, f.adminToken), id, approve, scopes); view.Status != "complete" {
+			t.Fatalf("decision: %+v", view)
+		}
+	}
+	decide(false)
+	seen = expectAudit(t, f, seen, "consent.refuse success user admin@example.com > client | asked for: openid, profile, email")
+	decide(true, "openid", "email")
+	seen = expectAudit(t, f, seen, "consent.grant success user admin@example.com > client | scopes: openid, email; declined: profile")
+	decide(true, "openid", "profile", "email")
+	seen = expectAudit(t, f, seen, "consent.grant success user admin@example.com > client | scopes: openid, profile, email")
+
+	// Nobody is asked while the approval still covers the request.
+	params := baseAuthorizeParams(f.clientID, f.redirectURI)
+	params.Set("scope", "openid profile")
+	rec := doAuthorize(f, params, f.adminToken)
+	if view := f.svc.Status(statusRequest(f, f.adminToken, rec.Result().Cookies()[0].Value), principalFor(t, f, f.adminToken), queryParam(t, rec, "tx")); view.Status != "complete" {
+		t.Fatalf("a request that the approval covers: %+v", view)
+	}
+	params.Set("prompt", "none")
+	queryParam(t, doAuthorize(f, params, f.adminToken), "code")
+	expectAudit(t, f, seen)
+
+	session := principalFor(t, f, f.adminToken).Session.ID
+	if got := inSession(t, f, session, identity.AuditConsentRefuse) + inSession(t, f, session, identity.AuditConsentGrant); got != 3 {
+		t.Fatalf("%d decisions in the session, want 3", got)
+	}
 }

@@ -221,14 +221,14 @@ func (s *Service) Login(ctx context.Context, email, password, oldHash string) (L
 		if old, e := tx.Session(oldHash); e == nil && old.UserID == found.ID && old.ExpiresAt.After(now) {
 			result.Session.ID = old.ID
 			result.Session.CreatedAt = old.CreatedAt
-			result.Session.Device = old.Device
+			result.Session.Device, result.Session.Address = old.Device, old.Address
 			tx.RemoveSessionCredential(oldHash)
 		} else if e == nil {
 			tx.EndSession(old.ID, found.ID, "account_switch", now)
-			s.audit(ctx, tx, AuditUser(current.Profile), AuditSignOut, AuditUserByID(tx, old.UserID), "another account signed in")
+			s.audit(WithAuditSession(ctx, old.ID), tx, AuditUser(current.Profile), AuditSignOut, AuditUserByID(tx, old.UserID), "another account signed in")
 		}
 		tx.SaveSession(result.Session)
-		s.audit(ctx, tx, AuditUser(current.Profile), AuditSignIn, AuditUser(current.Profile), "")
+		s.audit(WithAuditSession(ctx, result.Session.ID), tx, AuditUser(current.Profile), AuditSignIn, AuditUser(current.Profile), "")
 		return nil
 	})
 	if errors.Is(err, ErrCredentials) {
@@ -241,7 +241,7 @@ func (s *Service) Logout(ctx context.Context, hash string) error {
 		if session, err := tx.Session(hash); err == nil {
 			tx.EndSession(session.ID, session.UserID, "sign_out", s.now())
 			user := AuditUserByID(tx, session.UserID)
-			s.audit(ctx, tx, user, AuditSignOut, user, "")
+			s.audit(WithAuditSession(ctx, session.ID), tx, user, AuditSignOut, user, "")
 		}
 		return nil
 	})

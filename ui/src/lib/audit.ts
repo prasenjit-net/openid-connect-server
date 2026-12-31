@@ -21,6 +21,8 @@ export const auditActionLabels: Record<string, string> = {
   "registration_token.revoke": "Registration token revoked",
   "token.revoke": "Token revoked",
   "token.reuse": "Token or code used twice",
+  "consent.grant": "Consent given",
+  "consent.refuse": "Consent refused",
   "consent.revoke": "Consent revoked",
   "authorization.revoke": "Authorization revoked",
   "signing_key.create": "Signing key created",
@@ -30,6 +32,8 @@ export interface AuditParty { kind: string; id?: string; name?: string; }
 export interface AuditEntry {
   id: string; at: string; action: string; result: "success" | "failure";
   actor: AuditParty; target: AuditParty; detail?: string; address?: string; requestId?: string;
+  /** The browser session that it is about, or in which it happened. */
+  sessionId?: string;
 }
 export interface AuditList { entries: AuditEntry[]; total: number; page: number; pageSize: number; retentionHours: number; }
 /** Dates are inclusive calendar days in the browser's time zone, or exact times. */

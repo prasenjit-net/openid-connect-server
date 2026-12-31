@@ -250,7 +250,10 @@ func (s *Service) completeInteraction(r *http.Request, principal identity.Princi
 			return nil
 		}
 		redirect := errorRedirectURL(txn.RedirectURI, "access_denied", "The user denied the request.", txn.State)
-		if approve == nil || *approve {
+		ctx := identity.WithAuditSession(r.Context(), session.ID)
+		if approve != nil && !*approve {
+			s.auditDecision(ctx, tx, user, record, txn.Scopes, nil)
+		} else {
 			granted := txn.Scopes
 			if approve != nil {
 				granted = []string{"openid"}
@@ -260,6 +263,7 @@ func (s *Service) completeInteraction(r *http.Request, principal identity.Princi
 					}
 				}
 				tx.SaveConsent(identity.Consent{UserID: user.ID, ClientID: client.ID, Scopes: granted, PolicyRevision: client.UpdatedAt, GrantedAt: now})
+				s.auditDecision(ctx, tx, user, record, txn.Scopes, granted)
 			}
 			redirect, err = s.mintCodeTx(tx, finishParams{client: client, redirectURI: txn.RedirectURI, scopes: granted, state: txn.State, nonce: txn.Nonce, codeChallenge: txn.CodeChallenge, codeChallengeMethod: txn.CodeChallengeMethod, userID: user.ID, authTime: session.AuthTime, transactionID: txn.ID, sessionHash: session.Hash, retainUntil: txn.ExpiresAt})
 			if err != nil {

@@ -16,6 +16,7 @@ const TITLES: Record<string, string> = {
   "/": "Overview",
   "/clients": "Clients",
   "/clients/new": "Add a client",
+  "/clients/initial-access-tokens": "Initial access tokens",
   "/users": "Users",
   "/users/new": "Add a user",
   "/audit": "Audit log",

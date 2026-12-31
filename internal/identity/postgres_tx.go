@@ -280,12 +280,12 @@ func isUniqueViolation(err error) bool {
 
 // ---- Sessions ----
 
-const sessionColumns = `hash, id, user_id, device, csrf, created_at, last_seen_at, auth_time, expires_at, ended_at, end_reason`
+const sessionColumns = `hash, id, user_id, device, address, csrf, created_at, last_seen_at, auth_time, expires_at, ended_at, end_reason`
 
 func scanSession(row pgx.Row) (Session, error) {
 	var s Session
 	var authTime, endedAt *time.Time
-	if err := row.Scan(&s.Hash, &s.ID, &s.UserID, &s.Device, &s.CSRF, &s.CreatedAt, &s.LastSeenAt, &authTime, &s.ExpiresAt, &endedAt, &s.EndReason); err != nil {
+	if err := row.Scan(&s.Hash, &s.ID, &s.UserID, &s.Device, &s.Address, &s.CSRF, &s.CreatedAt, &s.LastSeenAt, &authTime, &s.ExpiresAt, &endedAt, &s.EndReason); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Session{}, ErrNotFound
 		}
@@ -348,13 +348,13 @@ func (p *postgresTx) SaveSession(session Session) {
 		endedAt = &session.EndedAt
 	}
 	_, err := p.exec(`
-		INSERT INTO sessions (hash, id, user_id, device, csrf, created_at, last_seen_at, auth_time, expires_at, ended_at, end_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO sessions (hash, id, user_id, device, csrf, created_at, last_seen_at, auth_time, expires_at, ended_at, end_reason, address)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (hash) DO UPDATE SET
 			id = $2, user_id = $3, device = $4, csrf = $5, last_seen_at = $7,
-			auth_time = $8, expires_at = $9, ended_at = $10, end_reason = $11`,
+			auth_time = $8, expires_at = $9, ended_at = $10, end_reason = $11, address = $12`,
 		session.Hash, session.ID, session.UserID, session.Device, session.CSRF,
-		session.CreatedAt, session.LastSeenAt, authTime, session.ExpiresAt, endedAt, session.EndReason,
+		session.CreatedAt, session.LastSeenAt, authTime, session.ExpiresAt, endedAt, session.EndReason, session.Address,
 	)
 	p.fail(err)
 }

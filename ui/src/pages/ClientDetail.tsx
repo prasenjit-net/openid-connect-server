@@ -66,7 +66,7 @@ export default function ClientDetailPage() {
    <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><Badge tone={data.protocol_compatible ? "ok" : "err"}>{data.protocol_compatible ? "Ready" : "Needs changes"}</Badge>{clientKind(data)}<span className="text-ink-muted">{data.registration_origin === "dynamic" ? "Registered itself" : "Added by an admin"}</span></p>
    <p className="mt-2 font-mono text-sm break-all">{data.client_id}</p>
    <p className="mt-2 text-sm text-ink-muted">Created {new Date(data.client_id_issued_at*1000).toLocaleString()} · Updated {new Date(data.updated_at*1000).toLocaleString()}</p>
-   {data.registration_initial_token_id && <p className="mt-1 text-sm break-all text-ink-muted">Registered with initial token {data.registration_initial_token_id}</p>}
+   {data.registration_initial_token_id && <p className="mt-1 text-sm [overflow-wrap:anywhere] text-ink-muted">Registered with the initial access token <Link to="/clients/initial-access-tokens" search={{ q: data.registration_initial_token_id }} className="link">{data.registration_initial_token_label ?? data.registration_initial_token_id}</Link></p>}
   </Banner>
   {secret?.id === clientId && <section className="card border-mark" aria-label="New client secret">
    <h2 className="text-lg font-bold tracking-tight">Save your client secret</h2>

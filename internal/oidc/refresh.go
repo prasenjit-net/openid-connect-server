@@ -78,7 +78,7 @@ func (s *Service) refreshToken(w http.ResponseWriter, r *http.Request, form url.
 		}
 		if old.Consumed {
 			if !f.Revoked {
-				s.auditTokenReuse(r.Context(), tx, current, f.UserID, "refresh token")
+				s.auditTokenReuse(identity.WithAuditSession(r.Context(), f.OPSessionID), tx, current, f.UserID, "refresh token")
 			}
 			tx.RevokeRefreshFamily(f.ID)
 			replay = true

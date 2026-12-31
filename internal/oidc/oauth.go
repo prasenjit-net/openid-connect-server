@@ -119,7 +119,7 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 			if t.ClientID == c.ID {
 				tx.RevokeAccessToken(hash)
 				if !t.Revoked {
-					s.auditTokenRevoke(r.Context(), tx, identity.AuditClient(current), current, t.UserID, "access token")
+					s.auditTokenRevoke(identity.WithAuditSession(r.Context(), t.OPSessionID), tx, identity.AuditClient(current), current, t.UserID, "access token")
 				}
 			}
 			return nil
@@ -144,7 +144,7 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 		if f.ClientID == c.ID {
 			tx.RevokeRefreshFamily(f.ID)
 			if !f.Revoked {
-				s.auditTokenRevoke(r.Context(), tx, identity.AuditClient(current), current, f.UserID, "refresh token")
+				s.auditTokenRevoke(identity.WithAuditSession(r.Context(), f.OPSessionID), tx, identity.AuditClient(current), current, f.UserID, "refresh token")
 			}
 		}
 		return nil

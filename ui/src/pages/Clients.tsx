@@ -17,7 +17,7 @@ export default function ClientsPage() {
   useEffect(show, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <>
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <p className="max-w-prose text-ink-muted">The apps that sign people in or call your APIs. Each has a seal drawn from its client ID, so a copy with the same name looks different.</p>
+      <p className="max-w-prose text-ink-muted">The apps that sign people in or call your APIs. Each has a seal drawn from its client ID, so a copy with the same name looks different. Developers can register their own with <Link to="/clients/initial-access-tokens" className="link">initial access tokens</Link>.</p>
       <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" onClick={() => setIssuing(true)}>Issue initial access token</button><Link to="/clients/new" className="btn btn-primary">Add client</Link></div>
     </div>
     {issuing && <IssueInitialTokenDialog onClose={() => setIssuing(false)} />}
@@ -39,7 +39,7 @@ export default function ClientsPage() {
                 return <tr key={client.client_id}>
                   <td><div className="flex items-center gap-3"><Seal id={client.client_id} name={name} size={38} /><div className="min-w-0"><Link to="/clients/$clientId" params={{ clientId: client.client_id }} className="font-semibold [overflow-wrap:anywhere] hover:underline">{name}</Link><p className="font-mono text-xs break-all text-ink-muted">{client.client_id}</p></div></div></td>
                   <td>{clientKind(client)}</td>
-                  <td>{client.registration_origin === "dynamic" ? "Registered itself" : "Added by an admin"}</td>
+                  <td>{client.registration_origin !== "dynamic" ? "Added by an admin" : client.registration_initial_token_id ? <Link to="/clients/initial-access-tokens" search={{ q: client.registration_initial_token_id }} className="underline underline-offset-3">Registered itself</Link> : "Registered itself"}</td>
                   <td className="tabular-nums">{use.data ? people : "–"}</td>
                   <td className="tabular-nums">{use.data ? tokens : "–"}</td>
                   <td>{client.protocol_compatible ? <Badge tone="ok">Ready</Badge> : <Badge tone="err">Needs changes</Badge>}</td>

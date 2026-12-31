@@ -11,12 +11,13 @@ import type { InitialToken } from "./lib/registration";
 
 vi.mock("./context/ConfigContext", () => ({ useConfig: () => ({ ui: { appName: "Test App", defaultTheme: "auto" }, version: "1", startedAtMs: 0 }) }));
 vi.mock("./context/ThemeContext", () => ({ useTheme: () => ({ mode: "light", setMode: vi.fn() }) }));
-const invitation: InitialToken = { id: "invitation-id", label: "Developer", issuedBy: "admin", issuedAt: "2026-01-01", expiresAt: "2099-01-01", maxUses: 1, uses: 0, status: "active" };
-function setup(path = "/activity/initial-access-tokens") {
+const invitation: InitialToken = { id: "invitation-id", label: "Developer", issuedBy: "admin", issuedAt: "2026-01-01", expiresAt: "2099-01-01", maxUses: 1, uses: 0, status: "active", clients: [] };
+const asked = () => vi.mocked(api.registrationTokens).mock.calls.map(([q, page]) => `${q} ${page}`);
+function setup(path = "/clients/initial-access-tokens") {
  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
  const testRouter = createRouter({ routeTree: router.routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
  render(<QueryClientProvider client={cache}><ToastProvider><AuthProvider><RouterProvider router={testRouter} /></AuthProvider></ToastProvider></QueryClientProvider>);
- return cache;
+ return { cache, testRouter };
 }
 beforeEach(() => {
  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute("open", ""); } });
@@ -26,28 +27,53 @@ beforeEach(() => {
  vi.spyOn(api, "registrationTokens").mockResolvedValue({ tokens: [invitation], total: 1, page: 1, pageSize: 10 });
 });
 describe("dynamic registration administration", () => {
- it("loads the initial page automatically, applies search on submission, paginates, and confirms revocation", async () => {
-  vi.mocked(api.registrationTokens).mockResolvedValueOnce({ tokens: [invitation], total: 11, page: 1, pageSize: 10 }).mockResolvedValueOnce({ tokens: [invitation], total: 11, page: 1, pageSize: 10 }).mockResolvedValueOnce({ tokens: [invitation], total: 11, page: 2, pageSize: 10 });
+ it("searches while you type, keeps the search on the next page, and asks before it revokes", async () => {
+  vi.mocked(api.registrationTokens).mockResolvedValue({ tokens: [invitation], total: 11, page: 1, pageSize: 10 });
   const revoke = vi.spyOn(api, "revokeRegistrationToken").mockResolvedValue(undefined);
   setup(); await screen.findByText("Developer");
-  expect(api.registrationTokens).toHaveBeenCalledWith("", 1);
-  await userEvent.type(screen.getByLabelText("Search tokens"), "Developer"); expect(api.registrationTokens).toHaveBeenCalledTimes(1);
-  await userEvent.click(screen.getByRole("button", { name: "Search" })); await screen.findByText("Developer");
-  await userEvent.type(screen.getByLabelText("Search tokens"), " unsubmitted");
+  await userEvent.type(screen.getByLabelText("Search tokens"), "Dev");
+  await waitFor(() => expect(asked()).toEqual([" 1", "Dev 1"]));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
-  await waitFor(() => expect(api.registrationTokens).toHaveBeenLastCalledWith("Developer", 2));
+  await waitFor(() => expect(asked()).toEqual([" 1", "Dev 1", "Dev 2"]));
   await userEvent.click(screen.getByRole("button", { name: "Revoke" })); expect(revoke).not.toHaveBeenCalled();
-  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirm revocation" }));
-  await waitFor(() => expect(revoke).toHaveBeenCalledWith(invitation.id));
+  await userEvent.click(within(screen.getByRole("dialog", { name: "Revoke Developer?" })).getByRole("button", { name: "Revoke token" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(revoke).toHaveBeenCalledWith(invitation.id);
+  expect(asked()).toEqual([" 1", "Dev 1", "Dev 2", "Dev 2"]);
  });
- it("takes the search and page from the address", async () => {
-  setup("/activity/initial-access-tokens?q=42&page=2");
-  expect(await screen.findByLabelText("Search tokens")).toHaveValue("42");
-  expect(vi.mocked(api.registrationTokens).mock.calls).toEqual([["42", 2]]);
+ it("shows who issued each token and which clients came from it", async () => {
+  const clients = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `app-${n}`, name: `App ${n}` }));
+  vi.mocked(api.registrationTokens).mockResolvedValue({ tokens: [{ ...invitation, issuedByName: "Ines", maxUses: 10, uses: 9, clients }, { ...invitation, id: "old", status: "revoked" }], total: 2, page: 1, pageSize: 10 });
+  setup();
+  const [used, old] = within(await screen.findByRole("list", { name: "Initial access tokens" })).getAllByRole("listitem");
+  expect(used).toHaveTextContent("9 of 10 registrations used: App 1, App 2, App 3, App 4, App 5 and 2 more (2 deleted since)");
+  expect(within(used).getAllByRole("link", { name: "App 1" })[0]).toHaveAttribute("href", "/clients/app-1");
+  expect(within(used).getByRole("link", { name: "Ines" })).toHaveAttribute("href", "/users/admin");
+  await userEvent.click(within(used).getByText("Details"));
+  expect(within(used).getByRole("link", { name: "App 7" })).toHaveAttribute("href", "/clients/app-7");
+  expect(within(used).getByRole("link", { name: "Entries in the audit log" })).toHaveAttribute("href", "/audit?q=invitation-id");
+  expect(old).toHaveTextContent(/0 of 1 registrations used.*by a deleted user/);
+  expect(within(old).queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+  await userEvent.click(within(used).getByRole("button", { name: "Revoke" }));
+  expect(screen.getByRole("dialog", { name: "Revoke Developer?" })).toHaveTextContent("The clients that came from it stay.");
+ });
+ it("links a client that registered itself to its token", async () => {
+  const client = { client_id: "notes", client_name: "Fieldnotes", client_id_issued_at: 1, updated_at: 1, has_client_secret: false, protocol_compatible: true, registration_origin: "dynamic", registration_initial_token_id: "invitation-id" };
+  vi.spyOn(api, "clients").mockResolvedValue({ clients: [client], total: 1, page: 1, pageSize: 10 });
+  vi.spyOn(api, "clientsInUse").mockResolvedValue({ clients: [] });
+  vi.spyOn(api, "client").mockResolvedValue({ ...client, registration_initial_token_label: "Developer" });
+  vi.spyOn(api, "openidMetadata").mockResolvedValue({});
+  setup("/clients");
+  expect(await screen.findByRole("link", { name: "Registered itself" })).toHaveAttribute("href", "/clients/initial-access-tokens?q=invitation-id");
+  await userEvent.click(screen.getByRole("link", { name: "Fieldnotes" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Developer" }));
+  expect(await screen.findByLabelText("Search tokens")).toHaveValue("invitation-id");
+  expect(asked()).toEqual(["invitation-id 1"]);
  });
  it("shows newly issued tokens once without retaining them in the query cache", async () => {
   const issue = vi.spyOn(api, "issueRegistrationToken").mockResolvedValue({ credential: invitation, token: "iat_one-time-secret" });
-  const cache = setup("/clients");
+  const { cache } = setup("/clients");
   await userEvent.type(await screen.findByLabelText("Search clients"), "Keep this search");
   const trigger = screen.getByRole("button", { name: "Issue initial access token" });
   await userEvent.click(trigger);
@@ -82,24 +108,35 @@ describe("dynamic registration administration", () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByText("iat_pending_secret")).not.toBeInTheDocument();
  });
- it("redirects the former registration page to Activity monitoring", async () => {
-  setup("/clients/registration");
+ it.each([["/clients/registration", ""], ["/activity/initial-access-tokens?q=Dev&page=2", "?q=Dev&page=2"]])("leads from %s to the page of today", async (path, search) => {
+  const { testRouter } = setup(path);
   await screen.findByRole("heading", { name: "Initial access tokens", level: 1 });
-  expect(screen.getByRole("link", { name: "Initial access tokens" })).toHaveAttribute("aria-current", "page");
-  expect(screen.queryByRole("button", { name: "Issue token" })).not.toBeInTheDocument();
-  await waitFor(() => expect(api.registrationTokens).toHaveBeenCalledWith("", 1));
+  expect(testRouter.history.location.href).toBe(`/clients/initial-access-tokens${search}`);
+  expect(screen.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
  });
- it("hides revocation for expired, consumed and revoked tokens and reports search failures", async () => {
-  vi.mocked(api.registrationTokens).mockResolvedValue({ tokens: ["expired", "consumed", "revoked"].map((status, i) => ({ ...invitation, id: String(i), status: status as InitialToken["status"] })), total: 3, page: 1, pageSize: 10 });
-  setup(); await screen.findByText("consumed");
-  expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+ it("shows a new token in the list", async () => {
+  vi.spyOn(api, "issueRegistrationToken").mockResolvedValue({ credential: invitation, token: "iat_once" });
+  setup(); await screen.findByText("Developer");
+  await userEvent.click(screen.getByRole("button", { name: "Issue initial access token" }));
+  await userEvent.type(await screen.findByLabelText("Label"), "Another");
+  await userEvent.click(screen.getByRole("button", { name: "Issue token" }));
+  expect(await screen.findByText("iat_once")).toBeInTheDocument();
+  await waitFor(() => expect(asked()).toEqual([" 1", " 1"]));
+ });
+ it("reports what goes wrong", async () => {
+  vi.spyOn(api, "revokeRegistrationToken").mockRejectedValue(new ApiError("REGISTRATION_NOT_ACTIVE", 409, "This token is no longer active."));
+  setup(); await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+  await userEvent.click(screen.getByRole("button", { name: "Revoke token" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("This token is no longer active.");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   vi.mocked(api.registrationTokens).mockRejectedValue(new ApiError("FAILED", 500, "Search unavailable"));
-  await userEvent.click(screen.getByRole("button", { name: "Search" }));expect(await screen.findByRole("alert")).toHaveTextContent("Search unavailable");
+  await userEvent.type(screen.getByLabelText("Search tokens"), "x");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Search unavailable");
  });
  it("requires confirmation to replace client configuration access and clears the new credential on navigation", async () => {
   vi.spyOn(api, "client").mockResolvedValue({ client_id: "portal", client_name: "Portal", client_id_issued_at: 1, updated_at: 1, has_client_secret: false, protocol_compatible: true, registration_origin: "dynamic", registration_token_active: true, redirect_uris: ["https://rp.example/cb"] });
   const replace = vi.spyOn(api, "issueClientRegistrationToken").mockResolvedValue({ token: "rat_once" });
-  const cache = setup("/clients/portal?tab=credentials");
+  const { cache } = setup("/clients/portal?tab=credentials");
   await userEvent.click(await screen.findByRole("button", { name: "Replace registration token" }));expect(replace).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Confirm issuance" }));expect(await screen.findByText("rat_once")).toBeInTheDocument();
   expect(JSON.stringify(cache.getQueryCache().getAll().map(q => q.state.data))).not.toContain("rat_once");

@@ -50,5 +50,8 @@ test.describe("consent denial", () => {
     // Administrators see that the person refused, not that the sign-in completed.
     const requests = await admin.listActivity("transactions", { q: client.client_id });
     expect(requests.records.map((record) => record.status)).toEqual(["refused"]);
+    // The request is soon gone, but the audit log keeps the answer.
+    const refusals = await admin.auditLog({ action: "consent.refuse", q: client.client_id });
+    expect(refusals.map((entry) => entry.detail)).toEqual(["asked for: openid, profile, email"]);
   });
 });

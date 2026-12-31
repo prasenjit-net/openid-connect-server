@@ -55,6 +55,7 @@ type Session struct {
 	CreatedAt  time.Time `json:"createdAt"`
 	LastSeenAt time.Time `json:"lastSeenAt"`
 	Device     string    `json:"device,omitempty"`
+	Address    string    `json:"address,omitempty"`
 	EndedAt    time.Time `json:"endedAt,omitempty"`
 	EndReason  string    `json:"endReason,omitempty"`
 	Hash       string    `json:"hash"`

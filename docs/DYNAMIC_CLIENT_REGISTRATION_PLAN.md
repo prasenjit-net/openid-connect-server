@@ -84,11 +84,11 @@ Disabling registration stops new POST requests while allowing existing clients t
 
 ## Admin UX
 
-Issue initial access tokens from a modal on the Clients list. Place their inventory and revocation under Activity → Initial access tokens, sharing the existing Activity sidebar entry. Group by task:
+Issue initial access tokens from a modal on the Clients list. Place their inventory and revocation on a page of their own under Clients. Group by task:
 
 - Issuance modal: enabled/disabled state, endpoint, limits, lifetime, and one-time credential display. Closing the modal preserves client search results and clears the displayed credential.
-- Initial access token monitoring: automatic initial load and 15-second refresh, submitted search filters, page size 10, expiry, remaining uses, and revocation. The previous /clients/registration URL redirects here. Never display stored raw tokens.
-- Client detail: provenance and a separate registration-access section with issue/replace/revoke actions and clear effects.
+- Initial access token monitoring: automatic initial load and 15-second refresh, search while typing, page size 10, expiry, remaining uses, the clients that came from each token, and revocation. The previous /clients/registration and /activity/initial-access-tokens URLs redirect here. Never display stored raw tokens.
+- Client detail: provenance, with a link to the token, and a separate registration-access section with issue/replace/revoke actions and clear effects.
 - One-time credential display: copy action, dismissal warning, and no query-cache, local-storage, or URL persistence.
 
 Preserve existing client search results when returning from details. Confirm destructive credential replacement/revocation; disable actions on expired or already revoked credentials. Distinguish client-secret rotation from RAT replacement.
