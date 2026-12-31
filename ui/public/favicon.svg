@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- An open "O" joined by a node (OpenID Connect) around a keyhole that
        doubles as a person (identity). Keep in sync with src/components/Logo.tsx. -->
-  <rect width="64" height="64" rx="14" fill="#0d7d59"/>
+  <rect width="64" height="64" rx="14" fill="#0a5560"/>
   <path d="M49.47 27.65A18 18 0 1 1 36.35 14.53" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="44.73" cy="19.27" r="4.5" fill="#fff"/>
+  <circle cx="44.73" cy="19.27" r="4.5" fill="#ff9d85"/>
   <circle cx="32" cy="28" r="5.5" fill="#fff"/>
   <path d="M30 30.5h4L36.5 40h-9z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
 </svg>

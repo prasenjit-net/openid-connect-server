@@ -2,7 +2,7 @@
 
 # OpenID Connect Server
 
-OpenID Connect Server is a Go application with an embedded React administration console. The console includes cookie-based login, admin user management, profiles, password changes, appearance settings, and the Grove theme from Lizard.
+OpenID Connect Server is a Go application with an embedded React administration console. The console includes cookie-based login, admin user management, profiles, password changes, and appearance settings.
 
 Repository: https://github.com/prasenjit-net/openid-connect-server
 
@@ -231,7 +231,11 @@ Lists such as `oidc.allowedOrigins` take comma-separated values without spaces:
 
 ## UI theme
 
-The UI uses React 19, TanStack Router, and Tailwind CSS 4. Theme tokens and shared styles live in `ui/src/styles/index.css`. The responsive sidebar, components, and light/dark/system modes are copied from Lizard, with this app’s own branding and browser preference keys.
+The UI uses React 19, TanStack Router, and Tailwind CSS 4. Theme tokens and shared styles live in `ui/src/styles/index.css`. The look comes from passport and banknote printing: petrol covers with fine lines in salmon and aqua, in light, dark, and system modes.
+
+Each app and person has a *seal*, an engraved emblem drawn only from its ID (`ui/src/lib/seal.ts`), so it looks the same everywhere. `ui/public/cover.svg` and `cover-broken.svg` are saved copies of the `CoverArt` component; after changing the artwork, run `npm test -- -u` in `ui/`.
+
+The fonts, Schibsted Grotesk and Spline Sans Mono, are served from `ui/public/fonts`, so pages load nothing from other sites. Both use the SIL Open Font License; the license files are next to them.
 
 Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
 

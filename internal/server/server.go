@@ -269,6 +269,11 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if cleanPath != "index.html" && fileExists(h.fsys, cleanPath) {
+		if strings.HasPrefix(cleanPath, "fonts/") {
+			// Embedded files have no modification time, so without this
+			// browsers would fetch the fonts again on every page.
+			w.Header().Set("Cache-Control", "public, max-age=604800")
+		}
 		h.fileServer.ServeHTTP(w, r)
 		return
 	}

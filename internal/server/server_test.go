@@ -27,6 +27,7 @@ func TestSPARefreshPreservesRoute(t *testing.T) {
 		UIFS: fstest.MapFS{
 			"ui/dist/index.html":    {Data: []byte(index)},
 			"ui/dist/assets/app.js": {Data: []byte("console.log('app')")},
+			"ui/dist/fonts/a.woff2": {Data: []byte("wOF2")},
 		},
 	})
 	if err != nil {
@@ -58,6 +59,13 @@ func TestSPARefreshPreservesRoute(t *testing.T) {
 		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/assets/app.js", nil))
 		if res.Code != http.StatusOK || res.Body.String() != "console.log('app')" {
 			t.Fatalf("unexpected asset response: %d %q", res.Code, res.Body.String())
+		}
+	})
+	t.Run("fonts are cached", func(t *testing.T) {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/fonts/a.woff2", nil))
+		if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "public, max-age=604800" || res.Header().Get("Content-Type") != "font/woff2" {
+			t.Fatalf("unexpected font response: %d %v", res.Code, res.Header())
 		}
 	})
 	t.Run("API routes do not fall back to SPA", func(t *testing.T) {
