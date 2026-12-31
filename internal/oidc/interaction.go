@@ -261,7 +261,7 @@ func (s *Service) completeInteraction(r *http.Request, principal identity.Princi
 				}
 				tx.SaveConsent(identity.Consent{UserID: user.ID, ClientID: client.ID, Scopes: granted, PolicyRevision: client.UpdatedAt, GrantedAt: now})
 			}
-			redirect, err = s.mintCodeTx(tx, finishParams{client: client, redirectURI: txn.RedirectURI, scopes: granted, state: txn.State, nonce: txn.Nonce, codeChallenge: txn.CodeChallenge, codeChallengeMethod: txn.CodeChallengeMethod, userID: user.ID, authTime: session.AuthTime, transactionID: txn.ID, sessionHash: session.Hash})
+			redirect, err = s.mintCodeTx(tx, finishParams{client: client, redirectURI: txn.RedirectURI, scopes: granted, state: txn.State, nonce: txn.Nonce, codeChallenge: txn.CodeChallenge, codeChallengeMethod: txn.CodeChallengeMethod, userID: user.ID, authTime: session.AuthTime, transactionID: txn.ID, sessionHash: session.Hash, retainUntil: txn.ExpiresAt})
 			if err != nil {
 				return err
 			}
@@ -306,6 +306,9 @@ type finishParams struct {
 	codeChallengeMethod string
 	userID              string
 	authTime            time.Time
+	// retainUntil keeps the code as long as the request it answers, since only
+	// the code tells whether the app used the answer.
+	retainUntil time.Time
 }
 
 // mintCode atomically re-verifies the account and client policy revision
@@ -364,7 +367,7 @@ func (s *Service) mintCodeTx(tx identity.Tx, p finishParams) (string, error) {
 		OPSessionID: opID, CreatedAt: s.Now(), Hash: hashToken(code), TransactionID: p.transactionID, ClientID: p.client.ID, UserID: p.userID,
 		RedirectURI: p.redirectURI, Scopes: p.scopes, Nonce: p.nonce, AuthTime: p.authTime.Unix(),
 		CodeChallenge: p.codeChallenge, CodeChallengeMethod: p.codeChallengeMethod,
-		ClientUpdatedAt: client.UpdatedAt, ExpiresAt: s.Now().Add(s.Config.CodeTTL),
+		ClientUpdatedAt: client.UpdatedAt, ExpiresAt: s.Now().Add(s.Config.CodeTTL), RetainUntil: p.retainUntil,
 	})
 	u, _ := url.Parse(p.redirectURI)
 	q := u.Query()

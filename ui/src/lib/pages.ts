@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
-import { IconActivity, IconBolt, IconClock, IconDashboard, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconShield, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
+import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconShield, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
 import { activityKinds, activityLabels, type ActivityKind } from "./activity";
 
-type ActivityPath = `/activity/${"access" | "sessions" | ActivityKind | "initial-access-tokens"}`;
+type ActivityPath = `/activity/${"access" | "sessions" | "sign-in-requests" | ActivityKind | "initial-access-tokens"}`;
 
 export interface NavPage {
   to: "/" | "/clients" | "/users" | "/audit" | "/metadata" | "/settings" | "/sessions" | "/profile" | ActivityPath;
@@ -33,6 +33,7 @@ const activityIcons: Record<ActivityKind, NavPage["icon"]> = {
 export const activityPages: NavPage[] = [
   { to: "/activity/access", label: "Access", icon: IconUser },
   { to: "/activity/sessions", label: "Sessions", icon: IconMonitor },
+  { to: "/activity/sign-in-requests", label: "Sign-in requests", icon: IconCheckCircle },
   ...activityKinds.map((kind): NavPage => ({ to: `/activity/${kind}`, label: activityLabels[kind], icon: activityIcons[kind] })),
   { to: "/activity/initial-access-tokens", label: "Initial access tokens", icon: IconLayers },
 ];

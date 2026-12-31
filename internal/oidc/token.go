@@ -152,14 +152,17 @@ func (s *Service) issueTokens(w http.ResponseWriter, r *http.Request, form url.V
 		}
 		scopes = record.Scopes
 		record.Consumed = true
-		record.RetainUntil = now.Add(s.Config.AccessTokenTTL)
+		retainUntil := now.Add(s.Config.AccessTokenTTL)
 		if slices.Contains(scopes, "offline_access") {
 			refreshToken, familyID, err = s.initialRefresh(tx, client.ID, record, now)
 			if err != nil {
 				return err
 			}
 			family, _ := tx.RefreshFamily(familyID)
-			record.RetainUntil = family.RetainUntil
+			retainUntil = family.RetainUntil
+		}
+		if retainUntil.After(record.RetainUntil) {
+			record.RetainUntil = retainUntil
 		}
 		tx.SaveAuthorizationCode(record)
 		tx.SaveAccessToken(identity.AccessToken{OPSessionID: record.OPSessionID, AppSessionID: sid, GrantType: "authorization_code", SubjectKind: "user", FamilyID: familyID, IDTokenExpiresAt: now.Add(s.Config.IDTokenTTL), Hash: hashToken(accessToken), ClientID: client.ID, UserID: user.ID, Audience: "userinfo", Scopes: scopes, CodeHash: codeHash, IssuedAt: now, ExpiresAt: now.Add(s.Config.AccessTokenTTL)})

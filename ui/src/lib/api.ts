@@ -7,6 +7,7 @@ import { auditParams, type AuditFilters, type AuditList } from "./audit";
 import type { ClientMetadata, ClientList, ClientResult, OIDCClient } from "./clients";
 import type { TransactionView } from "./oidc";
 import type { JsonWebKeySet, ServerMetadata } from "./metadata";
+import type { SignInRequestList } from "./signInRequests";
 export interface UiConfig {
   appName: string;
   tagline: string;
@@ -155,6 +156,8 @@ export const api = {
   activityOverview: (signal?: AbortSignal) => request<ActivityOverview>("/api/admin/activity/overview", { signal }),
   /** Subject is "user" for people or "client" for services. Show is "approved" for people with only an approval, or "all" for ended access too. */
   access: ({ q = "", subject = "", show = "", id = "", page = 1 }: { q?: string; subject?: string; show?: string; id?: string; page?: number }, signal?: AbortSignal) => request<AccessList>(`/api/admin/activity/access?${new URLSearchParams({ q, subject, show, id, page: String(page) })}`, { signal }),
+  /** Status is "waiting", "signed_in", "refused" or "unfinished". */
+  signInRequests: ({ q = "", status = "", page = 1 }: { q?: string; status?: string; page?: number }, signal?: AbortSignal) => request<SignInRequestList>(`/api/admin/activity/sign-in-requests?${new URLSearchParams({ q, status, page: String(page) })}`, { signal }),
   clientsInUse: (signal?: AbortSignal) => request<{ clients: ClientUse[] }>("/api/admin/activity/clients", { signal }),
   signInHistory: (signal?: AbortSignal) => request<SignInHistory>("/api/admin/activity/sign-ins", { signal }),
   previewRevocation: (kind: ActivityKind | AccessPart, id: string, signal?: AbortSignal) => request<RevocationPreview>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revocation`, { signal }),

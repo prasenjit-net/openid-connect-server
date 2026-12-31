@@ -5,6 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { refreshActivity } from "../lib/activity";
 import { api } from "../lib/api";
 import { browserName } from "../lib/browser";
+import { and } from "../lib/format";
 import type { SessionApp, SessionRecord } from "../lib/sessions";
 import PasswordField from "./PasswordField";
 
@@ -17,8 +18,6 @@ export type SessionAction =
   | { what: "access"; app: SessionApp };
 
 interface Question { title: string; text: string; offline?: string; confirm: string; password?: boolean }
-
-const and = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
 
 function question(action: SessionAction, admin: boolean): Question {
   switch (action.what) {

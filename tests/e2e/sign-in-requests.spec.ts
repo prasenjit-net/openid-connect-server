@@ -1,0 +1,61 @@
+import { expect, test } from "@playwright/test";
+import { AdminClient, type ClientView } from "../fixtures/admin-client";
+import { ADMIN_STORAGE_STATE_PATH, BASE_URL, RELYING_PARTY_REDIRECT_URI, RUN_ID } from "../fixtures/constants";
+import { buildAuthorizeUrl, currentQueryParam, fillLoginForm } from "../fixtures/oidc-flow";
+import { generatePKCE, randomState } from "../fixtures/pkce";
+import { mockRelyingParty } from "../fixtures/relying-party";
+
+test.describe("sign-in requests in the console", () => {
+  let admin: AdminClient;
+  let client: ClientView;
+  const clientName = `Sign-in Requests RP ${RUN_ID}`;
+  const email = `sign-in-requests-${RUN_ID}@example.test`;
+  const password = "a very real end user password";
+
+  test.beforeAll(async () => {
+    admin = await AdminClient.create();
+    await admin.createUser({ name: "Requests User", email, password });
+    client = await admin.createClient({ client_name: clientName, redirect_uris: [RELYING_PARTY_REDIRECT_URI], token_endpoint_auth_method: "none" });
+  });
+  test.afterAll(async () => { await admin.dispose(); });
+
+  test("an administrator follows a request to its end, and cancels one that waits", async ({ page, request, browser }) => {
+    await mockRelyingParty(page);
+    const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
+    try {
+      const console = await context.newPage();
+      const newest = console.getByRole("list", { name: "Sign-in requests" }).getByRole("listitem").first();
+      const expectNewest = async (...texts: string[]) => {
+        await console.goto(`${BASE_URL}/activity/sign-in-requests?q=${encodeURIComponent(client.client_id)}`);
+        for (const text of texts) await expect(newest).toContainText(text);
+      };
+      const { verifier, challenge } = generatePKCE();
+      const authorize = (prompt?: string) => page.goto(buildAuthorizeUrl({ clientId: client.client_id, redirectUri: RELYING_PARTY_REDIRECT_URI, state: randomState(), nonce: randomState(), codeChallenge: challenge, prompt }));
+
+      await authorize();
+      await page.waitForURL(/\/login\?/);
+      await expectNewest(`Someone to ${clientName}`, "waiting for sign-in");
+
+      await fillLoginForm(page, email, password);
+      await page.getByRole("switch", { name: /email/i }).uncheck();
+      await expectNewest(`Requests User to ${clientName}`, "waiting for approval");
+
+      await page.getByRole("button", { name: "Approve" }).click();
+      await page.waitForURL(`${RELYING_PARTY_REDIRECT_URI}?*`);
+      await expectNewest("waiting for the app");
+
+      const exchange = await request.post(`${BASE_URL}/token`, { form: { grant_type: "authorization_code", client_id: client.client_id, code: currentQueryParam(page, "code")!, redirect_uri: RELYING_PARTY_REDIRECT_URI, code_verifier: verifier } });
+      expect(exchange.status(), await exchange.text()).toBe(200);
+      await expectNewest("signed in", `${clientName} got openid and profile. They declined email.`);
+
+      await authorize("consent");
+      await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+      await expectNewest("waiting for approval");
+      await newest.getByRole("button", { name: "Cancel" }).click();
+      await console.getByRole("dialog", { name: "Cancel this request?" }).getByRole("button", { name: "Cancel request" }).click();
+      await expect(newest).toContainText("cancelled");
+      await page.getByRole("button", { name: "Approve" }).click();
+      await expect(page.getByText("This sign-in request is no longer valid.")).toBeVisible();
+    } finally { await context.close(); }
+  });
+});

@@ -39,7 +39,7 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"transactions", "codes", "tokens", "consents", "refresh", "overview", "access", "clients", "sign-ins"} {
+	for _, kind := range []string{"transactions", "codes", "tokens", "consents", "refresh", "overview", "access", "clients", "sign-ins", "sign-in-requests"} {
 		path := "/admin/activity/" + kind
 		expectStatus(t, rig.request(t, "GET", path, nil, browserSession{}), 401)
 		expectStatus(t, rig.request(t, "GET", path, nil, regular), 403)
@@ -118,6 +118,13 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	}
 	if other := access("subject=client&show=all&id=" + found.Access[0].ID); other.Total != 0 || other.Selected == nil || other.Selected.ClientID != "portal" {
 		t.Fatalf("the entry that was asked for is missing: %+v", other)
+	}
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/sign-in-requests?page=x", nil, admin), 400)
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/sign-in-requests?status=completed", nil, admin), 400)
+	requests := rig.request(t, "GET", "/admin/activity/sign-in-requests?q=portal&status=waiting", nil, admin)
+	expectStatus(t, requests, 200)
+	if body := requests.Body.String(); !strings.Contains(body, `"total":2,`) || !strings.Contains(body, `"status":"signing_in"`) || !strings.Contains(body, `"keptSeconds":600`) {
+		t.Fatalf("bad list of sign-in requests: %s", body)
 	}
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?page=-1", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?status=bad", nil, admin), 400)
