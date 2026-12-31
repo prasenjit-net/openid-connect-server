@@ -106,7 +106,8 @@ const userDetailRoute = createRoute({ getParentRoute: () => usersRoute, path: "$
 const clientsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/clients", component: () => <AdminGuard><ClientSearchProvider><Outlet /></ClientSearchProvider></AdminGuard> });
 const clientSearchRoute = createRoute({ getParentRoute: () => clientsRoute, path: "/", component: ClientsPage });
 const clientCreateRoute = createRoute({ getParentRoute: () => clientsRoute, path: "new", component: ClientCreatePage });
-const clientRegistrationRoute = createRoute({ getParentRoute: () => clientsRoute, path: "registration", beforeLoad: () => { throw redirect({ to: "/activity/initial-access-tokens", replace: true }); } });
+const initialTokensRoute = createRoute({ getParentRoute: () => clientsRoute, path: "initial-access-tokens", validateSearch: listSearch, component: InitialAccessTokensPage });
+const clientRegistrationRoute = createRoute({ getParentRoute: () => clientsRoute, path: "registration", beforeLoad: () => { throw redirect({ to: "/clients/initial-access-tokens", replace: true }); } });
 const clientDetailRoute = createRoute({ getParentRoute: () => clientsRoute, path: "$clientId", validateSearch: (search: Record<string, unknown>): { tab?: ClientTab } => ({ tab: clientTabs.find((tab) => tab === search.tab) }), component: ClientDetailPage });
 
 const sessionRoute = createRoute({
@@ -148,10 +149,10 @@ const oldRecordRoutes = activityKinds.map((kind) => createRoute({
   validateSearch: tokenSearch,
   beforeLoad: ({ search: { q, status, grantType, audience } }) => { throw redirect({ to: "/activity/records", search: { kind, q, status, grantType, audience }, replace: true }); },
 }));
-const initialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", validateSearch: listSearch, component: InitialAccessTokensPage });
+const oldInitialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", validateSearch: listSearch, beforeLoad: ({ search: { q, page } }) => { throw redirect({ to: "/clients/initial-access-tokens", search: { q, page }, replace: true }); } });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, signInRequestsRoute, recordsRoute, ...oldSessionRoutes, ...oldRecordRoutes, initialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, signInRequestsRoute, recordsRoute, ...oldSessionRoutes, ...oldRecordRoutes, oldInitialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, initialTokensRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
   // Pointing at a link fetches its page, so most are ready when clicked.
   defaultPreload: "intent",

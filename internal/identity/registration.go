@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -36,14 +37,22 @@ type RegistrationAccessToken struct {
 	IssuedAt time.Time `json:"issuedAt"`
 }
 type InitialTokenView struct {
-	ID        string    `json:"id"`
-	Label     string    `json:"label"`
-	IssuedBy  string    `json:"issuedBy"`
-	IssuedAt  time.Time `json:"issuedAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	MaxUses   int       `json:"maxUses"`
-	Uses      int       `json:"uses"`
-	Status    string    `json:"status"`
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	IssuedBy string `json:"issuedBy"`
+	// IssuedByName is empty if that account is gone.
+	IssuedByName string    `json:"issuedByName,omitempty"`
+	IssuedAt     time.Time `json:"issuedAt"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+	MaxUses      int       `json:"maxUses"`
+	Uses         int       `json:"uses"`
+	Status       string    `json:"status"`
+	// Clients registered with the token and still exist, the newest first.
+	Clients []RegisteredClient `json:"clients"`
+}
+type RegisteredClient struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 type InitialTokenInput struct {
 	Label         string `json:"label"`
@@ -57,17 +66,36 @@ type InitialTokenList struct {
 	PageSize int                `json:"pageSize"`
 }
 
-func initialTokenView(t InitialAccessToken, now time.Time) InitialTokenView {
-	status := "active"
+func (t InitialAccessToken) status(now time.Time) string {
 	switch {
 	case t.Revoked:
-		status = "revoked"
+		return "revoked"
 	case !t.ExpiresAt.After(now):
-		status = "expired"
+		return "expired"
 	case t.Uses >= t.MaxUses:
-		status = "consumed"
+		return "consumed"
 	}
-	return InitialTokenView{t.ID, t.Label, t.IssuedBy, t.IssuedAt, t.ExpiresAt, t.MaxUses, t.Uses, status}
+	return "active"
+}
+func (t InitialAccessToken) view(now time.Time, issuedBy string, clients []RegisteredClient) InitialTokenView {
+	if clients == nil {
+		clients = []RegisteredClient{}
+	}
+	return InitialTokenView{ID: t.ID, Label: t.Label, IssuedBy: t.IssuedBy, IssuedByName: issuedBy, IssuedAt: t.IssuedAt, ExpiresAt: t.ExpiresAt, MaxUses: t.MaxUses, Uses: t.Uses, Status: t.status(now), Clients: clients}
+}
+
+// registeredClients are the clients that registered themselves, by the ID of
+// the token that they used, the newest first.
+func registeredClients(tx ReadTx) map[string][]RegisteredClient {
+	clients := slices.DeleteFunc(tx.Clients(), func(c ClientRecord) bool { return c.InitialTokenID == "" })
+	slices.SortFunc(clients, func(a, b ClientRecord) int {
+		return cmp.Or(cmp.Compare(b.IssuedAt, a.IssuedAt), cmp.Compare(a.ID, b.ID))
+	})
+	byToken := map[string][]RegisteredClient{}
+	for _, c := range clients {
+		byToken[c.InitialTokenID] = append(byToken[c.InitialTokenID], RegisteredClient{ID: c.ID, Name: c.DisplayName()})
+	}
+	return byToken
 }
 func registrationToken(prefix string) (string, error) {
 	token, err := randomToken()
@@ -105,7 +133,7 @@ func (s *Service) IssueInitialToken(ctx context.Context, session string, in Init
 		t := InitialAccessToken{ID: id, Hash: SessionHash(token), Label: in.Label, IssuedBy: p.User.ID, IssuedAt: now, ExpiresAt: now.Add(time.Duration(in.LifetimeHours) * time.Hour), MaxUses: in.MaxUses}
 		tx.SaveInitialToken(t)
 		s.audit(ctx, tx, AuditUser(p.User), AuditRegistrationTokenIssue, auditInitialToken(t), "")
-		view = initialTokenView(t, now)
+		view = t.view(now, p.User.Name, nil)
 		return nil
 	})
 	if err != nil {
@@ -113,17 +141,33 @@ func (s *Service) IssueInitialToken(ctx context.Context, session string, in Init
 	}
 	return view, token, nil
 }
+
+// ListInitialTokens lists the tokens with the clients that came from them, the
+// newest first. The words of the query can be in the label, status and ID, in
+// the name of who issued it, and in the names and IDs of its clients.
 func (s *Service) ListInitialTokens(ctx context.Context, session, query string, page int) (InitialTokenList, error) {
 	out := InitialTokenList{Tokens: []InitialTokenView{}, PageSize: 10}
 	err := s.store.Read(ctx, func(tx ReadTx) error {
 		if _, err := s.principal(tx, session, true); err != nil {
 			return err
 		}
-		q := strings.ToLower(strings.TrimSpace(query))
+		now, clients, issuers := s.now(), registeredClients(tx), map[string]string{}
 		all := []InitialTokenView{}
 		for _, t := range tx.InitialTokens() {
-			v := initialTokenView(t, s.now())
-			if q == "" || strings.Contains(strings.ToLower(v.Label+" "+v.ID+" "+v.Status), q) {
+			issuer, known := issuers[t.IssuedBy]
+			if !known {
+				u, err := tx.User(t.IssuedBy)
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					return err
+				}
+				issuer, issuers[t.IssuedBy] = u.Name, u.Name
+			}
+			v := t.view(now, issuer, clients[t.ID])
+			fields := []string{v.Label, v.ID, v.Status, v.IssuedByName}
+			for _, c := range v.Clients {
+				fields = append(fields, c.ID, c.Name)
+			}
+			if matchesWords(query, fields...) {
 				all = append(all, v)
 			}
 		}
@@ -149,7 +193,7 @@ func (s *Service) RevokeInitialToken(ctx context.Context, session, id string) er
 		}
 		for _, t := range tx.InitialTokens() {
 			if t.ID == id {
-				if initialTokenView(t, s.now()).Status != "active" {
+				if t.status(s.now()) != "active" {
 					return ErrRegistrationInactive
 				}
 				t.Revoked = true
@@ -198,7 +242,7 @@ func validInitialToken(tx ReadTx, token string, now time.Time) (InitialAccessTok
 		return InitialAccessToken{}, ErrRegistrationCredential
 	}
 	t, err := tx.InitialToken(SessionHash(token))
-	if err != nil || initialTokenView(t, now).Status != "active" {
+	if err != nil || t.status(now) != "active" {
 		return InitialAccessToken{}, ErrRegistrationCredential
 	}
 	return t, nil
@@ -225,7 +269,7 @@ func dynamicMetadata(input ClientMetadata, allowHTTP bool) (ClientMetadata, erro
 
 	for k, v := range input {
 		base, _, _ := strings.Cut(k, "#")
-		if slices.Contains(strings.Fields("client_id client_secret client_id_issued_at client_secret_expires_at registration_access_token registration_client_uri origin registration_origin registration_token_active registration_token_issued_at registration_initial_token_id has_client_secret updated_at protocol_compatible protocol_incompatibilities role admin oauth_policy oauthPolicy resources refreshEnabled passwordEnabled introspectionEnabled grants"), k) {
+		if slices.Contains(strings.Fields("client_id client_secret client_id_issued_at client_secret_expires_at registration_access_token registration_client_uri origin registration_origin registration_token_active registration_token_issued_at registration_initial_token_id registration_initial_token_label has_client_secret updated_at protocol_compatible protocol_incompatibilities role admin oauth_policy oauthPolicy resources refreshEnabled passwordEnabled introspectionEnabled grants"), k) {
 			return fail("invalid_client_metadata", "Server-owned metadata cannot be supplied: "+k)
 		}
 		if slices.Contains(clientStringFields, base) || slices.Contains(clientArrayFields, k) || slices.Contains([]string{"jwks", "default_max_age", "require_auth_time"}, k) {

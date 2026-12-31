@@ -82,7 +82,7 @@ describe("routes for admins", () => {
     const menu = await screen.findByRole("button", { name: "Activity" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(menu);
-    expect(navLabels().slice(3, 8)).toEqual(["Access", "Sessions", "Sign-in requests", "All records", "Initial access tokens"]);
+    expect(navLabels().slice(3, 8)).toEqual(["Access", "Sessions", "Sign-in requests", "All records", "Audit log"]);
     await userEvent.click(screen.getByRole("link", { name: "All records" }));
     expect(await screen.findByRole("heading", { level: 1, name: "All records" })).toBeInTheDocument();
     expect(testRouter.state.location.pathname).toBe("/activity/records");

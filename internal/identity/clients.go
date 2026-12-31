@@ -250,6 +250,13 @@ func (s *Service) RotateClientSecret(ctx context.Context, hash, id string) (Clie
 
 func adminClientView(tx ReadTx, c ClientRecord) ClientView {
 	v := clientView(c)
+	if c.InitialTokenID != "" {
+		for _, t := range tx.InitialTokens() {
+			if t.ID == c.InitialTokenID {
+				v["registration_initial_token_label"] = t.Label
+			}
+		}
+	}
 	v["registration_token_active"] = false
 	if token, err := tx.RegistrationToken(c.ID); err == nil {
 		v["registration_token_active"] = true

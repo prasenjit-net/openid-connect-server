@@ -28,7 +28,7 @@ beforeEach(() => {
  vi.spyOn(api,"openidMetadata").mockResolvedValue({ issuer:"https://id.example",token_endpoint:"https://id.example/token" });
 });
 describe("client management", () => {
- it.each(["/clients","/clients/new","/clients/portal-id","/clients/registration","/activity/initial-access-tokens"])("blocks regular users at %s and hides Clients navigation", async (path) => {
+ it.each(["/clients","/clients/new","/clients/portal-id","/clients/registration","/clients/initial-access-tokens","/activity/initial-access-tokens"])("blocks regular users at %s and hides Clients navigation", async (path) => {
   vi.mocked(api.session).mockResolvedValue({ user: { ...admin,role:"user" }, csrfToken:"csrf", expiresAt:new Date(Date.now()+3600000).toISOString() });
   setup(path);
   expect(await screen.findByRole("heading",{ name:"Access denied" })).toBeInTheDocument();
@@ -148,6 +148,8 @@ describe("client management", () => {
   const box = await screen.findByRole("combobox",{ name:"Find a client, person or page" });
   await userEvent.type(box,"audit");
   expect(screen.getAllByRole("option")[0]).toHaveTextContent("Audit log");
+  await userEvent.clear(box); await userEvent.type(box,"initial");
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Initial access tokens");
   await userEvent.clear(box); await userEvent.type(box,"port");
   const options = within(screen.getByRole("listbox"));
   expect(await options.findByRole("option",{ name:/Portal/ })).toHaveAttribute("aria-selected","true");

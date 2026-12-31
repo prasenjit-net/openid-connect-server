@@ -16,6 +16,7 @@ function Party({ party, linked }: { party: AuditParty; linked: boolean }) {
   const linkClass = "break-words text-accent [overflow-wrap:anywhere] hover:underline";
   if (linked && party.id && party.kind === "user") return <Link to="/users/$userId" params={{ userId: party.id }} className={linkClass}>{name}</Link>;
   if (linked && party.id && party.kind === "client") return <Link to="/clients/$clientId" params={{ clientId: party.id }} className={linkClass}>{name}</Link>;
+  if (linked && party.id && party.kind === "registration_token") return <Link to="/clients/initial-access-tokens" search={{ q: party.id }} className={linkClass}>{name}</Link>;
   return <span className="break-words [overflow-wrap:anywhere]">{name}</span>;
 }
 

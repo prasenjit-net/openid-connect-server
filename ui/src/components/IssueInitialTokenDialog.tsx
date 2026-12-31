@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import RegistrationSecret from "./RegistrationSecret";
 
 export default function IssueInitialTokenDialog({ onClose }: { onClose: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [trigger] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const cache = useQueryClient();
     const settings = useQuery({ queryKey: ["registration-settings"], queryFn: api.registrationSettings });
     const [label, setLabel] = useState(""); const [uses, setUses] = useState(1); const [hours, setHours] = useState(24);
     const [token, setToken] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
@@ -19,7 +19,7 @@ export default function IssueInitialTokenDialog({ onClose }: { onClose: () => vo
     useEffect(() => { if (token) dialog.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [token]);
     const issue = async (event: FormEvent) => {
         event.preventDefault(); if (busy || token) return; setBusy(true); setError("");
-        try { const result = await api.issueRegistrationToken({ label, maxUses: uses, lifetimeHours: hours }); setToken(result.token); }
+        try { const result = await api.issueRegistrationToken({ label, maxUses: uses, lifetimeHours: hours }); setToken(result.token); void cache.invalidateQueries({ queryKey: ["initial-access-tokens"] }); }
         catch (e) { setError(e instanceof Error ? e.message : "Unable to issue token."); }
         finally { setBusy(false); }
     };
@@ -39,6 +39,5 @@ export default function IssueInitialTokenDialog({ onClose }: { onClose: () => vo
                 <div className="flex flex-wrap gap-2 border-t border-line pt-4"><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Issuing…" : "Issue token"}</button><button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button></div>
             </form>
         </>}
-        <Link to="/activity/initial-access-tokens" disabled={busy} className="mt-4 inline-block text-sm text-accent hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50">View initial access token activity</Link>
     </dialog>;
 }

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useDebounced } from "../hooks/useDebounced";
-import { IconPlus } from "../icons";
+import { IconKey, IconPlus } from "../icons";
 import { api } from "../lib/api";
 import { adminPages, ownPages, type NavPage } from "../lib/pages";
 import Seal from "./Seal";
@@ -39,6 +39,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const actions: Found[] = [
     { key: "add-client", group: "Pages", icon: <IconPlus size={20} />, label: "Add client", go: go(() => navigate({ to: "/clients/new" })) },
     { key: "add-user", group: "Pages", icon: <IconPlus size={20} />, label: "Add user", go: go(() => navigate({ to: "/users/new" })) },
+    { key: "initial-tokens", group: "Pages", icon: <IconKey size={20} />, label: "Initial access tokens", go: go(() => navigate({ to: "/clients/initial-access-tokens" })) },
   ];
   const found: Found[] = [...pages, ...actions].filter(({ label, hint = "" }) => `${hint} ${label}`.toLowerCase().includes(typed));
   if (typed && q) {

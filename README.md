@@ -611,7 +611,7 @@ changes against it.
 
 Administrators manage OpenID Connect clients at `/clients`, `/clients/new`, and `/clients/$clientId`. The list loads when you open the page and follows your typing; it matches client name or ID and returns 10 clients per page. Opening a client and coming back keeps the search, results, and current page.
 
-Add client starts from a template (web app, browser app, native app, or service) that sets the grant, response type, and authentication method. **Set everything myself** opens the full form instead. A client page has four tabs, linkable with `?tab=`: `connect` (addresses to copy and starter code for Node, Go, or curl), `setup` (all settings), `permissions` (OAuth grants and resources), and `credentials` (secret rotation, registration access, deletion). Saving any setting or rotating the secret ends the app's live tokens and asks people to approve it again. Creating a client replaces the create history entry with detail, so browser Back returns to search. Regular users cannot see the Clients menu or access its pages/APIs.
+Add client starts from a template (web app, browser app, native app, or service) that sets the grant, response type, and authentication method. **Set everything myself** opens the full form instead. A client page has five tabs, linkable with `?tab=`: `connect` (addresses to copy and starter code for Node, Go, or curl), `setup` (all settings), `permissions` (OAuth grants and resources), `credentials` (secret rotation, registration access, deletion), and `access` (who can use the app). A client that [registered itself](#dynamic-client-registration) links to the token that it used. Saving any setting or rotating the secret ends the app's live tokens and asks people to approve it again. Creating a client replaces the create history entry with detail, so browser Back returns to search. Regular users cannot see the Clients menu or access its pages/APIs.
 
 Administrators can press ⌘K (Ctrl+K outside macOS) on any page to find a client, a person, or a page.
 
@@ -720,13 +720,17 @@ Dynamic registration is disabled by default. Enable the provider and set
 `oidc.registrationEnabled: true` in server configuration. Discovery then publishes
 `registration_endpoint`. Use HTTPS; loopback HTTP is only for development/tests.
 
-On the **Clients** list, admins can open **Issue initial access token** to create
-an invitation in a modal. Monitor tokens under **Activity → Initial access tokens**,
-with an automatically loaded first page, 15-second refresh, 10 results per page,
-and revocation of unused capacity. Search filters apply when Search is clicked. An invitation
-allows one registration and expires after 24 hours by default. Admins may choose
-1–100 registrations and 1–720 hours. Tokens are displayed once and stored only as
-hashes. No anonymous registration is supported.
+On the **Clients** page, admins can open **Issue initial access token** to create
+an invitation in a modal. An invitation allows one registration and expires after
+24 hours by default. Admins may choose 1–100 registrations and 1–720 hours. Tokens
+are displayed once and stored only as hashes. No anonymous registration is supported.
+
+The Clients page links to the **initial access tokens** (`/clients/initial-access-tokens`),
+the newest first: who issued each, how many of its registrations are used, which
+clients came from it, and its entries in the audit log. The search matches the label,
+status, and ID of a token, who issued it, and its clients. The list refreshes every
+15 seconds. Revoking a token stops further registrations with it.
+`GET /api/admin/registration-tokens?q=partner&page=1` returns the same list, 10 per page.
 
 Send `POST /register` with `Content-Type: application/json` and
 `Authorization: Bearer <initial-access-token>`, for example this body:

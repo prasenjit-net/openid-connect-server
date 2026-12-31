@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
-import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
+import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconFileText, IconLayers, IconMonitor, IconServer, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
 
-type ActivityPath = `/activity/${"access" | "sessions" | "sign-in-requests" | "records" | "initial-access-tokens"}`;
+type ActivityPath = `/activity/${"access" | "sessions" | "sign-in-requests" | "records"}`;
 
 export interface NavPage {
   to: "/" | "/clients" | "/users" | "/audit" | "/metadata" | "/settings" | "/sessions" | "/profile" | ActivityPath;
@@ -26,7 +26,6 @@ export const activityPages: NavPage[] = [
   { to: "/activity/sessions", label: "Sessions", icon: IconMonitor },
   { to: "/activity/sign-in-requests", label: "Sign-in requests", icon: IconCheckCircle },
   { to: "/activity/records", label: "All records", icon: IconLayers },
-  { to: "/activity/initial-access-tokens", label: "Initial access tokens", icon: IconKey },
 ];
 
 /** The pages in the sidebar and in search. */

@@ -17,6 +17,7 @@ const entries: AuditEntry[] = [
   { id: "4", at: "2026-12-01T10:03:00Z", action: "user.delete", result: "success", actor: adminParty, target: { kind: "user", id: "gone", name: "gone@example.com" } },
   { id: "3", at: "2026-12-01T10:02:00Z", action: "client.update", result: "success", actor: adminParty, target: { kind: "client", id: "shop", name: "Shop" }, detail: "changed: client_name", address: "192.0.2.7", requestId: "req-3" },
   { id: "2", at: "2026-12-01T10:01:00Z", action: "user.sign_in", result: "failure", actor: { kind: "user", name: "Unknown account" }, target: { kind: "user", name: "Unknown account" } },
+  { id: "0", at: "2026-12-01T10:00:30Z", action: "client.create", result: "success", actor: { kind: "registration_token", id: "invitation", name: "Partner" }, target: { kind: "client", id: "notes", name: "Fieldnotes" } },
   { id: "1", at: "2026-12-01T10:00:00Z", action: "future.action", result: "success", actor: { kind: "system", name: "Server" }, target: { kind: "signing_key", id: "key-1" } },
 ];
 const noFilters = { q: "", action: "", result: "", from: "", to: "" };
@@ -39,7 +40,7 @@ describe("audit log", () => {
   });
   it("shows events, and links only to records that can still exist", async () => {
     setup();
-    const [, deleted, changed, failed, unknown] = await screen.findAllByRole("row");
+    const [, deleted, changed, failed, registered, unknown] = await screen.findAllByRole("row");
     expect(screen.getByRole("link", { name: "Audit log" })).toBeInTheDocument();
     expect(screen.getByText(/Entries are deleted after 365 days/)).toBeInTheDocument();
     expect(within(deleted).getByText("gone@example.com")).not.toHaveAttribute("href");
@@ -48,6 +49,7 @@ describe("audit log", () => {
     expect(within(changed).getByText("changed: client_name")).toBeInTheDocument();
     expect(within(failed).getByText("failed")).toBeInTheDocument();
     expect(within(failed).getByText("Same as actor")).toBeInTheDocument();
+    expect(within(registered).getByRole("link", { name: "Partner" })).toHaveAttribute("href", "/clients/initial-access-tokens?q=invitation");
     expect(within(unknown).getByText("future.action")).toBeInTheDocument();
     expect(within(unknown).getByText("key-1")).toBeInTheDocument();
   });
