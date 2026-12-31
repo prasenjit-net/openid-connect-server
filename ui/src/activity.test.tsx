@@ -304,6 +304,34 @@ describe("admin activity monitoring", () => {
   expect(await screen.findByText(/^Renewed 12 times, last /)).toBeInTheDocument();
   expect(within(screen.getByLabelText("Status")).queryByRole("option", { name: "consumed" })).not.toBeInTheDocument();
  });
+ it("says when, by whom and why a record ended", async () => {
+  const gone = { ...record, status: "revoked", canRevoke: false, endedAt: "2026-09-16T12:20:00Z" };
+  vi.mocked(api.records).mockResolvedValue({ records: [
+   { ...gone, id: "1", reason: "revoked", endedBy: { kind: "user", id: "ines", name: "Ines" } },
+   { ...gone, id: "2", reason: "client_revoked", endedBy: { kind: "client" } },
+   { ...gone, id: "3", reason: "reuse", endedBy: { kind: "server" } },
+   { ...gone, id: "4", reason: "sign_out", endedBy: { kind: "self" } },
+   { ...gone, id: "5", endedAt: undefined }, // before this was stored
+   { ...record, id: "6" },
+  ], total: 6, page: 1, pageSize: 10 });
+  setup("/activity/records");
+  await screen.findByRole("link", { name: "Ines" });
+  const cells = screen.getAllByRole("row").slice(1).map(row => within(row).getAllByRole("cell"));
+  expect(cells.map(row => row[2].textContent)).toEqual(["revokedRevoked by Ines", "revokedThe app gave it back", "revokedA refresh token or code was used twice", "revokedSigned out", "revoked", "active"]);
+  const end = `Ended: ${new Date(gone.endedAt).toLocaleString()}`, expiry = `Expires: ${new Date(record.expiresAt!).toLocaleString()}`;
+  expect(cells.map(row => row[4].lastElementChild?.textContent)).toEqual([end, end, end, end, expiry, expiry]);
+ });
+ it("says how an approval and offline access ended", async () => {
+  const at = "2026-09-16T15:00:00Z", by = { kind: "user", id: "ines", name: "Ines" } as const;
+  vi.mocked(api.access).mockResolvedValue(listOf({ ...ended,
+   approval: { ...ended.approval!, endedAt: at, endedBy: by, reason: "access_revoked" },
+   endedRefresh: revocable("refresh", "f1", { status: "revoked", endedAt: at, endedBy: { kind: "server" }, reason: "reuse" }) }));
+  setup("/activity/access?show=all");
+  await screen.findByRole("heading", { name: "Alice to Portal" });
+  const date = new Date(at).toLocaleString();
+  expect(facts()[2]).toBe(`Offline access: None.The last refresh token ended on ${date}: A refresh token or code was used twice.`);
+  expect(facts()[3]).toBe(`Approved: Access withdrawn by Ines on ${date}. They are asked again next time.`);
+ });
  it("shows errors and allows retry without reporting a successful revocation", async () => {
   vi.mocked(api.revokeActivity).mockRejectedValue(new Error("Unable to revoke"));
   setup("/activity/records?kind=consents");

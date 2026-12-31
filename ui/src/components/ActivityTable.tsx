@@ -4,6 +4,7 @@ import { IconChevronRight } from "../icons";
 import { activityDate, recordNames, type ActivityRecord } from "../lib/activity";
 import Badge from "./Badge";
 import Detail from "./Detail";
+import SessionEnd from "./SessionEnd";
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tones: Record<string, "ok" | "err"> = { active: "ok", revoked: "err" };
@@ -19,9 +20,9 @@ export default function ActivityTable({ records, asked, onRevoke, busy }: { reco
           <tr className="border-t border-line align-top">
             <td className="px-4 py-3"><button type="button" aria-expanded={open === record.id} onClick={() => setOpen(open === record.id ? undefined : record.id)} className="flex cursor-pointer items-start gap-1.5 text-left font-medium hover:underline"><IconChevronRight size={16} className={`mt-0.5 shrink-0 ${open === record.id ? "rotate-90" : ""}`} />{capital(recordNames[record.kind])}</button></td>
             <td className="px-4 py-3 [overflow-wrap:anywhere]"><Link to="/clients/$clientId" params={{ clientId: record.clientId }} className="link">{record.clientName || record.clientId}</Link><div className="mt-1 text-xs text-ink-muted">{record.userId ? <Link to="/users/$userId" params={{ userId: record.userId }} className="hover:underline">{record.userEmail || record.userName || record.userId}</Link> : record.subjectKind === "client" ? "Machine client" : "Awaiting sign-in"}</div></td>
-            <td className="px-4 py-3"><Badge tone={tones[record.status]}>{record.status}</Badge></td>
+            <td className="px-4 py-3"><Badge tone={tones[record.status]}>{record.status}</Badge>{record.reason && <div className="mt-1 text-xs text-ink-muted"><SessionEnd reason={record.reason} by={record.endedBy} /></div>}</td>
             <td className="px-4 py-3 text-xs break-words text-ink-muted">{record.scopes?.join(", ") || "—"}</td>
-            <td className="px-4 py-3 text-xs"><div>{activityDate(record.createdAt)}</div>{!!record.renewed && <div className="mt-1 text-ink-muted">Renewed {record.renewed} {record.renewed === 1 ? "time" : "times"}, last {activityDate(record.renewedAt)}</div>}<div className="mt-1 text-ink-muted">Expires: {activityDate(record.expiresAt)}</div></td>
+            <td className="px-4 py-3 text-xs"><div>{activityDate(record.createdAt)}</div>{!!record.renewed && <div className="mt-1 text-ink-muted">Renewed {record.renewed} {record.renewed === 1 ? "time" : "times"}, last {activityDate(record.renewedAt)}</div>}<div className="mt-1 text-ink-muted">{record.endedAt ? `Ended: ${activityDate(record.endedAt)}` : `Expires: ${activityDate(record.expiresAt)}`}</div></td>
             <td className="px-4 py-3">{record.canRevoke ? <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => onRevoke(record)}>Revoke</button> : <span className="text-ink-muted">—</span>}</td>
           </tr>
           {open === record.id && <tr><td colSpan={6} className="px-4 pb-4 sm:pl-10"><div className="sticky left-4 max-w-[calc(100vw-4rem)]"><Details record={record} /></div></td></tr>}

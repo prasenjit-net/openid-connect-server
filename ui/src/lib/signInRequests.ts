@@ -1,4 +1,5 @@
 import { and } from "./format";
+import type { SessionEnder } from "./sessions";
 
 /** What a request waits for: someone to sign in, their answer, or the app to use it. Or how it ended. */
 export type SignInStatus = "signing_in" | "approving" | "collecting" | "signed_in" | "refused" | "uncollected" | "cancelled" | "expired";
@@ -15,6 +16,8 @@ export interface SignInRequest {
  /** What else the app demanded. A sign-in that asks nobody anything has the prompt "none". */
  prompt?: string[]; maxAge?: number; redirectUri: string;
  codeId?: string; sessionId?: string; accessId?: string;
+ /** Who cancelled it and why, if that is known. */
+ endedBy?: SessionEnder; reason?: string;
 }
 /** `keptSeconds` is how long the server keeps a request. */
 export interface SignInRequestList { requests: SignInRequest[]; total: number; page: number; pageSize: number; keptSeconds: number }
@@ -45,7 +48,10 @@ export function signInOutcome(request: SignInRequest): string {
   case "signed_in": return `${app} got ${and(request.scopes.filter((scope) => !declined.includes(scope)))}${request.prompt?.includes("none") ? ", without asking them" : ""}.${declined.length ? ` They declined ${and(declined)}.` : ""}`;
   case "refused": return `They did not allow ${app} to sign them in.`;
   case "uncollected": return `${app} got the answer, but never exchanged it for tokens. Check what it does at its redirect address.`;
-  case "cancelled": return "An administrator cancelled it, or their session ended.";
+  case "cancelled":
+   if (!request.reason) return "An administrator cancelled it, or their session ended.";
+   if (request.reason === "revoked") return `${request.endedBy?.name || "An administrator"} cancelled it.`;
+   return request.reason === "access_revoked" ? `The access of ${app} was withdrawn before they finished.` : "Their session ended before they finished.";
   case "expired": return "Nobody finished it in time.";
  }
 }

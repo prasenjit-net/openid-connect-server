@@ -425,7 +425,7 @@ The endpoints need an administrator's browser session:
 - `GET /api/admin/audit?q=...&action=...&result=success|failure&from=...&to=...&page=1`, with RFC 3339 times; `from` is inclusive and `to` is exclusive; every word of `q` must match
 - `GET /api/admin/audit/export?format=csv|json` with the same filters, for up to 50,000 entries at a time
 
-PostgreSQL gains an `audit_log` table, and the columns `audit_log.session_id` and `sessions.address`, on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
+PostgreSQL gains an `audit_log` table, the columns `audit_log.session_id` and `sessions.address`, and a column `ended` for sign-in requests, codes, tokens and consents, on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
 
 ## Metrics
 
@@ -690,7 +690,11 @@ In the admin sidebar, the **Activity** menu folds and unfolds, and the browser r
 
 **Sign-in requests** (`/activity/sign-in-requests`) lists each time an app sent someone here to sign in. It joins the request with the code that answered it, so one line says what the request is waiting for, or how it ended. It can wait for someone to sign in, for their approval, or for the app to exchange its code. It can end with a sign-in, with the scopes that the person declined; with a refusal; with a code that the app never exchanged, which points to a problem in the app; or because it was cancelled or ran out of time. A silent sign-in (`prompt=none`) is listed once it succeeds. Requests that the server turns down at once, such as one with an unknown redirect URI, are not stored and therefore not listed. An administrator can cancel what is still waiting. This is not a history: a request is removed soon after its time is up, by default 10 minutes after it began (`oidc.transactionTTL`), or later if the person needed an account email to sign in. Its code is kept as long, so the outcome does not change in the meantime. The audit log keeps what people approved and refused for longer.
 
-**All records** (`/activity/records`) lists everything that the server keeps about sign-ins and tokens, one record at a time: sign-in requests, authorization codes, access tokens, refresh tokens, and consents. Filters narrow it down to a kind and a status, and tokens also to a grant type and an audience. A record opens to show what it came from and what it led to: a sign-in request leads to a code, a code to tokens, a refresh token to further access tokens, and a consent allows them all. It links to the browser session as well. A search for the ID of a record lists it first, and then everything that it led to, and the ID of a session finds the records of that session. Each kind used to have a page of its own; those addresses, such as `/activity/tokens`, lead here and keep their filters.
+**All records** (`/activity/records`) lists everything that the server keeps about sign-ins and tokens, one record at a time: sign-in requests, authorization codes, access tokens, refresh tokens, and consents. Filters narrow it down to a kind and a status, and tokens also to a grant type and an audience. A record opens to show what it came from and what it led to: a sign-in request leads to a code, a code to tokens, a refresh token to further access tokens, and a consent allows them all. It links to the browser session as well. A search for the ID of a record lists it first, and then everything that it led to, and the ID of a session finds the records of that session.
+
+A record that ended before its time was up says when, by whom and why: an administrator revoked it, access was withdrawn, the session ended, the app gave it back at `/revoke`, a refresh token or code was used twice, or the account or the app changed. The first ending counts. A record whose time was already up when something else ended is expired, not revoked, and so is one that ended with the time limit of its session. Records that an earlier release revoked do not say how they ended. **Access** says the same about the approval and the last refresh token, and **Sign-in requests** about what was cancelled.
+
+Each kind used to have a page of its own; those addresses, such as `/activity/tokens`, lead here and keep their filters.
 
 **Sessions** (`/activity/sessions`) is described under [Session pages and scope](#session-pages-and-scope).
 
@@ -704,7 +708,7 @@ Monitoring endpoints use the existing admin browser session boundary:
 - `GET /api/admin/activity/clients`: live access tokens and approvals per client, for clients that have any
 - `GET /api/admin/activity/sign-ins`: hourly counts for the last 24 hours
 - `GET /api/admin/activity/{kind}/{id}/revocation`: what revoking a record would end, without ending it, and in `renewedBy` the refresh token that could replace an access token
-- `GET /api/admin/activity/records?kind=transactions|codes|tokens|refresh|consents&q=...&status=...&grantType=...&audience=...&page=1`: single records, of all kinds without `kind`; `cameFrom` has the records that made one possible, as far as they still exist, and `ledTo` counts those that it made possible
+- `GET /api/admin/activity/records?kind=transactions|codes|tokens|refresh|consents&q=...&status=...&grantType=...&audience=...&page=1`: single records, of all kinds without `kind`; `cameFrom` has the records that made one possible, as far as they still exist, and `ledTo` counts those that it made possible; `endedAt`, `endedBy` and `reason` say how a record ended before its time was up, if known; `reason` is `revoked` for that record alone, `client_revoked`, `reuse`, or the reason for which a session or an app's access ended
 - `GET /api/admin/activity/{transactions|codes|tokens|refresh|consents}`: the same for one kind
 - `POST /api/admin/activity/{kind}/{id}/revoke` with `{}` and the session CSRF header
 

@@ -39,6 +39,11 @@ type ActivityRecord struct {
 	RenewedAt *time.Time `json:"renewedAt,omitempty"`
 	// SessionID is the browser session that the record belongs to.
 	SessionID string `json:"sessionId,omitempty"`
+	// EndedAt, EndedBy and Reason say how a record ended before its time was up,
+	// if known. The reason is as in Ending.
+	EndedAt *time.Time    `json:"endedAt,omitempty"`
+	EndedBy *SessionEnder `json:"endedBy,omitempty"`
+	Reason  string        `json:"reason,omitempty"`
 	// CameFrom are the records that made this one possible, as far as they are
 	// still there. LedTo counts the records that have this one in theirs.
 	CameFrom []ActivityLink `json:"cameFrom,omitempty"`
@@ -155,6 +160,21 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		row.SessionID = session
 		row.CameFrom = []ActivityLink{{"transactions", activityID("transactions", request)}, {"codes", activityID("codes", code)}, {"refresh", activityID("refresh", family)}, {"consents", activityID("consents", consent)}}
 	}
+	// addEnding says how the last record ended before its time was up. Signing
+	// out also revokes what had run out already, which has only expired.
+	addEnding := func(e Ending) {
+		row := &out[len(out)-1]
+		if row.Status != "revoked" || e.IsZero() {
+			return
+		}
+		late := row.ExpiresAt != nil && !e.At.Before(*row.ExpiresAt)
+		if late || e.Reason == "expired" { // the latter with its session
+			row.Status = "expired"
+		}
+		if !late {
+			row.EndedAt, row.EndedBy, row.Reason = &e.At, endedBy(userIn(users), e.By, e.Reason, row.UserID, true), e.Reason
+		}
+	}
 	for _, r := range tx.ListAuthzTransactions() {
 		answer := "completed"
 		// Earlier versions did not store the approval, but a code proves it.
@@ -164,11 +184,13 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, answer)
 		appendRecord("transactions", r.ID, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
 		out[len(out)-1].SessionID = r.OPSessionID
+		addEnding(r.Ended)
 	}
 	for _, r := range codes {
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, "consumed")
 		appendRecord("codes", r.Hash, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
 		addOrigins(r.OPSessionID, r.TransactionID, "", "", consentID(r.UserID, r.ClientID))
+		addEnding(r.Ended)
 	}
 	for _, r := range tx.ListAccessTokens() {
 		status := activityStatus(r.Revoked, false, r.ExpiresAt, now, "")
@@ -181,6 +203,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		}
 		appendRecord("tokens", r.Hash, r.ClientID, r.UserID, status, r.Scopes, r.IssuedAt, r.ExpiresAt, status == "active", r.IDTokenExpiresAt)
 		addOrigins(r.OPSessionID, requests[r.CodeHash], r.CodeHash, r.FamilyID, consentID(r.UserID, r.ClientID))
+		addEnding(r.Ended)
 		row := &out[len(out)-1]
 		row.GrantType = r.GrantType
 		row.Audience = r.Audience
@@ -219,6 +242,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		}
 		appendRecord("refresh", f.ID, f.ClientID, f.UserID, status, latest.Scopes, f.CreatedAt, expiry, status == "active", time.Time{})
 		addOrigins(f.OPSessionID, requests[f.CodeHash], f.CodeHash, "", consentID(f.UserID, f.ClientID))
+		addEnding(f.Ended)
 		row := &out[len(out)-1]
 		row.GrantType = "refresh_token"
 		row.Audience = f.Audience
@@ -238,6 +262,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 			status = "expired"
 		}
 		appendRecord("consents", r.ID, r.ClientID, r.UserID, status, r.Scopes, r.GrantedAt, time.Time{}, status == "active", time.Time{})
+		addEnding(r.Ended)
 	}
 	linkRecords(out)
 	sort.Slice(out, func(i, j int) bool {
@@ -455,36 +480,37 @@ func (s *Service) revokeActivity(ctx context.Context, tx Tx, hash, kind, id stri
 	if !found {
 		return ErrNotFound
 	}
+	end := Ending{now, p.User.ID, "revoked"}
 	switch kind {
 	case "refresh":
 		for _, f := range tx.ListRefreshFamilies() {
 			if activityID(kind, f.ID) == id {
-				tx.RevokeRefreshFamily(f.ID)
+				tx.RevokeRefreshFamily(f.ID, end)
 				return nil
 			}
 		}
 	case "tokens":
 		for _, r := range tx.ListAccessTokens() {
 			if activityID(kind, r.Hash) == id {
-				tx.RevokeAccessToken(r.Hash)
+				tx.RevokeAccessToken(r.Hash, end)
 				return nil
 			}
 		}
 	case "codes":
 		for _, r := range tx.ListAuthorizationCodes() {
 			if activityID(kind, r.Hash) == id {
-				revokeUnusedCode(tx, r, now)
+				revokeUnusedCode(tx, r, end)
 				return nil
 			}
 		}
 	case "transactions":
 		for _, r := range tx.ListAuthzTransactions() {
 			if activityID(kind, r.ID) == id {
-				r.Revoked = true
+				end.revoke(&r.Revoked, &r.Ended)
 				tx.SaveAuthzTransaction(r)
 				for _, c := range tx.ListAuthorizationCodes() {
 					if c.TransactionID == r.ID {
-						revokeUnusedCode(tx, c, now)
+						revokeUnusedCode(tx, c, end)
 					}
 				}
 				return nil
@@ -493,7 +519,7 @@ func (s *Service) revokeActivity(ctx context.Context, tx Tx, hash, kind, id stri
 	case "consents":
 		for _, r := range tx.ListConsents() {
 			if activityID(kind, r.ID) == id {
-				return endClientAccess(tx, p.User.ID, r.UserID, r.ClientID, now)
+				return endClientAccess(tx, r.UserID, r.ClientID, Ending{now, p.User.ID, "access_revoked"})
 			}
 		}
 	}

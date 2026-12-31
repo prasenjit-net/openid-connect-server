@@ -134,6 +134,7 @@ func SessionActive(tx ReadTx, id string, now time.Time) bool {
 }
 
 func (s *fileState) EndSession(id, actor, reason string, now time.Time) {
+	end := Ending{now, actor, reason}
 	for hash, v := range s.Sessions {
 		if v.ID != id || !v.EndedAt.IsZero() {
 			continue
@@ -150,13 +151,13 @@ func (s *fileState) EndSession(id, actor, reason string, now time.Time) {
 		}
 		for k, t := range s.AuthzTransactions {
 			if t.OPSessionID == id {
-				t.Revoked = true
+				end.revoke(&t.Revoked, &t.Ended)
 				s.AuthzTransactions[k] = t
 			}
 		}
 		for k, c := range s.AuthorizationCodes {
 			if c.OPSessionID == id {
-				c.Revoked = true
+				end.revoke(&c.Revoked, &c.Ended)
 				s.AuthorizationCodes[k] = c
 			}
 		}
@@ -170,21 +171,22 @@ func (s *fileState) EndAppSession(id, actor, reason string, now time.Time) {
 	a.EndedAt = now
 	a.EndReason = reason
 	s.AppSessions[id] = a
+	end := Ending{now, actor, reason}
 	for k, t := range s.AccessTokens {
 		if t.AppSessionID == id && t.FamilyID == "" {
-			t.Revoked = true
+			end.revoke(&t.Revoked, &t.Ended)
 			s.AccessTokens[k] = t
 		}
 	}
 	for k, c := range s.AuthorizationCodes {
 		if c.OPSessionID == a.OPSessionID && c.ClientID == a.ClientID {
-			c.Revoked = true
+			end.revoke(&c.Revoked, &c.Ended)
 			s.AuthorizationCodes[k] = c
 		}
 	}
 	for k, t := range s.AuthzTransactions {
 		if t.OPSessionID == a.OPSessionID && t.ClientID == a.ClientID {
-			t.Revoked = true
+			end.revoke(&t.Revoked, &t.Ended)
 			s.AuthzTransactions[k] = t
 		}
 	}
@@ -268,9 +270,10 @@ type SessionActivity struct {
 	DeliveryStatuses []string     `json:"deliveryStatuses"`
 }
 
-// SessionEnder is who ended a session. Its kind is "self" for the person signed
-// in, "server", "user" for someone else, or "administrator" when the reader may
-// not know which one. Another user who was deleted has no ID or name.
+// SessionEnder is who ended a session or a record that belongs to someone. Its
+// kind is "self" for that person, "server", "client" for the app, "user" for
+// someone else, or "administrator" when the reader may not know which one.
+// Another user who was deleted has no ID or name.
 type SessionEnder struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id,omitempty"`
@@ -297,13 +300,15 @@ func sessionEnders(tx ReadTx) map[string]string {
 	return actors
 }
 
-// endedBy describes the actor that ended a session of userID.
-func endedBy(tx ReadTx, actor, reason, userID string, admin bool) *SessionEnder {
+// endedBy describes the actor that ended something of userID.
+func endedBy(find func(id string) (User, error), actor, reason, userID string, admin bool) *SessionEnder {
 	switch {
 	case actor == "":
 		return nil
 	case actor == "security" || actor == "system":
 		return &SessionEnder{Kind: "server"}
+	case actor == "client":
+		return &SessionEnder{Kind: "client"}
 	case actor == "user" || actor == userID:
 		return &SessionEnder{Kind: "self"}
 	case !admin && reason == "account_switch": // someone else, who is no administrator
@@ -312,10 +317,20 @@ func endedBy(tx ReadTx, actor, reason, userID string, admin bool) *SessionEnder 
 		return &SessionEnder{Kind: "administrator"}
 	}
 	ender := &SessionEnder{Kind: "user"}
-	if u, err := tx.User(actor); err == nil {
+	if u, err := find(actor); err == nil {
 		ender.ID, ender.Name = u.ID, u.Name
 	}
 	return ender
+}
+
+// userIn finds users that are already loaded.
+func userIn(users map[string]User) func(id string) (User, error) {
+	return func(id string) (User, error) {
+		if u, ok := users[id]; ok {
+			return u, nil
+		}
+		return User{}, ErrNotFound
+	}
 }
 
 func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin bool, opts ActivityOptions) (SessionActivityList, error) {
@@ -371,7 +386,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				if v.EndReason == "expired" || (v.EndedAt.IsZero() && !now.Before(v.ExpiresAt)) {
 					status = "expired"
 				}
-				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, Address: v.Address, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx, enders[v.ID], v.EndReason, v.UserID, admin), Apps: apps[v.ID], AppCount: len(apps[v.ID])}
+				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, Address: v.Address, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx.User, enders[v.ID], v.EndReason, v.UserID, admin), Apps: apps[v.ID], AppCount: len(apps[v.ID])}
 				add(r)
 			}
 		case "app-sessions":
@@ -382,7 +397,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				} else if !SessionActive(tx, a.OPSessionID, now) {
 					status = "expired"
 				}
-				r := SessionActivity{ID: a.ID, Kind: kind, UserID: a.UserID, ClientID: a.ClientID, OPSessionID: a.OPSessionID, Status: status, CreatedAt: a.CreatedAt, LastSeenAt: a.LastSeenAt, EndedAt: a.EndedAt, Reason: a.EndReason, EndedBy: endedBy(tx, enders[a.ID], a.EndReason, a.UserID, admin)}
+				r := SessionActivity{ID: a.ID, Kind: kind, UserID: a.UserID, ClientID: a.ClientID, OPSessionID: a.OPSessionID, Status: status, CreatedAt: a.CreatedAt, LastSeenAt: a.LastSeenAt, EndedAt: a.EndedAt, Reason: a.EndReason, EndedBy: endedBy(tx.User, enders[a.ID], a.EndReason, a.UserID, admin)}
 				if op, e := SessionByID(tx, a.OPSessionID); e == nil {
 					r.ExpiresAt = op.ExpiresAt
 				}
@@ -396,7 +411,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 			}
 		case "logout-events":
 			for _, d := range tx.ListLogoutDeliveries() {
-				r := SessionActivity{ID: d.ID, Kind: kind, UserID: d.UserID, ClientID: d.ClientID, OPSessionID: d.OPSessionID, Status: d.Status, CreatedAt: d.CreatedAt, LastSeenAt: d.UpdatedAt, Reason: d.Reason, EndedBy: endedBy(tx, d.Actor, d.Reason, d.UserID, admin), Channel: d.Channel, Attempts: d.Attempts}
+				r := SessionActivity{ID: d.ID, Kind: kind, UserID: d.UserID, ClientID: d.ClientID, OPSessionID: d.OPSessionID, Status: d.Status, CreatedAt: d.CreatedAt, LastSeenAt: d.UpdatedAt, Reason: d.Reason, EndedBy: endedBy(tx.User, d.Actor, d.Reason, d.UserID, admin), Channel: d.Channel, Attempts: d.Attempts}
 				if admin {
 					r.HTTPStatus = d.HTTPStatus
 					r.ErrorCode = d.ErrorCode
@@ -500,6 +515,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 		if admin {
 			reason = "admin_logout"
 		}
+		end := Ending{now, p.User.ID, reason}
 		offline := ""
 		if in.RevokeOffline {
 			offline = "; offline access revoked"
@@ -519,7 +535,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 				if in.RevokeOffline {
 					for _, f := range tx.ListRefreshFamilies() {
 						if f.OPSessionID == id {
-							tx.RevokeRefreshFamily(f.ID)
+							tx.RevokeRefreshFamily(f.ID, end)
 						}
 					}
 				}
@@ -536,7 +552,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 				}
 			}
 			if in.RevokeOffline {
-				tx.RevokeAccessTokensForUser(p.User.ID)
+				tx.RevokeAccessTokensForUser(p.User.ID, end)
 			}
 		case "app-sessions":
 			a, e := tx.AppSession(id)
@@ -551,7 +567,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 			if in.RevokeOffline {
 				for _, f := range tx.ListRefreshFamilies() {
 					if f.AppSessionID == id {
-						tx.RevokeRefreshFamily(f.ID)
+						tx.RevokeRefreshFamily(f.ID, end)
 					}
 				}
 			}
@@ -570,38 +586,21 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 				}
 			}
 			if in.RevokeOffline {
-				tx.RevokeAccessTokensForUser(id)
+				tx.RevokeAccessTokensForUser(id, end)
 			}
 		case "client-access":
-			c, e := tx.Consent(p.User.ID, id)
-			if e != nil {
+			if _, e := tx.Consent(p.User.ID, id); e != nil {
 				return ErrNotFound
 			}
-			c.Revoked = true
-			tx.SaveConsent(c)
 			s.audit(ctx, tx, AuditUser(p.User), AuditConsentRevoke, auditClientByID(tx, id), "consent of "+p.User.Email)
-			for _, v := range tx.ListAuthzTransactions() {
-				if v.UserID == p.User.ID && v.ClientID == id {
-					v.Revoked = true
-					tx.SaveAuthzTransaction(v)
-				}
-			}
-			for _, v := range tx.ListAuthorizationCodes() {
-				if v.UserID == p.User.ID && v.ClientID == id {
-					v.Revoked = true
-					tx.SaveAuthorizationCode(v)
-				}
-			}
 			for _, a := range tx.ListAppSessions() {
 				if a.UserID == p.User.ID && a.ClientID == id {
-					tx.EndAppSession(a.ID, p.User.ID, "access_revoked", now)
 					targets = append(targets, a.ID)
 				}
 			}
-			for _, t := range tx.ListAccessTokens() {
-				if t.UserID == p.User.ID && t.ClientID == id {
-					tx.RevokeAccessToken(t.Hash)
-				}
+			end.Reason = "access_revoked"
+			if e := endClientAccess(tx, p.User.ID, id, end); e != nil {
+				return e
 			}
 		case "logout-events":
 			if !admin {

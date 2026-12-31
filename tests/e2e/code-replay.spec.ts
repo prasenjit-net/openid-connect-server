@@ -75,6 +75,8 @@ test.describe("authorization code single-use enforcement", () => {
       const entry = overview.getByRole("row").filter({ hasText: `Code Replay RP ${RUN_ID}` });
       await expect(entry).toContainText("Token or code used twice");
       await expect(entry).toContainText(userEmail);
+      await overview.goto(`${BASE_URL}/activity/records?kind=tokens&q=${encodeURIComponent(`Code Replay RP ${RUN_ID}`)}`);
+      await expect(overview.getByRole("cell", { name: "A refresh token or code was used twice" }).first()).toBeVisible();
     } finally {
       await context.close();
     }

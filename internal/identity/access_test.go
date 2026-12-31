@@ -76,6 +76,14 @@ func checkAccess(t *testing.T, store Store) {
 			tx.SaveAppSession(AppSession{ID: "app-session-" + name, OPSessionID: name + "-session", ClientID: "access-app", UserID: "access-" + name, CreatedAt: now})
 		}
 		tx.EndSession("gone-session", "access-admin", "admin_logout", now.Add(time.Second))
+		// The app gave back two refresh tokens of theirs, the first one last.
+		for id, after := range map[string]time.Duration{"access-gone-1": 2 * time.Second, "access-gone-2": time.Second} {
+			family := RefreshFamily{ID: id, ClientID: "access-app", UserID: "access-gone", CreatedAt: now.Add(-after), AbsoluteExpiry: later, IdleExpiry: later, RetainUntil: later}
+			tx.SaveRefreshFamily(family)
+			family.Revoked, family.Ended = true, Ending{now.Add(after), "client", "client_revoked"}
+			tx.SaveRefreshFamily(family)
+			tx.SaveRefreshToken(RefreshToken{Hash: id, FamilyID: id, IssuedAt: now.Add(-after)})
+		}
 		// The first one was also signed in with a phone, more recently.
 		tx.SaveSession(Session{ID: "phone-session", Hash: "access-phone-hash", UserID: "access-quiet", CreatedAt: now.Add(time.Second), ExpiresAt: later, AuthTime: now})
 		tx.SaveAppSession(AppSession{ID: "app-session-phone", OPSessionID: "phone-session", ClientID: "access-app", UserID: "access-quiet", CreatedAt: now.Add(time.Second)})
@@ -126,7 +134,7 @@ func checkAccess(t *testing.T, store Store) {
 	app, other := own[0], own[1]
 	if !app.Active || app.UserName != "Ada" || app.ClientName != "Access App" || app.Audience != "" || !app.LastAt.Equal(now.Add(22*time.Second)) ||
 		app.Approval.Status != "active" || !slices.Equal(app.Approval.Scopes, []string{"openid", "offline_access"}) ||
-		app.Sessions != 1 || app.Session.ID != "access-session" || app.Session.Device != "Firefox on Windows" || app.Session.EndedAt != nil || !app.Session.ExpiresAt.Equal(later) ||
+		app.EndedRefresh != nil || app.Sessions != 1 || app.Session.ID != "access-session" || app.Session.Device != "Firefox on Windows" || app.Session.EndedAt != nil || !app.Session.ExpiresAt.Equal(later) ||
 		len(app.Refresh) != 1 || app.Refresh[0].Renewed != 1 || app.Tokens != 2 || app.Token.ID != activityID("tokens", "access-b-token") {
 		t.Fatalf("access of a person with two sign-ins: %+v", app)
 	}
@@ -161,7 +169,8 @@ func checkAccess(t *testing.T, store Store) {
 			t.Errorf("%+v: got %q, want %q", test.opts, got, test.want)
 		}
 	}
-	if gone := list(AccessOptions{Query: "gone" + people, Show: "all"})[0]; gone.Active || gone.Sessions != 0 || gone.Session.EndedAt == nil || gone.Session.Reason != "admin_logout" || gone.Session.EndedBy.ID != "access-admin" {
+	if gone := list(AccessOptions{Query: "gone" + people, Show: "all"})[0]; gone.Active || gone.Sessions != 0 || gone.Session.EndedAt == nil || gone.Session.Reason != "admin_logout" || gone.Session.EndedBy.ID != "access-admin" ||
+		gone.EndedRefresh.ID != activityID("refresh", "access-gone-1") || gone.EndedRefresh.EndedBy.Kind != "client" {
 		t.Errorf("signed out: %+v", gone)
 	}
 	robot := list(AccessOptions{Subject: "client", Query: "access app"})[0]
@@ -279,7 +288,7 @@ func checkAccess(t *testing.T, store Store) {
 		t.Fatalf("ended the same access twice: %v", err)
 	}
 	left, err := service.AccessList(ctx, admin, AccessOptions{Query: ada, ID: app.ID})
-	if err != nil || left.Total != 0 || left.Selected == nil || left.Selected.Active || left.Selected.Session.EndedBy.ID != "access-admin" {
+	if err != nil || left.Total != 0 || left.Selected == nil || left.Selected.Active || left.Selected.Session.EndedBy.ID != "access-admin" || left.Selected.EndedRefresh.EndedBy.ID != "access-admin" {
 		t.Fatalf("want an empty list, and the ended access that was asked for: %+v, %v", left, err)
 	}
 	if ended := list(AccessOptions{Query: ada, Show: "all"}); len(ended) != 2 || ended[0].Approval.Status != "revoked" || ended[0].Session.EndedBy.ID != "access-admin" {
@@ -292,7 +301,8 @@ func checkAccess(t *testing.T, store Store) {
 		t.Fatalf("still approved: %s", got)
 	}
 
-	// Signing out ends what is left, without rewriting what was already used.
+	// Signing out ends what is left, without rewriting what was already used or
+	// had expired.
 	if err := store.Write(ctx, func(tx Tx) error {
 		tx.SaveAuthzTransaction(AuthzTransaction{ID: "access-open-request", ClientID: "access-app", UserID: "access-user", OPSessionID: "access-session", CreatedAt: now.Add(time.Minute), ExpiresAt: later})
 		tx.EndSession("access-session", "access-user", "user_logout", now)
@@ -300,7 +310,7 @@ func checkAccess(t *testing.T, store Store) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for kind, want := range map[string]string{"transactions": "revoked, completed, completed, completed", "codes": "consumed, consumed, consumed", "tokens": "revoked, revoked, revoked, revoked"} {
+	for kind, want := range map[string]string{"transactions": "revoked, completed, completed, completed", "codes": "consumed, consumed, consumed", "tokens": "expired, revoked, revoked, revoked"} {
 		records, err := service.Activity(ctx, admin, kind, ActivityOptions{Query: ada})
 		if err != nil {
 			t.Fatal(err)
@@ -312,6 +322,24 @@ func checkAccess(t *testing.T, store Store) {
 		if strings.Join(got, ", ") != want {
 			t.Errorf("%s after sign-out: got %v, want %s", kind, got, want)
 		}
+	}
+
+	// With another refresh token, it does not matter how the last one ended.
+	if err := store.Write(ctx, func(tx Tx) error {
+		client, err := tx.Client("access-app")
+		if err != nil {
+			return err
+		}
+		revision := client.UpdatedAt.UnixNano()
+		tx.SaveConsent(Consent{UserID: "access-gone", ClientID: "access-app", Scopes: []string{"offline_access"}, PolicyRevision: revision, GrantedAt: now})
+		tx.SaveRefreshFamily(RefreshFamily{ID: "access-gone-3", ClientID: "access-app", UserID: "access-gone", ClientRevision: revision, CreatedAt: now, AbsoluteExpiry: later, IdleExpiry: later, RetainUntil: later})
+		tx.SaveRefreshToken(RefreshToken{Hash: "access-gone-3", FamilyID: "access-gone-3", IssuedAt: now})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if back := list(AccessOptions{Query: "gone" + people})[0]; len(back.Refresh) != 1 || back.EndedRefresh != nil {
+		t.Fatalf("offline access again: %+v", back)
 	}
 }
 

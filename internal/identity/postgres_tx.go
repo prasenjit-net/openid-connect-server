@@ -35,6 +35,16 @@ func (p *postgresTx) fail(err error) {
 
 func (p *postgresTx) poisoned() bool { return p.err != nil }
 
+// revoke ends the rows of a table that the condition matches, with its arguments
+// numbered from $2. Those that have already ended keep how they did.
+func (p *postgresTx) revoke(table string, end Ending, where string, args ...any) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`UPDATE `+table+` SET revoked = true, ended = $1 WHERE NOT revoked AND `+where, append([]any{end}, args...)...)
+	p.fail(err)
+}
+
 // nzs ("non-nil strings") guards every text[] NOT NULL column write: pgx
 // sends a nil []string as SQL NULL rather than an empty array, which
 // violates the NOT NULL constraint these columns carry (matching
@@ -227,7 +237,8 @@ func (p *postgresTx) DeleteUserSessions(userID string) {
 	if p.poisoned() {
 		return
 	}
-	p.RevokeAccessTokensForUser(userID)
+	end := Ending{p.now(), "security", "account_security_change"}
+	p.RevokeAccessTokensForUser(userID, end)
 	if _, err := p.exec(`DELETE FROM password_resets WHERE user_id = $1`, userID); err != nil {
 		p.fail(err)
 		return
@@ -264,9 +275,8 @@ func (p *postgresTx) DeleteUserSessions(userID string) {
 		p.fail(err)
 		return
 	}
-	now := p.now()
 	for _, id := range ids {
-		p.EndSession(id, "security", "account_security_change", now)
+		p.EndSession(id, end.By, end.Reason, end.At)
 	}
 }
 
@@ -466,14 +476,9 @@ func (p *postgresTx) endSessionGrants(id, actor, reason string, now time.Time) {
 		p.EndAppSession(appID, actor, reason, now)
 	}
 
-	if _, err := p.exec(`UPDATE authz_transactions SET revoked = true WHERE op_session_id = $1`, id); err != nil {
-		p.fail(err)
-		return
-	}
-	if _, err := p.exec(`UPDATE authorization_codes SET revoked = true WHERE op_session_id = $1`, id); err != nil {
-		p.fail(err)
-		return
-	}
+	end := Ending{now, actor, reason}
+	p.revoke("authz_transactions", end, `op_session_id = $2`, id)
+	p.revoke("authorization_codes", end, `op_session_id = $2`, id)
 }
 
 // ---- AppSessions ----
@@ -565,16 +570,11 @@ func (p *postgresTx) EndAppSession(id, actor, reason string, now time.Time) {
 		p.fail(err)
 		return
 	}
-	if _, err := p.exec(`UPDATE access_tokens SET revoked = true WHERE app_session_id = $1 AND family_id = ''`, id); err != nil {
-		p.fail(err)
-		return
-	}
-	if _, err := p.exec(`UPDATE authorization_codes SET revoked = true WHERE op_session_id = $1 AND client_id = $2`, a.OPSessionID, a.ClientID); err != nil {
-		p.fail(err)
-		return
-	}
-	if _, err := p.exec(`UPDATE authz_transactions SET revoked = true WHERE op_session_id = $1 AND client_id = $2`, a.OPSessionID, a.ClientID); err != nil {
-		p.fail(err)
+	end := Ending{now, actor, reason}
+	p.revoke("access_tokens", end, `app_session_id = $2 AND family_id = ''`, id)
+	p.revoke("authorization_codes", end, `op_session_id = $2 AND client_id = $3`, a.OPSessionID, a.ClientID)
+	p.revoke("authz_transactions", end, `op_session_id = $2 AND client_id = $3`, a.OPSessionID, a.ClientID)
+	if p.poisoned() {
 		return
 	}
 
@@ -882,13 +882,13 @@ func (p *postgresTx) PruneOIDCState(now time.Time) {
 
 // ---- Access tokens / revocation ----
 
-const accessTokenColumns = `hash, client_id, user_id, audience, scopes, grant_type, subject_kind, family_id, original_grant, code_hash, op_session_id, app_session_id, id_token_expires_at, issued_at, expires_at, revoked`
+const accessTokenColumns = `hash, client_id, user_id, audience, scopes, grant_type, subject_kind, family_id, original_grant, code_hash, op_session_id, app_session_id, id_token_expires_at, issued_at, expires_at, revoked, ended`
 
 func scanAccessToken(row pgx.Row) (AccessToken, error) {
 	var a AccessToken
 	var idTokenExp *time.Time
 	if err := row.Scan(&a.Hash, &a.ClientID, &a.UserID, &a.Audience, &a.Scopes, &a.GrantType, &a.SubjectKind,
-		&a.FamilyID, &a.OriginalGrant, &a.CodeHash, &a.OPSessionID, &a.AppSessionID, &idTokenExp, &a.IssuedAt, &a.ExpiresAt, &a.Revoked); err != nil {
+		&a.FamilyID, &a.OriginalGrant, &a.CodeHash, &a.OPSessionID, &a.AppSessionID, &idTokenExp, &a.IssuedAt, &a.ExpiresAt, &a.Revoked, &a.Ended); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return AccessToken{}, ErrNotFound
 		}
@@ -937,70 +937,45 @@ func (p *postgresTx) SaveAccessToken(a AccessToken) {
 	}
 	_, err := p.exec(`
 		INSERT INTO access_tokens (hash, client_id, user_id, audience, scopes, grant_type, subject_kind, family_id,
-			original_grant, code_hash, op_session_id, app_session_id, id_token_expires_at, issued_at, expires_at, revoked)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			original_grant, code_hash, op_session_id, app_session_id, id_token_expires_at, issued_at, expires_at, revoked, ended)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 		ON CONFLICT (hash) DO UPDATE SET
 			client_id=$2, user_id=$3, audience=$4, scopes=$5, grant_type=$6, subject_kind=$7, family_id=$8,
 			original_grant=$9, code_hash=$10, op_session_id=$11, app_session_id=$12, id_token_expires_at=$13,
-			expires_at=$15, revoked=$16`,
+			expires_at=$15, revoked=$16, ended=$17`,
 		a.Hash, a.ClientID, a.UserID, a.Audience, nzs(a.Scopes), a.GrantType, a.SubjectKind, a.FamilyID,
-		a.OriginalGrant, a.CodeHash, a.OPSessionID, a.AppSessionID, idTokenExp, a.IssuedAt, a.ExpiresAt, a.Revoked,
+		a.OriginalGrant, a.CodeHash, a.OPSessionID, a.AppSessionID, idTokenExp, a.IssuedAt, a.ExpiresAt, a.Revoked, a.Ended,
 	)
 	p.fail(err)
 }
 
-func (p *postgresTx) RevokeAccessToken(hash string) {
-	if p.poisoned() {
-		return
-	}
-	_, err := p.exec(`UPDATE access_tokens SET revoked = true WHERE hash = $1`, hash)
-	p.fail(err)
+func (p *postgresTx) RevokeAccessToken(hash string, end Ending) {
+	p.revoke("access_tokens", end, `hash = $2`, hash)
 }
 
-func (p *postgresTx) RevokeAccessTokensForUser(userID string) {
-	if p.poisoned() {
-		return
-	}
-	p.revokeFamiliesMatching(`user_id = $1`, userID)
-	if p.poisoned() {
-		return
-	}
-	if _, err := p.exec(`UPDATE access_tokens SET revoked = true WHERE user_id = $1`, userID); err != nil {
-		p.fail(err)
-	}
+func (p *postgresTx) RevokeAccessTokensForUser(userID string, end Ending) {
+	p.revokeFamiliesMatching(end, `user_id = $1`, userID)
+	p.revoke("access_tokens", end, `user_id = $2`, userID)
 }
 
-func (p *postgresTx) RevokeAccessTokensForClient(clientID string) {
-	if p.poisoned() {
-		return
-	}
-	p.revokeFamiliesMatching(`client_id = $1`, clientID)
-	if p.poisoned() {
-		return
-	}
-	if _, err := p.exec(`UPDATE access_tokens SET revoked = true WHERE client_id = $1`, clientID); err != nil {
-		p.fail(err)
-	}
+func (p *postgresTx) RevokeAccessTokensForClient(clientID string, end Ending) {
+	p.revokeFamiliesMatching(end, `client_id = $1`, clientID)
+	p.revoke("access_tokens", end, `client_id = $2`, clientID)
 }
 
-func (p *postgresTx) RevokeAccessTokensForCode(codeHash string) {
-	if p.poisoned() {
-		return
-	}
-	p.revokeFamiliesMatching(`code_hash = $1`, codeHash)
-	if p.poisoned() {
-		return
-	}
-	if _, err := p.exec(`UPDATE access_tokens SET revoked = true WHERE code_hash = $1`, codeHash); err != nil {
-		p.fail(err)
-	}
+func (p *postgresTx) RevokeAccessTokensForCode(codeHash string, end Ending) {
+	p.revokeFamiliesMatching(end, `code_hash = $1`, codeHash)
+	p.revoke("access_tokens", end, `code_hash = $2`, codeHash)
 }
 
 // revokeFamiliesMatching revokes every refresh family matching the given
 // predicate, one at a time via RevokeRefreshFamily so each family's own
 // access-token cascade also runs (matching fileState's per-family call to
 // RevokeRefreshFamily rather than a single bulk UPDATE).
-func (p *postgresTx) revokeFamiliesMatching(where string, args ...any) {
+func (p *postgresTx) revokeFamiliesMatching(end Ending, where string, args ...any) {
+	if p.poisoned() {
+		return
+	}
 	rows, err := p.query(`SELECT id FROM refresh_families WHERE `+where+` AND NOT revoked`, args...)
 	if err != nil {
 		p.fail(err)
@@ -1022,7 +997,7 @@ func (p *postgresTx) revokeFamiliesMatching(where string, args ...any) {
 		return
 	}
 	for _, id := range ids {
-		p.RevokeRefreshFamily(id)
+		p.RevokeRefreshFamily(id, end)
 	}
 }
 
@@ -1170,11 +1145,11 @@ func (p *postgresTx) invalidateClientGrants(clientID string) {
 		p.fail(err)
 		return
 	}
-	now := p.now()
+	end := Ending{p.now(), "security", "client_changed"}
 	for _, id := range appIDs {
-		p.EndAppSession(id, "security", "client_changed", now)
+		p.EndAppSession(id, end.By, end.Reason, end.At)
 	}
-	p.RevokeAccessTokensForClient(clientID)
+	p.RevokeAccessTokensForClient(clientID, end)
 	if p.poisoned() {
 		return
 	}
@@ -1307,21 +1282,21 @@ func (p *postgresTx) SaveOAuthAccess(id string, access OAuthAccess) {
 		p.fail(err)
 		return
 	}
-	now := p.now()
+	end := Ending{p.now(), "security", "access_policy_changed"}
 	for _, appID := range appIDs {
-		p.EndAppSession(appID, "security", "access_policy_changed", now)
+		p.EndAppSession(appID, end.By, end.Reason, end.At)
 	}
-	p.RevokeAccessTokensForUser(id)
+	p.RevokeAccessTokensForUser(id, end)
 }
 
 // ---- RefreshFamily / RefreshToken ----
 
-const refreshFamilyColumns = `id, app_session_id, op_session_id, client_id, user_id, code_hash, audience, scopes, auth_time, client_revision, created_at, absolute_expiry, idle_expiry, retain_until, revoked`
+const refreshFamilyColumns = `id, app_session_id, op_session_id, client_id, user_id, code_hash, audience, scopes, auth_time, client_revision, created_at, absolute_expiry, idle_expiry, retain_until, revoked, ended`
 
 func scanRefreshFamily(row pgx.Row) (RefreshFamily, error) {
 	var f RefreshFamily
 	if err := row.Scan(&f.ID, &f.AppSessionID, &f.OPSessionID, &f.ClientID, &f.UserID, &f.CodeHash, &f.Audience, &f.Scopes,
-		&f.AuthTime, &f.ClientRevision, &f.CreatedAt, &f.AbsoluteExpiry, &f.IdleExpiry, &f.RetainUntil, &f.Revoked); err != nil {
+		&f.AuthTime, &f.ClientRevision, &f.CreatedAt, &f.AbsoluteExpiry, &f.IdleExpiry, &f.RetainUntil, &f.Revoked, &f.Ended); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return RefreshFamily{}, ErrNotFound
 		}
@@ -1363,13 +1338,13 @@ func (p *postgresTx) SaveRefreshFamily(f RefreshFamily) {
 	}
 	_, err := p.exec(`
 		INSERT INTO refresh_families (id, app_session_id, op_session_id, client_id, user_id, code_hash, audience, scopes,
-			auth_time, client_revision, created_at, absolute_expiry, idle_expiry, retain_until, revoked)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+			auth_time, client_revision, created_at, absolute_expiry, idle_expiry, retain_until, revoked, ended)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		ON CONFLICT (id) DO UPDATE SET
 			app_session_id=$2, op_session_id=$3, client_id=$4, user_id=$5, code_hash=$6, audience=$7, scopes=$8,
-			auth_time=$9, client_revision=$10, absolute_expiry=$12, idle_expiry=$13, retain_until=$14, revoked=$15`,
+			auth_time=$9, client_revision=$10, absolute_expiry=$12, idle_expiry=$13, retain_until=$14, revoked=$15, ended=$16`,
 		f.ID, f.AppSessionID, f.OPSessionID, f.ClientID, f.UserID, f.CodeHash, f.Audience, nzs(f.Scopes),
-		f.AuthTime, f.ClientRevision, f.CreatedAt, f.AbsoluteExpiry, f.IdleExpiry, f.RetainUntil, f.Revoked,
+		f.AuthTime, f.ClientRevision, f.CreatedAt, f.AbsoluteExpiry, f.IdleExpiry, f.RetainUntil, f.Revoked, f.Ended,
 	)
 	p.fail(err)
 }
@@ -1377,17 +1352,9 @@ func (p *postgresTx) SaveRefreshFamily(f RefreshFamily) {
 // RevokeRefreshFamily atomically revokes the family and every access
 // token minted from it, in one transaction - matching fileState's
 // two-part update. A no-op if the family doesn't exist.
-func (p *postgresTx) RevokeRefreshFamily(id string) {
-	if p.poisoned() {
-		return
-	}
-	if _, err := p.exec(`UPDATE refresh_families SET revoked = true WHERE id = $1`, id); err != nil {
-		p.fail(err)
-		return
-	}
-	if _, err := p.exec(`UPDATE access_tokens SET revoked = true WHERE family_id = $1`, id); err != nil {
-		p.fail(err)
-	}
+func (p *postgresTx) RevokeRefreshFamily(id string, end Ending) {
+	p.revoke("refresh_families", end, `id = $2`, id)
+	p.revoke("access_tokens", end, `family_id = $2`, id)
 }
 
 func (p *postgresTx) RefreshToken(hash string) (RefreshToken, error) {
@@ -1540,7 +1507,7 @@ func (p *postgresTx) DeleteRegistrationToken(clientID string) {
 
 // ---- AuthzTransaction ----
 
-const authzTransactionColumns = `id, client_id, redirect_uri, scopes, state, response_mode, nonce, code_challenge, code_challenge_method, prompt, max_age, login_hint, browser_binding_hash, op_session_id, app_session_id, user_id, auth_time, client_updated_at_ns, reauthenticate_after, consent_granted, revoked, consumed, expires_at, created_at`
+const authzTransactionColumns = `id, client_id, redirect_uri, scopes, state, response_mode, nonce, code_challenge, code_challenge_method, prompt, max_age, login_hint, browser_binding_hash, op_session_id, app_session_id, user_id, auth_time, client_updated_at_ns, reauthenticate_after, consent_granted, revoked, consumed, expires_at, created_at, ended`
 
 func scanAuthzTransaction(row pgx.Row) (AuthzTransaction, error) {
 	var t AuthzTransaction
@@ -1550,7 +1517,7 @@ func scanAuthzTransaction(row pgx.Row) (AuthzTransaction, error) {
 	if err := row.Scan(&t.ID, &t.ClientID, &t.RedirectURI, &t.Scopes, &t.State, &t.ResponseMode, &t.Nonce,
 		&t.CodeChallenge, &t.CodeChallengeMethod, &t.Prompt, &maxAge, &t.LoginHint, &t.BrowserBindingHash,
 		&t.OPSessionID, &t.AppSessionID, &t.UserID, &t.AuthTime, &clientUpdatedNS, &reauthAfter,
-		&t.ConsentGranted, &t.Revoked, &t.Consumed, &t.ExpiresAt, &t.CreatedAt); err != nil {
+		&t.ConsentGranted, &t.Revoked, &t.Consumed, &t.ExpiresAt, &t.CreatedAt, &t.Ended); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return AuthzTransaction{}, ErrNotFound
 		}
@@ -1602,16 +1569,16 @@ func (p *postgresTx) SaveAuthzTransaction(t AuthzTransaction) {
 	_, err := p.exec(`
 		INSERT INTO authz_transactions (id, client_id, redirect_uri, scopes, state, response_mode, nonce, code_challenge,
 			code_challenge_method, prompt, max_age, login_hint, browser_binding_hash, op_session_id, app_session_id,
-			user_id, auth_time, client_updated_at_ns, reauthenticate_after, consent_granted, revoked, consumed, expires_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+			user_id, auth_time, client_updated_at_ns, reauthenticate_after, consent_granted, revoked, consumed, expires_at, created_at, ended)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
 		ON CONFLICT (id) DO UPDATE SET
 			client_id=$2, redirect_uri=$3, scopes=$4, state=$5, response_mode=$6, nonce=$7, code_challenge=$8,
 			code_challenge_method=$9, prompt=$10, max_age=$11, login_hint=$12, browser_binding_hash=$13,
 			op_session_id=$14, app_session_id=$15, user_id=$16, auth_time=$17, client_updated_at_ns=$18,
-			reauthenticate_after=$19, consent_granted=$20, revoked=$21, consumed=$22, expires_at=$23`,
+			reauthenticate_after=$19, consent_granted=$20, revoked=$21, consumed=$22, expires_at=$23, ended=$25`,
 		t.ID, t.ClientID, t.RedirectURI, nzs(t.Scopes), t.State, t.ResponseMode, t.Nonce, t.CodeChallenge,
 		t.CodeChallengeMethod, nzs(t.Prompt), t.MaxAge, t.LoginHint, t.BrowserBindingHash, t.OPSessionID, t.AppSessionID,
-		t.UserID, t.AuthTime, t.ClientUpdatedAt.UnixNano(), reauthAfter, t.ConsentGranted, t.Revoked, t.Consumed, t.ExpiresAt, t.CreatedAt,
+		t.UserID, t.AuthTime, t.ClientUpdatedAt.UnixNano(), reauthAfter, t.ConsentGranted, t.Revoked, t.Consumed, t.ExpiresAt, t.CreatedAt, t.Ended,
 	)
 	p.fail(err)
 }
@@ -1626,7 +1593,7 @@ func (p *postgresTx) DeleteAuthzTransaction(id string) {
 
 // ---- AuthorizationCode ----
 
-const authorizationCodeColumns = `hash, transaction_id, client_id, user_id, redirect_uri, scopes, nonce, auth_time, code_challenge, code_challenge_method, client_updated_at_ns, op_session_id, app_session_id, revoked, consumed, created_at, expires_at, retain_until`
+const authorizationCodeColumns = `hash, transaction_id, client_id, user_id, redirect_uri, scopes, nonce, auth_time, code_challenge, code_challenge_method, client_updated_at_ns, op_session_id, app_session_id, revoked, consumed, created_at, expires_at, retain_until, ended`
 
 func scanAuthorizationCode(row pgx.Row) (AuthorizationCode, error) {
 	var c AuthorizationCode
@@ -1634,7 +1601,7 @@ func scanAuthorizationCode(row pgx.Row) (AuthorizationCode, error) {
 	var createdAt, retainUntil *time.Time
 	if err := row.Scan(&c.Hash, &c.TransactionID, &c.ClientID, &c.UserID, &c.RedirectURI, &c.Scopes, &c.Nonce,
 		&c.AuthTime, &c.CodeChallenge, &c.CodeChallengeMethod, &clientUpdatedNS, &c.OPSessionID, &c.AppSessionID,
-		&c.Revoked, &c.Consumed, &createdAt, &c.ExpiresAt, &retainUntil); err != nil {
+		&c.Revoked, &c.Consumed, &createdAt, &c.ExpiresAt, &retainUntil, &c.Ended); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return AuthorizationCode{}, ErrNotFound
 		}
@@ -1691,15 +1658,15 @@ func (p *postgresTx) SaveAuthorizationCode(c AuthorizationCode) {
 	_, err := p.exec(`
 		INSERT INTO authorization_codes (hash, transaction_id, client_id, user_id, redirect_uri, scopes, nonce,
 			auth_time, code_challenge, code_challenge_method, client_updated_at_ns, op_session_id, app_session_id,
-			revoked, consumed, created_at, expires_at, retain_until)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+			revoked, consumed, created_at, expires_at, retain_until, ended)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		ON CONFLICT (hash) DO UPDATE SET
 			transaction_id=$2, client_id=$3, user_id=$4, redirect_uri=$5, scopes=$6, nonce=$7, auth_time=$8,
 			code_challenge=$9, code_challenge_method=$10, client_updated_at_ns=$11, op_session_id=$12,
-			app_session_id=$13, revoked=$14, consumed=$15, expires_at=$17, retain_until=$18`,
+			app_session_id=$13, revoked=$14, consumed=$15, expires_at=$17, retain_until=$18, ended=$19`,
 		c.Hash, c.TransactionID, c.ClientID, c.UserID, c.RedirectURI, nzs(c.Scopes), c.Nonce, c.AuthTime,
 		c.CodeChallenge, c.CodeChallengeMethod, c.ClientUpdatedAt.UnixNano(), c.OPSessionID, c.AppSessionID,
-		c.Revoked, c.Consumed, createdAt, c.ExpiresAt, retainUntil,
+		c.Revoked, c.Consumed, createdAt, c.ExpiresAt, retainUntil, c.Ended,
 	)
 	p.fail(err)
 }
@@ -1708,8 +1675,8 @@ func (p *postgresTx) SaveAuthorizationCode(c AuthorizationCode) {
 
 func (p *postgresTx) Consent(userID, clientID string) (Consent, error) {
 	var c Consent
-	err := p.queryRow(`SELECT user_id, client_id, scopes, policy_revision, granted_at, revoked FROM consents WHERE user_id = $1 AND client_id = $2`, userID, clientID).
-		Scan(&c.UserID, &c.ClientID, &c.Scopes, &c.PolicyRevision, &c.GrantedAt, &c.Revoked)
+	err := p.queryRow(`SELECT user_id, client_id, scopes, policy_revision, granted_at, revoked, ended FROM consents WHERE user_id = $1 AND client_id = $2`, userID, clientID).
+		Scan(&c.UserID, &c.ClientID, &c.Scopes, &c.PolicyRevision, &c.GrantedAt, &c.Revoked, &c.Ended)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Consent{}, ErrNotFound
@@ -1721,7 +1688,7 @@ func (p *postgresTx) Consent(userID, clientID string) (Consent, error) {
 }
 
 func (p *postgresTx) ListConsents() []Consent {
-	rows, err := p.query(`SELECT user_id, client_id, scopes, policy_revision, granted_at, revoked FROM consents ORDER BY granted_at`)
+	rows, err := p.query(`SELECT user_id, client_id, scopes, policy_revision, granted_at, revoked, ended FROM consents ORDER BY granted_at`)
 	if err != nil {
 		p.fail(err)
 		return nil
@@ -1730,7 +1697,7 @@ func (p *postgresTx) ListConsents() []Consent {
 	var out []Consent
 	for rows.Next() {
 		var c Consent
-		if err := rows.Scan(&c.UserID, &c.ClientID, &c.Scopes, &c.PolicyRevision, &c.GrantedAt, &c.Revoked); err != nil {
+		if err := rows.Scan(&c.UserID, &c.ClientID, &c.Scopes, &c.PolicyRevision, &c.GrantedAt, &c.Revoked, &c.Ended); err != nil {
 			p.fail(err)
 			return nil
 		}
@@ -1761,23 +1728,20 @@ func (p *postgresTx) SaveConsent(c Consent) {
 			p.fail(err)
 			return
 		}
-		now := p.now()
+		end := c.ending(p.now())
 		for _, id := range appIDs {
-			p.EndAppSession(id, c.UserID, "access_revoked", now)
+			p.EndAppSession(id, end.By, end.Reason, end.At)
 		}
-		if p.poisoned() {
-			return
-		}
-		p.revokeFamiliesMatching(`user_id = $1 AND client_id = $2`, c.UserID, c.ClientID)
+		p.revokeFamiliesMatching(end, `user_id = $1 AND client_id = $2`, c.UserID, c.ClientID)
 		if p.poisoned() {
 			return
 		}
 	}
 	_, err := p.exec(`
-		INSERT INTO consents (user_id, client_id, scopes, policy_revision, granted_at, revoked)
-		VALUES ($1,$2,$3,$4,$5,$6)
-		ON CONFLICT (user_id, client_id) DO UPDATE SET scopes=$3, policy_revision=$4, granted_at=$5, revoked=$6`,
-		c.UserID, c.ClientID, nzs(c.Scopes), c.PolicyRevision, c.GrantedAt, c.Revoked,
+		INSERT INTO consents (user_id, client_id, scopes, policy_revision, granted_at, revoked, ended)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		ON CONFLICT (user_id, client_id) DO UPDATE SET scopes=$3, policy_revision=$4, granted_at=$5, revoked=$6, ended=$7`,
+		c.UserID, c.ClientID, nzs(c.Scopes), c.PolicyRevision, c.GrantedAt, c.Revoked, c.Ended,
 	)
 	p.fail(err)
 }
