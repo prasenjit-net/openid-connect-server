@@ -1,14 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="__THEME__">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/palettes.css" />
     <link rel="preload" href="/fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="description" content="OpenID Connect Server administration console" />
-    <!-- The server rewrites this content= value to [ui].default_theme from
+    <!-- The server fills in data-palette above from ui.theme, and rewrites
+         this content= value to ui.defaultTheme, both from
          config.yaml when it serves this file (see internal/server/server.go).
          In `npm run dev` it stays literally "__DEFAULT_THEME__", which the
          script below treats the same as "auto". -->

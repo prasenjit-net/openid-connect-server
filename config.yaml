@@ -24,7 +24,8 @@ auth:
   cookieSecure: false # development HTTP only
 
 ui:
-  defaultTheme: auto
+  theme: petrol # the colours: petrol, cobalt, oxblood, or graphite
+  defaultTheme: auto # auto, light, or dark
   repoURL: https://github.com/prasenjit-net/openid-connect-server
   devProxyURL: http://localhost:5173
 

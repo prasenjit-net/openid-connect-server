@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="{{.Theme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}}</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/pages/style.css">
+<link rel="stylesheet" href="/palettes.css">
 </head>
 <body>
 <div class="cover{{if .Broken}} broken{{end}}"><p>{{.Lead}}</p><strong>{{.AppName}}</strong></div>

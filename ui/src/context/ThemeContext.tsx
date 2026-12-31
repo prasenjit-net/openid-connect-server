@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { useConfig } from "./ConfigContext";
+import { applyPalette } from "../lib/palettes";
 import { readPreference } from "../lib/preferences";
 
 export type ThemeMode = "light" | "dark" | "auto";
@@ -53,6 +54,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = resolved;
   }, [resolved]);
+
+  // The page from the server has this already; the one from `npm run dev` does not.
+  const palette = config.ui.theme ?? "petrol";
+  useEffect(() => { applyPalette(palette); }, [palette]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);

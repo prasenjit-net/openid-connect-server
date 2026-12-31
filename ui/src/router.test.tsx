@@ -79,6 +79,17 @@ describe("routes for admins", () => {
     expect(navLabels()).toEqual(["Overview", "Clients", "Users", "Activity", "Audit log", "Server metadata", "Settings", "Your sessions", "My profile"]);
   });
 
+  it("tries other colours on this page only", async () => {
+    renderRoute("/settings");
+    await userEvent.click(await screen.findByRole("button", { name: "Cobalt and sunflower" }));
+    expect(document.documentElement.dataset.palette).toBe("cobalt");
+    expect(screen.getByText("theme: cobalt")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Petrol and salmon.*In use/ })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(within(screen.getByRole("navigation")).getByRole("link", { name: "My profile" }));
+    await screen.findByRole("heading", { name: "Change password" });
+    expect(document.documentElement.dataset.palette).toBe("petrol");
+  });
+
   it("keeps the dashboard at / and supports its previous URL", async () => {
     const testRouter = renderRoute("/dashboard");
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();

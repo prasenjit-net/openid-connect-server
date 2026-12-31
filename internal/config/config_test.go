@@ -451,3 +451,22 @@ func TestTrustedProxiesConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeConfiguration(t *testing.T) {
+	load := func(theme string) (Config, error) {
+		v := viper.New()
+		if theme != "" {
+			v.Set("ui.theme", theme)
+		}
+		return Load(v)
+	}
+	if cfg, err := load(""); err != nil || cfg.UI.Theme != DefaultPalette {
+		t.Fatalf("default theme: %q %v", cfg.UI.Theme, err)
+	}
+	if cfg, err := load("graphite"); err != nil || cfg.UI.Theme != "graphite" {
+		t.Fatalf("chosen theme: %q %v", cfg.UI.Theme, err)
+	}
+	if _, err := load("salmon"); err == nil || !strings.Contains(err.Error(), "petrol, cobalt, oxblood, graphite") {
+		t.Fatalf("unknown theme: %v", err)
+	}
+}

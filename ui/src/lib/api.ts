@@ -1,6 +1,7 @@
 import type { SessionKind, SessionList, LogoutResult } from "./sessions";
 import type { OAuthSettings, OAuthPolicy, OAuthAccess } from "./oauth";
 import type { InitialToken, InitialTokenList, RegistrationSettings } from "./registration";
+import type { PaletteId } from "./palettes";
 import type { ActivityKind, ActivityList, ActivityOverview, ClientUse, RevocationPreview, SignInAccessList, SignInHistory } from "./activity";
 import { auditParams, type AuditFilters, type AuditList } from "./audit";
 import type { ClientMetadata, ClientList, ClientResult, OIDCClient } from "./clients";
@@ -9,6 +10,7 @@ import type { JsonWebKeySet, ServerMetadata } from "./metadata";
 export interface UiConfig {
   appName: string;
   tagline: string;
+  theme?: PaletteId;
   defaultTheme: "light" | "dark" | "auto";
   repoUrl?: string | null;
   /** True when the server can email password reset links. */
