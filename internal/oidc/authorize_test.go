@@ -1,6 +1,8 @@
 package oidc
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -192,6 +194,30 @@ func TestAuthorizeFormPostDeliversCodeAndState(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `name="code"`) || !strings.Contains(rec.Body.String(), `name="state" value="xyz"`) {
 		t.Fatalf("form did not contain authorization response: %s", rec.Body.String())
+	}
+
+	// The browser only submits the form if the policy allows the exact script sent.
+	_, script, _ := strings.Cut(rec.Body.String(), "<script>")
+	script, _, found := strings.Cut(script, "</script>")
+	sum := sha256.Sum256([]byte(script))
+	policy := rec.Header().Get("Content-Security-Policy")
+	if !found || !strings.Contains(policy, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
+		t.Fatalf("policy %q does not allow the submit script %q", policy, script)
+	}
+	if strings.Contains(policy, "unsafe") || strings.Contains(policy, "form-action") {
+		t.Fatalf("unexpected form_post policy %q", policy)
+	}
+}
+
+func TestAuthorizeErrorPageSendsContentSecurityPolicy(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example.com/cb")
+	rec := doAuthorize(f, baseAuthorizeParams("unknown", f.redirectURI), "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected an error page, got %d", rec.Code)
+	}
+	const want = "default-src 'none'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+	if got := rec.Header().Get("Content-Security-Policy"); got != want {
+		t.Fatalf("policy = %q, want %q", got, want)
 	}
 }
 

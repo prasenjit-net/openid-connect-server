@@ -66,6 +66,7 @@ There's no real third-party relying party to redirect to. Most specs use `https:
 | `code-replay.spec.ts` | A reused code fails and revokes the token from the original exchange; concurrent exchange of one code yields exactly one success |
 | `dynamic-client-registration.spec.ts` | `POST /register` with an initial access token, `GET /register/{id}` with the resulting registration access token, server-owned-field rejection (skipped if `oidc.registrationEnabled` is off) |
 | `admin-activity-revocation.spec.ts` | Admin revokes a live access token / consent via the activity API; revoked tokens immediately fail at `/userinfo`; consent revocation blocks a subsequent silent (`prompt=none`) sign-in |
+| `content-security-policy.spec.ts` | Sign-in, consent, administration, the error page and `form_post` delivery (including a callback that redirects to another origin) report no policy errors; injected inline scripts are blocked |
 | `public-client-cors.spec.ts` | A public-client SPA completes the flow via browser `fetch()`, gated by `oidc.allowedOrigins` (skipped if the mocked RP origin isn't allowlisted on the target server) |
 
 ## OAuth scenarios and feature flags

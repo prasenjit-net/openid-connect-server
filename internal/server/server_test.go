@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -157,6 +159,28 @@ func TestSPAInitialTheme(t *testing.T) {
 					t.Fatal("SPA route redirected")
 				}
 			})
+		}
+	}
+}
+
+func TestSPAContentSecurityPolicy(t *testing.T) {
+	const script = "\n  applyTheme();\n"
+	cfg := config.Default()
+	cfg.Storage.DataDir = t.TempDir()
+	app, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), Options{UIFS: fstest.MapFS{
+		"ui/dist/index.html":    {Data: []byte(`<head><script>` + script + `</script><script type="module" src="/assets/app.js"></script></head>`)},
+		"ui/dist/assets/app.js": {Data: []byte("app()")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(script))
+	want := "default-src 'self'; script-src 'self' 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+	for _, route := range []string{"/", "/login", "/oidc/continue?tx=1", "/users", "/index.html"} {
+		res := httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, route, nil))
+		if got := res.Header().Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: policy = %q, want %q", route, got, want)
 		}
 	}
 }

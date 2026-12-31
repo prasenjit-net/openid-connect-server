@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -207,17 +210,25 @@ func newDevProxy(rawURL string, logger *slog.Logger) http.Handler {
 }
 
 type spaHandler struct {
-	fsys         fs.FS
-	fileServer   http.Handler
-	defaultTheme string
+	fsys       fs.FS
+	fileServer http.Handler
+	index      []byte // nil when the UI has not been built
+	policy     string
 }
 
 func newSPAHandler(fsys fs.FS, defaultTheme string) http.Handler {
-	return &spaHandler{
-		fsys:         fsys,
-		fileServer:   http.FileServer(http.FS(fsys)),
-		defaultTheme: defaultTheme,
+	h := &spaHandler{fsys: fsys, fileServer: http.FileServer(http.FS(fsys))}
+	index, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
+		return h
 	}
+	// Render the initial theme before React loads.
+	if defaultTheme != "light" && defaultTheme != "dark" {
+		defaultTheme = "auto"
+	}
+	h.index = bytes.ReplaceAll(index, []byte("__DEFAULT_THEME__"), []byte(defaultTheme))
+	h.policy = spaContentSecurityPolicy(h.index)
+	return h
 }
 
 func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -231,19 +242,32 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	index, err := fs.ReadFile(h.fsys, "index.html")
-	if err != nil {
+	if h.index == nil {
 		http.Error(w, "embedded UI missing; run `make build-ui` before building the binary", http.StatusServiceUnavailable)
 		return
 	}
-	// Render the initial theme before React loads, preserving the requested URL.
-	theme := h.defaultTheme
-	if theme != "light" && theme != "dark" {
-		theme = "auto"
-	}
-	index = bytes.ReplaceAll(index, []byte("__DEFAULT_THEME__"), []byte(theme))
+	// Serve the app at the requested URL, without redirecting.
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
+	w.Header().Set("Content-Security-Policy", h.policy)
+	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(h.index))
+}
+
+var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+
+// spaContentSecurityPolicy allows the app's own files, plus the inline scripts
+// present in index at startup by hash, so editing the theme script in
+// ui/index.html needs no change here.
+//
+// There is deliberately no form-action: the consent screen posts form_post
+// responses to whichever redirect URI the client registered, and browsers also
+// apply form-action to any redirect that follows.
+func spaContentSecurityPolicy(index []byte) string {
+	scripts := "'self'"
+	for _, match := range inlineScript.FindAllSubmatch(index, -1) {
+		sum := sha256.Sum256(match[1])
+		scripts += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	return "default-src 'self'; script-src " + scripts + "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 }
 
 func fileExists(fsys fs.FS, name string) bool {
