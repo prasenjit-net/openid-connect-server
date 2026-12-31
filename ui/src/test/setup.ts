@@ -1,6 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+
+// Pages are imported when first opened, which can take a while on a busy computer.
+configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

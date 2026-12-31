@@ -284,10 +284,20 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// browsers would fetch the fonts again on every page.
 			w.Header().Set("Cache-Control", "public, max-age=604800")
 		}
+		if strings.HasPrefix(cleanPath, "assets/") {
+			// The name of a built file changes with its content.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		h.fileServer.ServeHTTP(w, r)
 		return
 	}
 
+	if h.index != nil && strings.HasPrefix(cleanPath, "assets/") {
+		// A page opened before an upgrade asks for a file of the old build.
+		// A plain 404 makes the app reload; the index page would not.
+		http.NotFound(w, r)
+		return
+	}
 	if h.index == nil {
 		http.Error(w, "embedded UI missing; run `make build-ui` before building the binary", http.StatusServiceUnavailable)
 		return
