@@ -112,12 +112,11 @@ describe("account screens", () => {
   it("searches and creates a user with the default user role", async () => {
     const create = vi.spyOn(api, "createUser").mockResolvedValue(regular);
     const { testRouter } = setup("/users");
-    await screen.findByRole("link", { name: "Add user" });
-    expect(api.users).not.toHaveBeenCalled();
+    // Everyone is listed at first, then the list follows the typing.
+    await waitFor(() => expect(api.users).toHaveBeenLastCalledWith({ q: "", role: "", status: "", page: 1 }, expect.any(AbortSignal)));
     await userEvent.type(screen.getByLabelText("Search users"), "regular");
-    expect(api.users).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(api.users).toHaveBeenLastCalledWith({ q: "regular", role: "", status: "", page: 1 }, expect.any(AbortSignal));
+    await waitFor(() => expect(api.users).toHaveBeenLastCalledWith({ q: "regular", role: "", status: "", page: 1 }, expect.any(AbortSignal)));
+    expect(api.users).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole("link", { name: "Add user" }));
     await userEvent.type(screen.getByLabelText("Name", { exact: true }), "New User");
     await userEvent.type(screen.getByLabelText("Email", { exact: true }), "new@example.com");
@@ -129,7 +128,8 @@ describe("account screens", () => {
     await act(async () => { testRouter.history.back(); });
     expect(await screen.findByLabelText("Search users")).toHaveValue("regular");
     expect(await screen.findByRole("link", { name: "Regular" })).toBeInTheDocument();
-    expect(api.users).toHaveBeenCalledTimes(1);
+    // The list loads again, to include the new user.
+    expect(api.users).toHaveBeenCalledTimes(3);
   });
   it("updates a user's role and requires confirmation before deletion", async () => {
     const update = vi.spyOn(api, "updateUser").mockResolvedValue({ ...regular, role: "admin" });
@@ -144,23 +144,18 @@ describe("account screens", () => {
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirm delete" }));
     expect(remove).toHaveBeenCalledWith(regular.id);
   });
-  it("preserves page, drafts, and results when returning from detail without another search", async () => {
+  it("keeps the page and results when returning from detail, without another search", async () => {
     vi.mocked(api.users)
       .mockResolvedValueOnce({ users: [admin], total: 11, page: 1, pageSize: 10 })
       .mockResolvedValueOnce({ users: [regular], total: 11, page: 2, pageSize: 10 });
     setup("/users");
-    await userEvent.type(await screen.findByLabelText("Search users"), "submitted");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await screen.findByRole("link", { name: "admin@example.com" });
-    await userEvent.clear(screen.getByLabelText("Search users"));
-    await userEvent.type(screen.getByLabelText("Search users"), "unsent draft");
+    await screen.findByText("admin@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(api.users).toHaveBeenLastCalledWith({ q: "submitted", role: "", status: "", page: 2 }, expect.any(AbortSignal));
+    expect(api.users).toHaveBeenLastCalledWith({ q: "", role: "", status: "", page: 2 }, expect.any(AbortSignal));
     await userEvent.click(await screen.findByRole("link", { name: "Regular" }));
     await screen.findByRole("heading", { name: "Edit user" });
     await userEvent.click(screen.getByRole("link", { name: /Back to user search/ }));
-    expect(await screen.findByLabelText("Search users")).toHaveValue("unsent draft");
-    expect(screen.getByRole("link", { name: "Regular" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Regular" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     expect(api.users).toHaveBeenCalledTimes(2);
   });

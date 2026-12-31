@@ -1,28 +1,10 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import type { ReactElement } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useConfig } from "../context/ConfigContext";
-import { IconDashboard, IconExternal, IconSliders, IconBolt, IconX, IconUsers, IconActivity, IconServer, IconFileText } from "../icons";
+import { IconExternal, IconX } from "../icons";
+import { adminPages, ownPages, type NavPage } from "../lib/pages";
+import CoverArt from "./CoverArt";
 import Logo from "./Logo";
-
-interface NavItem {
-  to: "/sessions" | "/" | "/audit" | "/metadata" | "/settings" | "/users" | "/profile" | "/clients" | "/activity/transactions";
-  admin?: boolean;
-  label: string;
-  icon: ReactElement;
-}
-
-const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: <IconDashboard size={20} />, admin: true },
-  { to: "/users", label: "Users", icon: <IconUsers size={20} />, admin: true },
-  { to: "/clients", label: "Clients", icon: <IconBolt size={20} />, admin: true },
-  { to: "/activity/transactions", label: "Activity", icon: <IconActivity size={20} />, admin: true },
-  { to: "/audit", label: "Audit log", icon: <IconFileText size={20} />, admin: true },
-  { to: "/metadata", label: "Server metadata", icon: <IconServer size={20} />, admin: true },
-  { to: "/sessions", label: "Your sessions", icon: <IconActivity size={20} /> },
-  { to: "/profile", label: "My profile", icon: <IconUsers size={20} /> },
-  { to: "/settings", label: "Settings", icon: <IconSliders size={20} />, admin: true },
-];
 
 interface SidebarProps {
   /** Desktop: icon-only rail when true, icon + text when false. */
@@ -32,6 +14,9 @@ interface SidebarProps {
   onClose: () => void;
 }
 
+const ITEM = "group flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[0.95rem] font-semibold transition-colors";
+const IDLE = "text-on-petrol-muted hover:bg-petrol-strong/60 hover:text-on-petrol";
+
 export default function Sidebar({ collapsed, open, onClose }: SidebarProps) {
   const config = useConfig();
   const { user } = useAuth();
@@ -40,76 +25,46 @@ export default function Sidebar({ collapsed, open, onClose }: SidebarProps) {
   // On mobile the drawer always shows labels; `md:hidden` only kicks in
   // for the collapsed desktop rail.
   const labelCls = collapsed ? "md:hidden" : "";
-  const itemCls = (isActive: boolean) =>
-    [
-      "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-      collapsed ? "md:justify-center md:px-0" : "",
-      isActive
-        ? "bg-accent-soft text-accent"
-        : "text-ink-muted hover:bg-surface-2 hover:text-ink",
-    ].join(" ");
+  const railCls = collapsed ? "md:justify-center md:px-0" : "";
+  const item = ({ to, label, icon: Icon, under }: NavPage) => {
+    const active = pathname === to || (under !== undefined && pathname.startsWith(under));
+    return <Link key={to} to={to} title={collapsed ? label : undefined} aria-current={active ? "page" : undefined} className={`${ITEM} ${railCls} ${active ? "bg-petrol-strong text-on-petrol" : IDLE}`}>
+      <Icon size={20} className={`shrink-0 ${active ? "text-(--engrave-1)" : ""}`} />
+      <span className={labelCls}>{label}</span>
+    </Link>;
+  };
 
   return (
     <aside
       className={[
-        "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-surface",
+        "fixed inset-y-0 left-0 z-40 isolate flex w-[260px] flex-col overflow-hidden bg-petrol text-on-petrol",
         "transition-[width,transform] duration-200",
         collapsed ? "md:w-[72px]" : "md:w-[250px]",
         open ? "max-md:translate-x-0 max-md:shadow-2xl" : "max-md:-translate-x-full",
       ].join(" ")}
     >
-      <div
-        className={`flex min-h-[60px] items-center gap-3 border-b border-line px-3 py-3 ${
-          collapsed ? "md:justify-center md:px-1" : ""
-        }`}
-      >
+      <CoverArt keyhole={false} className={`absolute -bottom-32 -left-16 -z-10 size-96 opacity-45 mask-b-from-60% mask-b-to-85% ${labelCls}`} />
+      <div className={`flex min-h-[64px] items-center gap-3 px-4 py-3 ${collapsed ? "md:justify-center md:px-1" : ""}`}>
         <Logo size={34} />
-        <div className={`flex min-w-0 flex-col leading-tight ${labelCls}`}>
-          <strong className="truncate text-[0.95rem]">{config.ui.appName}</strong>
-          <span className="truncate font-mono text-[0.66rem] text-ink-faint">
-            {config.ui.tagline}
-          </span>
-        </div>
-        <button className="icon-btn ml-auto md:hidden" onClick={onClose} aria-label="Close menu">
+        <strong className={`min-w-0 truncate text-[1.02rem] ${labelCls}`} title={config.ui.tagline}>{config.ui.appName}</strong>
+        <button className="icon-btn ml-auto text-on-petrol-muted hover:bg-petrol-strong hover:text-on-petrol md:hidden" onClick={onClose} aria-label="Close menu">
           <IconX size={18} />
         </button>
       </div>
 
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2.5">
-        {NAV.filter((item) => !item.admin || user?.role === "admin").map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            title={collapsed ? item.label : undefined}
-            className={itemCls(pathname === item.to || (item.to === "/activity/transactions" && pathname.startsWith("/activity/")) || ((item.to === "/users" || item.to === "/clients") && pathname.startsWith(item.to + "/")))}
-          >
-            <span className="inline-flex shrink-0">{item.icon}</span>
-            <span className={labelCls}>{item.label}</span>
-          </Link>
-        ))}
+        {user?.role === "admin" && <>{adminPages.map(item)}<hr className="mx-3 my-2.5 border-petrol-strong" /></>}
+        {ownPages.map(item)}
       </nav>
 
-      <div className="flex flex-col gap-0.5 border-t border-line p-2.5">
+      <div className="flex items-center gap-2 px-2.5 pb-3">
         {config.ui.repoUrl ? (
-          <a
-            className={[
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink",
-              collapsed ? "md:justify-center md:px-0" : "",
-            ].join(" ")}
-            href={config.ui.repoUrl}
-            target="_blank"
-            rel="noreferrer"
-            title={collapsed ? "Repository" : undefined}
-          >
-            <span className="inline-flex shrink-0">
-              <IconExternal size={18} />
-            </span>
+          <a className={`${ITEM} ${IDLE} py-2 text-sm ${railCls} ${collapsed ? "md:w-full" : ""}`} href={config.ui.repoUrl} target="_blank" rel="noreferrer" title={collapsed ? "Repository" : undefined}>
+            <IconExternal size={18} className="shrink-0" />
             <span className={labelCls}>Repository</span>
           </a>
         ) : null}
-        <span className={`px-3 py-1 font-mono text-[0.66rem] text-ink-faint ${labelCls}`}>
-          v{config.version}
-        </span>
+        <span className={`ml-auto truncate px-2 font-mono text-xs text-on-petrol-muted ${labelCls}`}>v{config.version}</span>
       </div>
     </aside>
   );

@@ -286,7 +286,7 @@ For a new project, initialization can also write the first OIDC and OAuth settin
 
 These flags enable OIDC when needed and write the chosen values to the generated `config.yaml`. `--password-grant-enabled` enables the legacy password grant. An audience requires one or more `--audience-scope` values because a resource without permitted scopes is invalid. To change an existing configuration, edit `config.yaml` directly; initialization refuses to silently overwrite it.
 
-Initialization refuses to modify any existing user store, even with `--force`. The force flag only applies to generated configuration files. Use the Users screen for subsequent accounts. Searches run only when submitted, with role/status filters and 10 results per page. Clicking a user opens a detail screen for editing attributes, role changes, disabling, and confirmed deletion. Returning to search preserves the filters, current page, and results without another request. Add user opens a separate creation screen; saving opens the new user’s detail, and Back returns to search. The last active administrator cannot be demoted, disabled, or deleted.
+Initialization refuses to modify any existing user store, even with `--force`. The force flag only applies to generated configuration files. Use the Users screen for subsequent accounts. The list loads when you open the page and follows your typing, with role/status filters and 10 results per page. Clicking a user opens a detail screen for editing attributes, role changes, disabling, and confirmed deletion. Returning to search preserves the filters, current page, and results without another request. Add user opens a separate creation screen; saving opens the new user’s detail, and Back returns to search. The last active administrator cannot be demoted, disabled, or deleted.
 
 ## Email and password reset
 
@@ -605,7 +605,11 @@ changes against it.
 
 ## Client management
 
-Administrators manage OpenID Connect clients at `/clients`, `/clients/new`, and `/clients/$clientId`. Search runs only on submission, matches client name or ID, and returns 10 clients per page. Detail/create navigation preserves the search draft, results, and current page. Creating a client replaces the create history entry with detail, so browser Back returns to search. Regular users cannot see the Clients menu or access its pages/APIs.
+Administrators manage OpenID Connect clients at `/clients`, `/clients/new`, and `/clients/$clientId`. The list loads when you open the page and follows your typing; it matches client name or ID and returns 10 clients per page. Opening a client and coming back keeps the search, results, and current page.
+
+Add client starts from a template (web app, browser app, native app, or service) that sets the grant, response type, and authentication method. **Set everything myself** opens the full form instead. A client page has four tabs, linkable with `?tab=`: `connect` (addresses to copy and starter code for Node, Go, or curl), `setup` (all settings), `permissions` (OAuth grants and resources), and `credentials` (secret rotation, registration access, deletion). Saving any setting or rotating the secret ends the app's live tokens and asks people to approve it again. Creating a client replaces the create history entry with detail, so browser Back returns to search. Regular users cannot see the Clients menu or access its pages/APIs.
+
+Administrators can press ⌘K (Ctrl+K outside macOS) on any page to find a client, a person, or a page.
 
 | Endpoint | Operation |
 | --- | --- |
@@ -726,7 +730,7 @@ and token encryption are not supported by dynamic registration.
 Use `GET` on the returned configuration URI with the registration access token.
 This read includes the current client secret when present: protect the registration
 token as carefully as that secret. Configuration tokens do not expire automatically;
-admins can replace or revoke them from client detail. Replacement does not change
+admins can replace or revoke them from the client's Credentials tab. Replacement does not change
 the client secret or revoke user grants. Deleting a client invalidates its
 configuration token and protocol grants. Initial-token revocation only stops
 future registrations; it does not invalidate clients already created.
@@ -784,7 +788,7 @@ registration. Restart after configuration changes. Disabling a resource or
 removing its scopes makes affected tokens inactive during introspection.
 
 Create an **OAuth API access** client without redirects for machine access.
-Register `client_credentials`, then use **OAuth permissions** on client detail to
+Register `client_credentials`, then use the **Permissions** tab on client detail to
 allow the grant, select resources, allowed/default scopes, and an optional default
 resource. Without an approved default, each request must include `resource`.
 Only one resource per request is supported. Machine tokens have subject

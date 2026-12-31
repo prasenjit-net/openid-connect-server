@@ -43,7 +43,7 @@ function renderLayout() {
   return render(<RouterProvider router={buildTestRouter()} />);
 }
 
-// "Dashboard" also appears as the Topbar's page-title <h1>, so the nav
+// "Overview" also appears as the page-title <h1>, so the nav
 // label needs to be queried within the sidebar's <nav> specifically.
 function sidebarNavLabel(text: string): HTMLElement {
   const nav = document.querySelector("nav")!;
@@ -68,7 +68,7 @@ describe("Layout sidebar collapse", () => {
   it("starts expanded (icon + text) when nothing is saved", async () => {
     renderLayout();
     await screen.findByLabelText("Toggle sidebar");
-    expect(sidebarNavLabel("Dashboard").className).not.toContain("md:hidden");
+    expect(sidebarNavLabel("Overview").className).not.toContain("md:hidden");
   });
 
   it("collapses to an icon-only rail on hamburger click and persists it", async () => {
@@ -78,7 +78,7 @@ describe("Layout sidebar collapse", () => {
 
     await user.click(screen.getByLabelText("Toggle sidebar"));
 
-    expect(sidebarNavLabel("Dashboard").className).toContain("md:hidden");
+    expect(sidebarNavLabel("Overview").className).toContain("md:hidden");
     expect(window.localStorage.getItem("openid-connect-server-sidebar")).toBe("collapsed");
   });
 
@@ -90,7 +90,7 @@ describe("Layout sidebar collapse", () => {
     await user.click(screen.getByLabelText("Toggle sidebar"));
     await user.click(screen.getByLabelText("Toggle sidebar"));
 
-    expect(sidebarNavLabel("Dashboard").className).not.toContain("md:hidden");
+    expect(sidebarNavLabel("Overview").className).not.toContain("md:hidden");
     expect(window.localStorage.getItem("openid-connect-server-sidebar")).toBe("expanded");
   });
 
@@ -98,7 +98,7 @@ describe("Layout sidebar collapse", () => {
     window.localStorage.setItem("openid-connect-server-sidebar", "collapsed");
     renderLayout();
     await screen.findByLabelText("Toggle sidebar");
-    expect(sidebarNavLabel("Dashboard").className).toContain("md:hidden");
+    expect(sidebarNavLabel("Overview").className).toContain("md:hidden");
   });
 
   it("opens an overlay drawer instead of collapsing on mobile viewports", async () => {

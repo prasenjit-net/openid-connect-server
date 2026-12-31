@@ -94,7 +94,7 @@ describe("dynamic registration administration", () => {
  it("requires confirmation to replace client configuration access and clears the new credential on navigation", async () => {
   vi.spyOn(api, "client").mockResolvedValue({ client_id: "portal", client_name: "Portal", client_id_issued_at: 1, updated_at: 1, has_client_secret: false, protocol_compatible: true, registration_origin: "dynamic", registration_token_active: true, redirect_uris: ["https://rp.example/cb"] });
   const replace = vi.spyOn(api, "issueClientRegistrationToken").mockResolvedValue({ token: "rat_once" });
-  const cache = setup("/clients/portal");
+  const cache = setup("/clients/portal?tab=credentials");
   await userEvent.click(await screen.findByRole("button", { name: "Replace registration token" }));expect(replace).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Confirm issuance" }));expect(await screen.findByText("rat_once")).toBeInTheDocument();
   expect(JSON.stringify(cache.getQueryCache().getAll().map(q => q.state.data))).not.toContain("rat_once");

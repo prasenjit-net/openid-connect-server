@@ -1,18 +1,19 @@
 import ListField from "./ListField";
-import { useId, useState, type FormEvent } from "react";
-import { clientMetadata, metadataSections, signingAlgorithms, encryptionAlgorithms, encryptionMethods, clientListChoices, type ClientMetadata, type OIDCClient } from "../lib/clients";
+import { useState, type FormEvent } from "react";
+import { clientMetadata, metadataSections, rareSections, signingAlgorithms, encryptionAlgorithms, encryptionMethods, clientListChoices, type ClientMetadata, type OIDCClient } from "../lib/clients";
 
 export default function ClientEditor({ client, onSave, onCancel }: {
     client?: OIDCClient; onSave: (input: ClientMetadata) => Promise<void>; onCancel: () => void;
 }) {
-    const sectionId = useId();
     const [initial] = useState(() => clientMetadata(client));
     const [fields, setFields] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, Array.isArray(v) ? v.join("\n") : String(v ?? "")])));
     const oauthOnly = !!fields.grant_types && !fields.grant_types.split("\n").some(g => g === "authorization_code" || g === "implicit");
-    const sections = metadataSections.filter(section => !oauthOnly || !["Login requirements", "Subject privacy", "ID token protection", "UserInfo protection", "Request objects"].includes(section.title));
+    const sections = metadataSections.filter(section => !oauthOnly || !rareSections.includes(section.title));
     const [authTime, setAuthTime] = useState(initial.require_auth_time === true);
     const [jwks, setJwks] = useState(initial.jwks ? JSON.stringify(initial.jwks, null, 2) : "");
     const [localized, setLocalized] = useState(JSON.stringify(Object.fromEntries(Object.entries(initial).filter(([k]) => k.includes("#"))), null, 2));
+    // These hold most of what makes a client unusable here, so show them when it is.
+    const [rareOpen, setRareOpen] = useState(client?.protocol_compatible === false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const submit = async (event: FormEvent) => {
@@ -43,12 +44,7 @@ export default function ClientEditor({ client, onSave, onCancel }: {
     const options: Record<string, string[]> = {
         application: ["web", "native"], auth: ["client_secret_basic", "client_secret_post", "client_secret_jwt", "private_key_jwt", "none"], subject: ["", "public", "pairwise"],
     };
-    return <section className="card min-w-0">
-        <div className="card-head"><h2>{client ? "Edit client" : "Create client"}</h2></div>
-        <nav aria-label="Client settings sections" className="mb-6 flex flex-wrap gap-2">{sections.map((section, index) => <a key={section.title} className="rounded-lg border border-line px-3 py-2 text-xs font-medium text-ink-muted hover:bg-surface-2 hover:text-ink" href={`#${sectionId}-${index}`}>{section.title}</a>)}</nav>
-        <form onSubmit={submit} className="flex flex-col gap-6">
-            <label className="flex flex-col gap-1.5 text-sm font-medium">Client purpose<select className="input" value={oauthOnly ? "oauth" : "openid"} onChange={e => setFields(current => ({ ...current, grant_types: e.target.value === "oauth" ? "client_credentials" : "authorization_code", response_types: e.target.value === "oauth" ? "" : "code" }))}><option value="openid">OpenID Connect sign-in</option><option value="oauth">OAuth API access</option></select><span className="text-xs text-ink-muted">API clients do not need sign-in redirects. After saving, configure OAuth permissions below.</span></label>
-            {sections.map((section, index) => <fieldset id={`${sectionId}-${index}`} key={section.title} className="form-section scroll-mt-24">
+    const renderSection = (section: typeof metadataSections[number]) => <fieldset key={section.title} className="form-section">
                 <legend className="form-section-title">{section.title}</legend>
                 <p className="form-section-description">{section.description}</p>
                 <div className="grid min-w-0 gap-4 lg:grid-cols-2">
@@ -87,8 +83,18 @@ export default function ClientEditor({ client, onSave, onCancel }: {
                         <span className="text-xs font-normal text-ink-faint">For example: {"{"}"client_name#fr": "Mon application"{"}"}</span>
                     </label>
                 </details>}
-            </fieldset>)}
+            </fieldset>;
+    return <section className="card min-w-0">
+        <div className="card-head"><h2>{client ? "Edit client" : "Create client"}</h2></div>
+        <form onSubmit={submit} className="flex flex-col gap-6">
+            <label className="flex flex-col gap-1.5 text-sm font-medium">Client purpose<select className="input" value={oauthOnly ? "oauth" : "openid"} onChange={e => setFields(current => ({ ...current, grant_types: e.target.value === "oauth" ? "client_credentials" : "authorization_code", response_types: e.target.value === "oauth" ? "" : "code" }))}><option value="openid">OpenID Connect sign-in</option><option value="oauth">OAuth API access</option></select><span className="text-xs text-ink-muted">API clients do not need sign-in redirects. After saving, choose what they may call under Permissions.</span></label>
+            {sections.filter(section => !rareSections.includes(section.title)).map(renderSection)}
+            {!oauthOnly && <details className="form-section" open={rareOpen} onToggle={e => setRareOpen(e.currentTarget.open)} onInvalidCapture={() => setRareOpen(true)}>
+                <summary className="cursor-pointer font-semibold">Rarely needed settings <span className="font-normal text-ink-muted">· Login freshness, subject privacy, token protection and request objects</span></summary>
+                <div className="mt-6 flex flex-col gap-6">{sections.filter(section => rareSections.includes(section.title)).map(renderSection)}</div>
+            </details>}
             {error && <p role="alert" className="rounded-lg bg-err-soft p-3 text-sm text-err">{error}</p>}
+            {client && <p className="rounded-[10px] bg-warn-soft px-3.5 py-3 text-sm text-warn"><strong>Any saved change ends this app’s access.</strong> Its live tokens stop working and everyone has to approve it again, even for a new logo.</p>}
             <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : client ? "Save changes" : "Create client"}</button><button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Cancel</button></div>
         </form>
     </section>;

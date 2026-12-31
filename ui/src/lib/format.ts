@@ -20,3 +20,9 @@ export function timeAgo(timestampMs: number): string {
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
   return new Date(timestampMs).toLocaleDateString();
 }
+
+/** The last line of the user page, in the style of a passport. Decoration, so long names may lose letters. */
+export function passportLine(name: string, id: string): string {
+  const plain = (text: string) => text.normalize("NFD").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().replace(/ /g, "<");
+  return `ID<${plain(name.normalize("NFD").replace(/\p{M}/gu, ""))}<<${plain(id)}`.padEnd(120, "<");
+}
