@@ -101,7 +101,7 @@ func sessionApps(tx ReadTx, now time.Time, userID string, admin, refreshDisabled
 		if !admin && a.UserID != userID {
 			continue
 		}
-		app := SessionApp{ID: a.ID, ClientID: a.ClientID, ClientName: clients[a.ClientID].Metadata.text("client_name"), Status: "active", CreatedAt: a.CreatedAt, EndedAt: activityTime(a.EndedAt), Reason: a.EndReason, EndedBy: endedBy(tx, enders[a.ID], a.EndReason, a.UserID, admin), Notices: notices[a.ID], OfflineUntil: activityTime(offline[a.ID])}
+		app := SessionApp{ID: a.ID, ClientID: a.ClientID, ClientName: clients[a.ClientID].Metadata.text("client_name"), Status: "active", CreatedAt: a.CreatedAt, EndedAt: activityTime(a.EndedAt), Reason: a.EndReason, EndedBy: endedBy(tx.User, enders[a.ID], a.EndReason, a.UserID, admin), Notices: notices[a.ID], OfflineUntil: activityTime(offline[a.ID])}
 		switch {
 		case app.EndedAt != nil:
 			app.Status = "ended"

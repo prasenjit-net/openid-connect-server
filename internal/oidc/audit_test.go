@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"maps"
 	"net/http/httptest"
 	"net/url"
 	"slices"
@@ -131,7 +132,7 @@ func TestCredentialReuseIsAuditedOnce(t *testing.T) {
 }
 
 // What an app does with its tokens counts for the browser session that they
-// came from.
+// came from, and the records say how it ended them.
 func TestAppsAreAuditedInTheBrowserSession(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
 	enableRefresh(t, f)
@@ -157,6 +158,19 @@ func TestAppsAreAuditedInTheBrowserSession(t *testing.T) {
 		if got := inSession(t, f, session, action); got != want {
 			t.Errorf("%d entries about %s in the session, want %d", got, action, want)
 		}
+	}
+	ended := map[string]int{}
+	for _, kind := range []string{"tokens", "refresh"} {
+		list, err := f.idsvc.Activity(t.Context(), f.adminHash, kind, identity.ActivityOptions{Status: "revoked"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range list.Records {
+			ended[kind+" "+r.Reason+" by "+r.EndedBy.Kind]++
+		}
+	}
+	if want := map[string]int{"tokens client_revoked by client": 1, "refresh client_revoked by client": 1, "tokens reuse by server": 3, "refresh reuse by server": 2}; !maps.Equal(ended, want) {
+		t.Errorf("records that ended: got %v, want %v", ended, want)
 	}
 }
 

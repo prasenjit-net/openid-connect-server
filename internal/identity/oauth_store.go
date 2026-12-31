@@ -21,7 +21,7 @@ func (s *fileState) SaveOAuthAccess(id string, a OAuthAccess) {
 			s.EndAppSession(v.ID, "security", "access_policy_changed", time.Now().UTC())
 		}
 	}
-	s.RevokeAccessTokensForUser(id)
+	s.RevokeAccessTokensForUser(id, Ending{time.Now().UTC(), "security", "access_policy_changed"})
 }
 func (s *fileState) RefreshFamily(id string) (RefreshFamily, error) {
 	f, ok := s.RefreshFamilies[id]
@@ -63,16 +63,16 @@ func (s *fileState) SaveRefreshToken(t RefreshToken) {
 	}
 	s.RefreshTokens[t.Hash] = cloneRefresh(t)
 }
-func (s *fileState) RevokeRefreshFamily(id string) {
+func (s *fileState) RevokeRefreshFamily(id string, end Ending) {
 	f, ok := s.RefreshFamilies[id]
 	if !ok {
 		return
 	}
-	f.Revoked = true
+	end.revoke(&f.Revoked, &f.Ended)
 	s.RefreshFamilies[id] = f
 	for h, t := range s.AccessTokens {
 		if t.FamilyID == id {
-			t.Revoked = true
+			end.revoke(&t.Revoked, &t.Ended)
 			s.AccessTokens[h] = t
 		}
 	}

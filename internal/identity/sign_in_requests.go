@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -42,6 +43,9 @@ type SignInRequest struct {
 	CodeID    string `json:"codeId,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
 	AccessID  string `json:"accessId,omitempty"`
+	// EndedBy and Reason say how a cancelled request ended, as in ActivityRecord.
+	EndedBy *SessionEnder `json:"endedBy,omitempty"`
+	Reason  string        `json:"reason,omitempty"`
 }
 
 // signInFilters groups what a request can wait for and how it can end.
@@ -109,8 +113,9 @@ func signInRequests(tx ReadTx, now time.Time, keptFor time.Duration) []SignInReq
 			StartedAt: t.CreatedAt, Scopes: append([]string{}, t.Scopes...),
 			Prompt: t.Prompt, MaxAge: t.MaxAge, RedirectURI: t.RedirectURI, SessionID: t.OPSessionID,
 		}
-		waitsUntil := t.ExpiresAt
+		waitsUntil, end := t.ExpiresAt, t.Ended
 		if code != nil {
+			end = code.Ended
 			r.CodeID, r.ApprovedAt, waitsUntil = activityID("codes", code.Hash), activityTime(code.CreatedAt), code.ExpiresAt
 			r.Declined = slices.DeleteFunc(slices.Clone(t.Scopes), func(scope string) bool { return slices.Contains(code.Scopes, scope) })
 		}
@@ -119,6 +124,9 @@ func signInRequests(tx ReadTx, now time.Time, keptFor time.Duration) []SignInReq
 		}
 		if slices.Contains(signInFilters["waiting"], r.Status) {
 			r.WaitsUntil = activityTime(waitsUntil)
+		}
+		if r.Status == "cancelled" {
+			r.EndedBy, r.Reason = endedBy(userIn(users), end.By, end.Reason, t.UserID, true), end.Reason
 		}
 		if r.Status == "signed_in" {
 			r.AccessID = activityID("access", "user|"+consentID(t.UserID, t.ClientID))
@@ -147,6 +155,8 @@ func signInRequests(tx ReadTx, now time.Time, keptFor time.Duration) []SignInReq
 }
 
 // signInStatus says what a request waits for or how it ended, as far as it got.
+// The time limit comes before revocation, because signing out later also
+// revokes what nobody finished.
 func signInStatus(t AuthzTransaction, code *AuthorizationCode, now time.Time) string {
 	switch {
 	case code != nil:
@@ -155,23 +165,21 @@ func signInStatus(t AuthzTransaction, code *AuthorizationCode, now time.Time) st
 		return "uncollected" // an earlier version removed the unused code
 	case t.Consumed:
 		return "refused"
+	case !cmp.Or(t.Ended.At, now).Before(t.ExpiresAt):
+		return "expired"
 	case t.Revoked:
 		return "cancelled"
-	case !now.Before(t.ExpiresAt):
-		return "expired"
 	case t.UserID == "":
 		return "signing_in"
 	}
 	return "approving"
 }
 
-// codeStatus puts the time limit before revocation, because signing out later
-// also revokes a code that was never used.
 func codeStatus(c AuthorizationCode, now time.Time) string {
 	switch {
 	case c.Consumed:
 		return "signed_in"
-	case !now.Before(c.ExpiresAt):
+	case !cmp.Or(c.Ended.At, now).Before(c.ExpiresAt):
 		return "uncollected"
 	case c.Revoked:
 		return "cancelled"

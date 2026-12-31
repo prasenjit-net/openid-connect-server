@@ -89,7 +89,9 @@ test.describe("admin activity monitoring and revocation", () => {
       await summary.getByRole("button", { name: /^End all/ }).click();
       await expect(console.getByText("Access ended.")).toBeVisible();
       await expect(access.getByRole("definition").first()).toContainText("no access");
-      await expect(access.getByText(/Access withdrawn by/)).toBeVisible();
+      await expect(access.getByText(/Access withdrawn by/)).toHaveCount(2); // the session and the approval
+      await console.goto(`${BASE_URL}/activity/records?kind=tokens&status=revoked&q=${encodeURIComponent(clientName)}`);
+      await expect(console.getByRole("cell", { name: /Access withdrawn by/ }).first()).toBeVisible();
       const after = await request.get(`${BASE_URL}/userinfo`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
       expect(after.status()).toBe(401);
     } finally { await context.close(); }

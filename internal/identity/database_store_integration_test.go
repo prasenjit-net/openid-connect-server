@@ -86,6 +86,7 @@ func exerciseDatabaseScenarios(t *testing.T, store Store) {
 	checkDatabasePendingRegistration(t, store)
 	checkAuditLog(t, store)
 	checkSessionHistory(t, store)
+	checkEndings(t, store)
 	checkAccess(t, store)
 	checkSessionApps(t, store)
 	checkSignInRequests(t, store)
@@ -152,7 +153,7 @@ func checkDatabaseCodeReplay(t *testing.T, store Store, client ClientRecord, use
 		if !record.Consumed {
 			t.Fatal("expected code to already be consumed (replay)")
 		}
-		tx.RevokeAccessTokensForCode(code.Hash)
+		tx.RevokeAccessTokensForCode(code.Hash, Ending{time.Now(), "system", "reuse"})
 		return nil // replay revocation must commit despite being an error case at the HTTP layer
 	}); err != nil {
 		t.Fatal(err)
@@ -205,7 +206,7 @@ func checkDatabaseRefreshReplay(t *testing.T, store Store, client ClientRecord, 
 		if !old.Consumed {
 			t.Fatal("expected first token to already be consumed (replay)")
 		}
-		tx.RevokeRefreshFamily(family.ID)
+		tx.RevokeRefreshFamily(family.ID, Ending{time.Now(), "system", "reuse"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

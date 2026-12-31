@@ -14,6 +14,8 @@ export interface ActivityRecord {
  renewed?: number; renewedAt?: string;
  /** The browser session it belongs to. */
  sessionId?: string;
+ /** When, by whom and why it ended before its time was up, if that is known. */
+ endedAt?: string; endedBy?: SessionEnder; reason?: string;
  /** The records that made this one possible and are still there, and the number of those that have this one in theirs. */
  cameFrom?: { kind: ActivityKind; id: string }[]; ledTo?: number;
 }
@@ -32,6 +34,8 @@ export interface Access {
  session?: AccessSession; sessions: number;
  /** Live refresh tokens, the longest-lasting first. */
  refresh: ActivityRecord[];
+ /** The refresh token that was revoked last, if none is live. */
+ endedRefresh?: ActivityRecord;
  /** The number of live access tokens, and the newest of them. */
  tokens: number; token?: ActivityRecord;
 }

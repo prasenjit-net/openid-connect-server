@@ -247,6 +247,7 @@ type RefreshFamily struct {
 	IdleExpiry     time.Time `json:"idleExpiry"`
 	RetainUntil    time.Time `json:"retainUntil"`
 	Revoked        bool      `json:"revoked"`
+	Ended          Ending    `json:"ended,omitzero"`
 }
 type RefreshToken struct {
 	Hash     string    `json:"hash"`

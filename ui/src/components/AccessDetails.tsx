@@ -33,7 +33,8 @@ function SignedIn({ access: { session, sessions } }: { access: Access }) {
 
 function Offline({ access, refreshEnabled }: { access: Access; refreshEnabled: boolean }) {
   const longest = access.refresh[0];
-  if (!longest) return <>None.{access.sessions > 0 && " Access ends when they sign out."}</>;
+  const last = access.endedRefresh;
+  if (!longest) return <>None.{access.sessions > 0 && " Access ends when they sign out."}{last && <Note>The last refresh token ended on {activityDate(last.endedAt)}: <SessionEnd reason={last.reason} by={last.endedBy} />.</Note>}</>;
   const { absoluteExpiry, idleExpiry, renewed, renewedAt } = longest;
   const idles = !!idleExpiry && !!absoluteExpiry && Date.parse(idleExpiry) < Date.parse(absoluteExpiry);
   return <>
@@ -47,7 +48,7 @@ function Approval({ access: { approval } }: { access: Access }) {
   switch (approval?.status) {
     case "active": return <>{approval.scopes.join(", ") || "No scopes"}<Note>On {activityDate(approval.createdAt)}.</Note></>;
     case "expired": return <>Out of date. The app changed after they approved it, so they are asked again.</>;
-    case "revoked": return <>Withdrawn. They are asked again next time.</>;
+    case "revoked": return <>{approval.endedAt ? <><SessionEnd reason={approval.reason} by={approval.endedBy} /> on {activityDate(approval.endedAt)}</> : "Withdrawn"}. They are asked again next time.</>;
     default: return <>Not on record.</>;
   }
 }

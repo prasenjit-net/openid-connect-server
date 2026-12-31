@@ -148,7 +148,7 @@ func TestUserInfoRejectsRevokedAndExpiredTokens(t *testing.T) {
 	}
 
 	if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
-		tx.RevokeAccessToken(hashToken(resp.AccessToken))
+		tx.RevokeAccessToken(hashToken(resp.AccessToken), identity.Ending{At: time.Now(), By: "client", Reason: "client_revoked"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

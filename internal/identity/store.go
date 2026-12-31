@@ -134,7 +134,7 @@ type Tx interface {
 	SaveOAuthAccess(id string, access OAuthAccess)
 	SaveRefreshFamily(RefreshFamily)
 	SaveRefreshToken(RefreshToken)
-	RevokeRefreshFamily(id string)
+	RevokeRefreshFamily(id string, end Ending)
 	SaveInitialToken(InitialAccessToken)
 	SaveRegistrationToken(RegistrationAccessToken)
 	DeleteRegistrationToken(clientID string)
@@ -151,10 +151,10 @@ type Tx interface {
 	DeleteAuthzTransaction(id string)
 	SaveAuthorizationCode(AuthorizationCode)
 	SaveAccessToken(AccessToken)
-	RevokeAccessToken(hash string)
-	RevokeAccessTokensForUser(userID string)
-	RevokeAccessTokensForClient(clientID string)
-	RevokeAccessTokensForCode(codeHash string)
+	RevokeAccessToken(hash string, end Ending)
+	RevokeAccessTokensForUser(userID string, end Ending)
+	RevokeAccessTokensForClient(clientID string, end Ending)
+	RevokeAccessTokensForCode(codeHash string, end Ending)
 	SaveConsent(Consent)
 	PruneOIDCState(now time.Time)
 	SavePasswordReset(PasswordReset)
@@ -170,6 +170,7 @@ type Tx interface {
 // Refresh families and consumed credential hashes must be retained through their
 // replay-retention deadline. RevokeRefreshFamily atomically revokes every linked
 // access token. Security mutations above also revoke affected refresh families.
+// Whatever revokes a record also stores its Ending, unless it has ended before.
 // SaveOAuthPolicy invalidates client grants; SaveOAuthAccess invalidates user
 // tokens/families. A revoked consent invalidates its refresh families. Ordinary
 // DeleteSession and registration-token changes leave offline grants unchanged.

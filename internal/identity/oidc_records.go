@@ -10,6 +10,7 @@ type AuthzTransaction struct {
 	OPSessionID         string    `json:"opSessionId,omitempty"`
 	AppSessionID        string    `json:"appSessionId,omitempty"`
 	Revoked             bool      `json:"revoked,omitempty"`
+	Ended               Ending    `json:"ended,omitzero"`
 	ReauthenticateAfter time.Time `json:"reauthenticateAfter,omitempty"`
 	ID                  string    `json:"id"`
 	ClientID            string    `json:"clientId"`
@@ -40,6 +41,7 @@ type AuthorizationCode struct {
 	OPSessionID         string    `json:"opSessionId,omitempty"`
 	AppSessionID        string    `json:"appSessionId,omitempty"`
 	Revoked             bool      `json:"revoked,omitempty"`
+	Ended               Ending    `json:"ended,omitzero"`
 	CreatedAt           time.Time `json:"createdAt,omitempty"`
 	RetainUntil         time.Time `json:"retainUntil,omitempty"`
 	Hash                string    `json:"hash"`
@@ -79,6 +81,7 @@ type AccessToken struct {
 	IssuedAt         time.Time `json:"issuedAt"`
 	ExpiresAt        time.Time `json:"expiresAt"`
 	Revoked          bool      `json:"revoked"`
+	Ended            Ending    `json:"ended,omitzero"`
 }
 
 // Consent binds a user's approved scope disclosure to a client at a
@@ -92,9 +95,18 @@ type Consent struct {
 	PolicyRevision int64     `json:"policyRevision"`
 	GrantedAt      time.Time `json:"grantedAt"`
 	Revoked        bool      `json:"revoked"`
+	Ended          Ending    `json:"ended,omitzero"`
 }
 
 func consentID(userID, clientID string) string { return userID + "|" + clientID }
+
+// ending is how a revoked consent ended: by the person now, if it does not say.
+func (c Consent) ending(now time.Time) Ending {
+	if c.Ended.IsZero() {
+		return Ending{now, c.UserID, "access_revoked"}
+	}
+	return c.Ended
+}
 
 func cloneStrings(s []string) []string {
 	if s == nil {

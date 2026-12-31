@@ -69,6 +69,22 @@ it("says what each request waits for, or how it ended", async () => {
   expect(within(list[0]).queryByRole("link", { name: /^View/ })).not.toBeInTheDocument();
 });
 
+it("says who or what cancelled a request", async () => {
+  show(
+    ended({ status: "cancelled", reason: "revoked", endedBy: { kind: "user", id: "ines", name: "Ines" } }),
+    ended({ status: "cancelled", reason: "revoked", endedBy: { kind: "user" } }),
+    ended({ status: "cancelled", reason: "sign_out", endedBy: { kind: "self" } }),
+    ended({ status: "cancelled", reason: "access_revoked", endedBy: { kind: "user", id: "ines", name: "Ines" } }),
+  );
+  setup();
+  expect((await summaries()).map(([, outcome]) => outcome)).toEqual([
+    "Ines cancelled it.",
+    "An administrator cancelled it.",
+    "Their session ended before they finished.",
+    "The access of Ledgerline was withdrawn before they finished.",
+  ]);
+});
+
 it("shows what the app asked for in the details", async () => {
   show(ended({ status: "signed_in", approvedAt: "2026-01-01T08:00:35Z", prompt: ["login", "consent"], maxAge: 300 }));
   setup();

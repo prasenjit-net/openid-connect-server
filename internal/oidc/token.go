@@ -99,7 +99,7 @@ func (s *Service) issueTokens(w http.ResponseWriter, r *http.Request, form url.V
 			if codeGivesAccess(tx, codeHash) {
 				s.auditTokenReuse(identity.WithAuditSession(r.Context(), record.OPSessionID), tx, current, record.UserID, "authorization code")
 			}
-			tx.RevokeAccessTokensForCode(codeHash)
+			tx.RevokeAccessTokensForCode(codeHash, identity.Ending{At: s.Now(), By: "system", Reason: "reuse"})
 			replay = true
 			return nil
 		}

@@ -260,7 +260,7 @@ func (s *fileState) DeleteUserSessions(id string) {
 			delete(s.PasswordResets, k)
 		}
 	}
-	s.RevokeAccessTokensForUser(id)
+	s.RevokeAccessTokensForUser(id, Ending{time.Now().UTC(), "security", "account_security_change"})
 	for k, c := range s.AuthorizationCodes {
 		if c.UserID == id {
 			delete(s.AuthorizationCodes, k)
@@ -328,7 +328,7 @@ func (s *fileState) invalidateClientGrants(id string) {
 			s.EndAppSession(a.ID, "security", "client_changed", time.Now().UTC())
 		}
 	}
-	s.RevokeAccessTokensForClient(id)
+	s.RevokeAccessTokensForClient(id, Ending{time.Now().UTC(), "security", "client_changed"})
 	for k, c := range s.AuthorizationCodes {
 		if c.ClientID == id {
 			delete(s.AuthorizationCodes, k)
@@ -388,47 +388,47 @@ func (s *fileState) SaveAccessToken(a AccessToken) {
 	}
 	s.AccessTokens[a.Hash] = cloneAccessToken(a)
 }
-func (s *fileState) RevokeAccessToken(hash string) {
+func (s *fileState) RevokeAccessToken(hash string, end Ending) {
 	if a, ok := s.AccessTokens[hash]; ok {
-		a.Revoked = true
+		end.revoke(&a.Revoked, &a.Ended)
 		s.AccessTokens[hash] = a
 	}
 }
-func (s *fileState) RevokeAccessTokensForUser(userID string) {
+func (s *fileState) RevokeAccessTokensForUser(userID string, end Ending) {
 	for id, f := range s.RefreshFamilies {
 		if f.UserID == userID {
-			s.RevokeRefreshFamily(id)
+			s.RevokeRefreshFamily(id, end)
 		}
 	}
 	for hash, a := range s.AccessTokens {
 		if a.UserID == userID {
-			a.Revoked = true
+			end.revoke(&a.Revoked, &a.Ended)
 			s.AccessTokens[hash] = a
 		}
 	}
 }
-func (s *fileState) RevokeAccessTokensForClient(clientID string) {
+func (s *fileState) RevokeAccessTokensForClient(clientID string, end Ending) {
 	for id, f := range s.RefreshFamilies {
 		if f.ClientID == clientID {
-			s.RevokeRefreshFamily(id)
+			s.RevokeRefreshFamily(id, end)
 		}
 	}
 	for hash, a := range s.AccessTokens {
 		if a.ClientID == clientID {
-			a.Revoked = true
+			end.revoke(&a.Revoked, &a.Ended)
 			s.AccessTokens[hash] = a
 		}
 	}
 }
-func (s *fileState) RevokeAccessTokensForCode(codeHash string) {
+func (s *fileState) RevokeAccessTokensForCode(codeHash string, end Ending) {
 	for id, f := range s.RefreshFamilies {
 		if f.CodeHash == codeHash {
-			s.RevokeRefreshFamily(id)
+			s.RevokeRefreshFamily(id, end)
 		}
 	}
 	for hash, a := range s.AccessTokens {
 		if a.CodeHash == codeHash {
-			a.Revoked = true
+			end.revoke(&a.Revoked, &a.Ended)
 			s.AccessTokens[hash] = a
 		}
 	}
@@ -443,14 +443,15 @@ func (s *fileState) Consent(userID, clientID string) (Consent, error) {
 }
 func (s *fileState) SaveConsent(c Consent) {
 	if c.Revoked {
+		end := c.ending(time.Now().UTC())
 		for _, a := range s.AppSessions {
 			if a.UserID == c.UserID && a.ClientID == c.ClientID {
-				s.EndAppSession(a.ID, c.UserID, "access_revoked", time.Now().UTC())
+				s.EndAppSession(a.ID, end.By, end.Reason, end.At)
 			}
 		}
 		for id, f := range s.RefreshFamilies {
 			if f.UserID == c.UserID && f.ClientID == c.ClientID {
-				s.RevokeRefreshFamily(id)
+				s.RevokeRefreshFamily(id, end)
 			}
 		}
 	}

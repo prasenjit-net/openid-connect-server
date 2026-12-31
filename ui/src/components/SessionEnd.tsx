@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { SessionEnder } from "../lib/sessions";
 
-/** How a session ended, and by whom if that was not the person signed in. */
+/** How a session or record ended, and by whom if that was not the person it belongs to. */
 export default function SessionEnd({ reason, by }: { reason?: string; by?: SessionEnder }) {
   const other: ReactNode = by?.kind === "administrator" ? "an administrator"
     : by?.kind !== "user" ? undefined
@@ -13,6 +13,9 @@ export default function SessionEnd({ reason, by }: { reason?: string; by?: Sessi
     case "user_logout": return "Signed out from “Your sessions”";
     case "admin_logout": return other ? <>Signed out by {other}</> : "Signed out";
     case "access_revoked": return other ? <>Access withdrawn by {other}</> : "Access withdrawn";
+    case "revoked": return other ? <>Revoked by {other}</> : "Revoked";
+    case "client_revoked": return "The app gave it back";
+    case "reuse": return "A refresh token or code was used twice";
     case "account_switch": return <>{other ?? "Someone else"} signed in there instead</>;
     case "expired": return "Reached its time limit";
     case "account_security_change": return "The account’s email, password, role or status changed";

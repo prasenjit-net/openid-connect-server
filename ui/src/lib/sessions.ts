@@ -1,7 +1,7 @@
 /** What can be ended or repeated: a browser session, an app's part of it, or telling an app about its end. */
 export type SessionKind = "op-sessions" | "app-sessions" | "logout-events";
-/** Who ended a session: the person signed in, this server, someone else, or an administrator the reader may not know. */
-export interface SessionEnder { kind: "self" | "server" | "user" | "administrator"; id?: string; name?: string }
+/** Who ended a session or record: the person it belongs to, this server, the app, someone else, or an administrator the reader may not know. */
+export interface SessionEnder { kind: "self" | "server" | "client" | "user" | "administrator"; id?: string; name?: string }
 type Status = "active" | "ended" | "expired";
 /** One way in which an app is told about a sign-out. Only administrators get the reasons for a failure. */
 export interface LogoutNotice {

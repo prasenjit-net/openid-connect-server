@@ -83,6 +83,17 @@ func checkSignInRequests(t *testing.T, store Store) {
 		answer(request("stopped", approved), func(c *AuthorizationCode) { c.Revoked = true })
 		request("stopped-early", func(r *AuthzTransaction) { r.Revoked = true })
 		request("too-late", func(r *AuthzTransaction) { r.ExpiresAt = now })
+		// The time at which these ended tells what came first, also later on.
+		request("too-late-then-ended", func(r *AuthzTransaction) {
+			r.ExpiresAt, r.Revoked, r.Ended = now.Add(-time.Minute), true, Ending{now, "signin-user", "sign_out"}
+		})
+		answer(request("ended-in-time", approved), func(c *AuthorizationCode) {
+			late(c)
+			c.Revoked, c.Ended = true, Ending{now.Add(-time.Second), "signin-admin", "revoked"}
+		})
+		request("ended-early", func(r *AuthzTransaction) {
+			r.ExpiresAt, r.Revoked, r.Ended = now, true, Ending{now.Add(-time.Second), "signin-user", "sign_out"}
+		})
 		// These asked nobody anything, so they have no request.
 		silent := func(name string, age time.Duration) {
 			answer(AuthzTransaction{CreatedAt: now.Add(-age), ExpiresAt: now.Add(time.Hour)}, func(c *AuthorizationCode) { c.Hash, c.Consumed = name, true })
@@ -113,7 +124,7 @@ func checkSignInRequests(t *testing.T, store Store) {
 		}
 	}
 	names := map[string]string{activityID("codes", "silent"): "silent"}
-	for _, name := range []string{"nobody", "undecided", "approved", "used", "used-then-ended", "refused", "refused-then-ended", "unused", "unused-then-ended", "unused-and-gone", "stopped", "stopped-early", "too-late"} {
+	for _, name := range []string{"nobody", "undecided", "approved", "used", "used-then-ended", "refused", "refused-then-ended", "unused", "unused-then-ended", "unused-and-gone", "stopped", "stopped-early", "too-late", "too-late-then-ended", "ended-in-time", "ended-early"} {
 		names[activityID("transactions", name)] = name
 	}
 	outcomes := func(opts SignInRequestOptions) string {
@@ -127,7 +138,7 @@ func checkSignInRequests(t *testing.T, store Store) {
 	waiting := "nobody: signing_in\nundecided: approving\napproved: collecting"
 	signedIn := "used: signed_in\nused-then-ended: signed_in"
 	refused := "refused: refused\nrefused-then-ended: refused"
-	unfinished := "unused: uncollected\nunused-then-ended: uncollected\nunused-and-gone: uncollected\nstopped: cancelled\nstopped-early: cancelled\ntoo-late: expired"
+	unfinished := "unused: uncollected\nunused-then-ended: uncollected\nunused-and-gone: uncollected\nstopped: cancelled\nstopped-early: cancelled\ntoo-late: expired\ntoo-late-then-ended: expired\nended-in-time: cancelled\nended-early: cancelled"
 	for _, c := range []struct {
 		opts SignInRequestOptions
 		want string
@@ -164,6 +175,17 @@ func checkSignInRequests(t *testing.T, store Store) {
 	}
 	if r := byName["silent"]; !slices.Equal(r.Prompt, []string{"none"}) || !slices.Equal(r.Scopes, []string{"openid", "email"}) || len(r.Declined) != 0 || r.UserEmail != "signin-user@example.test" || r.AccessID != access {
 		t.Fatalf("a sign-in without a request: %+v", r)
+	}
+	if r := byName["ended-in-time"]; r.Reason != "revoked" || r.EndedBy.Kind != "user" || r.EndedBy.Name != "Name of signin-admin" {
+		t.Fatalf("a request that an administrator cancelled: %+v", r)
+	}
+	if r := byName["ended-early"]; r.Reason != "sign_out" || r.EndedBy.Kind != "self" {
+		t.Fatalf("a request that ended with its session: %+v", r)
+	}
+	for _, name := range []string{"stopped", "used-then-ended", "too-late-then-ended"} {
+		if r := byName[name]; r.Reason != "" || r.EndedBy != nil {
+			t.Fatalf("a request that was not cancelled, or before that was stored: %+v", r)
+		}
 	}
 	if text := fmt.Sprintf("%+v", byName); strings.Contains(text, "secret-") || strings.Contains(text, "used-code") {
 		t.Fatal("a request shows what must stay on the server")

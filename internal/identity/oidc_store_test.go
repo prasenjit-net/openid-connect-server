@@ -132,7 +132,7 @@ func TestOIDCRecordCRUDAndExpiry(t *testing.T) {
 
 	// Revocation.
 	if err := store.Write(ctx, func(tx Tx) error {
-		tx.RevokeAccessToken("tokenhash1")
+		tx.RevokeAccessToken("tokenhash1", Ending{time.Now(), "client", "client_revoked"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

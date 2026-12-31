@@ -39,6 +39,17 @@ func (m *mongoTx) fail(err error) {
 
 func (m *mongoTx) poisoned() bool { return m.err != nil }
 
+// revoke ends the records of a collection that the filter matches. Those that
+// have already ended keep how they did.
+func (m *mongoTx) revoke(collection *mongo.Collection, end Ending, filter bson.D) {
+	if m.poisoned() {
+		return
+	}
+	filter = append(bson.D{{Key: "revoked", Value: bson.D{{Key: "$ne", Value: true}}}}, filter...)
+	_, err := m.updateMany(collection, filter, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}, {Key: "ended", Value: end}}}})
+	m.fail(err)
+}
+
 func isDuplicateKey(err error) bool {
 	var we mongo.WriteException
 	if errors.As(err, &we) {
@@ -212,7 +223,8 @@ func (m *mongoTx) DeleteUserSessions(userID string) {
 	if m.poisoned() {
 		return
 	}
-	m.RevokeAccessTokensForUser(userID)
+	end := Ending{m.currentTime(), "security", "account_security_change"}
+	m.RevokeAccessTokensForUser(userID, end)
 	if m.poisoned() {
 		return
 	}
@@ -237,9 +249,8 @@ func (m *mongoTx) DeleteUserSessions(userID string) {
 		m.fail(err)
 		return
 	}
-	now := m.currentTime()
 	for _, id := range ids {
-		m.EndSession(id, "security", "account_security_change", now)
+		m.EndSession(id, end.By, end.Reason, end.At)
 	}
 }
 
@@ -456,14 +467,9 @@ func (m *mongoTx) endSessionGrants(id, actor, reason string, now time.Time) {
 		m.EndAppSession(appID, actor, reason, now)
 	}
 
-	if _, err := m.updateMany(m.store.authzTransactions, bson.D{{Key: "opSessionId", Value: id}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-		return
-	}
-	if _, err := m.updateMany(m.store.authorizationCodes, bson.D{{Key: "opSessionId", Value: id}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-		return
-	}
+	end := Ending{now, actor, reason}
+	m.revoke(m.store.authzTransactions, end, bson.D{{Key: "opSessionId", Value: id}})
+	m.revoke(m.store.authorizationCodes, end, bson.D{{Key: "opSessionId", Value: id}})
 }
 
 // ---- AppSessions ----
@@ -559,16 +565,11 @@ func (m *mongoTx) EndAppSession(id, actor, reason string, now time.Time) {
 		m.fail(err)
 		return
 	}
-	if _, err := m.updateMany(m.store.accessTokens, bson.D{{Key: "appSessionId", Value: id}, {Key: "familyId", Value: ""}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-		return
-	}
-	if _, err := m.updateMany(m.store.authorizationCodes, bson.D{{Key: "opSessionId", Value: a.OPSessionID}, {Key: "clientId", Value: a.ClientID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-		return
-	}
-	if _, err := m.updateMany(m.store.authzTransactions, bson.D{{Key: "opSessionId", Value: a.OPSessionID}, {Key: "clientId", Value: a.ClientID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
+	end := Ending{now, actor, reason}
+	m.revoke(m.store.accessTokens, end, bson.D{{Key: "appSessionId", Value: id}, {Key: "familyId", Value: bson.D{{Key: mongoExists, Value: false}}}})
+	m.revoke(m.store.authorizationCodes, end, bson.D{{Key: "opSessionId", Value: a.OPSessionID}, {Key: "clientId", Value: a.ClientID}})
+	m.revoke(m.store.authzTransactions, end, bson.D{{Key: "opSessionId", Value: a.OPSessionID}, {Key: "clientId", Value: a.ClientID}})
+	if m.poisoned() {
 		return
 	}
 
@@ -878,13 +879,14 @@ type accessTokenDoc struct {
 	IssuedAt         time.Time  `bson:"issuedAt"`
 	ExpiresAt        time.Time  `bson:"expiresAt"`
 	Revoked          bool       `bson:"revoked"`
+	Ended            Ending     `bson:"ended,omitempty"`
 }
 
 func accessTokenToDoc(a AccessToken) accessTokenDoc {
 	d := accessTokenDoc{
 		Hash: a.Hash, ClientID: a.ClientID, UserID: a.UserID, Audience: a.Audience, Scopes: a.Scopes,
 		GrantType: a.GrantType, SubjectKind: a.SubjectKind, FamilyID: a.FamilyID, OriginalGrant: a.OriginalGrant,
-		CodeHash: a.CodeHash, OPSessionID: a.OPSessionID, AppSessionID: a.AppSessionID, IssuedAt: a.IssuedAt, ExpiresAt: a.ExpiresAt, Revoked: a.Revoked,
+		CodeHash: a.CodeHash, OPSessionID: a.OPSessionID, AppSessionID: a.AppSessionID, IssuedAt: a.IssuedAt, ExpiresAt: a.ExpiresAt, Revoked: a.Revoked, Ended: a.Ended,
 	}
 	if !a.IDTokenExpiresAt.IsZero() {
 		d.IDTokenExpiresAt = &a.IDTokenExpiresAt
@@ -896,7 +898,7 @@ func docToAccessToken(d accessTokenDoc) AccessToken {
 	a := AccessToken{
 		Hash: d.Hash, ClientID: d.ClientID, UserID: d.UserID, Audience: d.Audience, Scopes: d.Scopes,
 		GrantType: d.GrantType, SubjectKind: d.SubjectKind, FamilyID: d.FamilyID, OriginalGrant: d.OriginalGrant,
-		CodeHash: d.CodeHash, OPSessionID: d.OPSessionID, AppSessionID: d.AppSessionID, IssuedAt: d.IssuedAt, ExpiresAt: d.ExpiresAt, Revoked: d.Revoked,
+		CodeHash: d.CodeHash, OPSessionID: d.OPSessionID, AppSessionID: d.AppSessionID, IssuedAt: d.IssuedAt, ExpiresAt: d.ExpiresAt, Revoked: d.Revoked, Ended: d.Ended,
 	}
 	if d.IDTokenExpiresAt != nil {
 		a.IDTokenExpiresAt = *d.IDTokenExpiresAt
@@ -944,57 +946,32 @@ func (m *mongoTx) SaveAccessToken(a AccessToken) {
 	m.fail(err)
 }
 
-func (m *mongoTx) RevokeAccessToken(hash string) {
-	if m.poisoned() {
-		return
-	}
-	_, err := m.updateOne(m.store.accessTokens, bson.D{{Key: "_id", Value: hash}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}})
-	m.fail(err)
+func (m *mongoTx) RevokeAccessToken(hash string, end Ending) {
+	m.revoke(m.store.accessTokens, end, bson.D{{Key: "_id", Value: hash}})
 }
 
-func (m *mongoTx) RevokeAccessTokensForUser(userID string) {
-	if m.poisoned() {
-		return
-	}
-	m.revokeFamiliesMatching(bson.D{{Key: "userId", Value: userID}})
-	if m.poisoned() {
-		return
-	}
-	if _, err := m.updateMany(m.store.accessTokens, bson.D{{Key: "userId", Value: userID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-	}
+func (m *mongoTx) RevokeAccessTokensForUser(userID string, end Ending) {
+	m.revokeFamiliesMatching(end, bson.D{{Key: "userId", Value: userID}})
+	m.revoke(m.store.accessTokens, end, bson.D{{Key: "userId", Value: userID}})
 }
 
-func (m *mongoTx) RevokeAccessTokensForClient(clientID string) {
-	if m.poisoned() {
-		return
-	}
-	m.revokeFamiliesMatching(bson.D{{Key: "clientId", Value: clientID}})
-	if m.poisoned() {
-		return
-	}
-	if _, err := m.updateMany(m.store.accessTokens, bson.D{{Key: "clientId", Value: clientID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-	}
+func (m *mongoTx) RevokeAccessTokensForClient(clientID string, end Ending) {
+	m.revokeFamiliesMatching(end, bson.D{{Key: "clientId", Value: clientID}})
+	m.revoke(m.store.accessTokens, end, bson.D{{Key: "clientId", Value: clientID}})
 }
 
-func (m *mongoTx) RevokeAccessTokensForCode(codeHash string) {
-	if m.poisoned() {
-		return
-	}
-	m.revokeFamiliesMatching(bson.D{{Key: "codeHash", Value: codeHash}})
-	if m.poisoned() {
-		return
-	}
-	if _, err := m.updateMany(m.store.accessTokens, bson.D{{Key: "codeHash", Value: codeHash}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-	}
+func (m *mongoTx) RevokeAccessTokensForCode(codeHash string, end Ending) {
+	m.revokeFamiliesMatching(end, bson.D{{Key: "codeHash", Value: codeHash}})
+	m.revoke(m.store.accessTokens, end, bson.D{{Key: "codeHash", Value: codeHash}})
 }
 
 // revokeFamiliesMatching revokes every refresh family matching the given
 // filter, one at a time via RevokeRefreshFamily so each family's own
 // access-token cascade also runs.
-func (m *mongoTx) revokeFamiliesMatching(filter bson.D) {
+func (m *mongoTx) revokeFamiliesMatching(end Ending, filter bson.D) {
+	if m.poisoned() {
+		return
+	}
 	filter = append(bson.D{{Key: "revoked", Value: bson.D{{Key: "$ne", Value: true}}}}, filter...)
 	cur, err := m.find(m.store.refreshFamilies, filter, options.Find().SetProjection(bson.D{{Key: "_id", Value: 1}}))
 	if err != nil {
@@ -1019,7 +996,7 @@ func (m *mongoTx) revokeFamiliesMatching(filter bson.D) {
 		return
 	}
 	for _, id := range ids {
-		m.RevokeRefreshFamily(id)
+		m.RevokeRefreshFamily(id, end)
 	}
 }
 
@@ -1172,11 +1149,11 @@ func (m *mongoTx) invalidateClientGrants(clientID string) {
 		m.fail(err)
 		return
 	}
-	now := m.currentTime()
+	end := Ending{m.currentTime(), "security", "client_changed"}
 	for _, id := range appIDs {
-		m.EndAppSession(id, "security", "client_changed", now)
+		m.EndAppSession(id, end.By, end.Reason, end.At)
 	}
-	m.RevokeAccessTokensForClient(clientID)
+	m.RevokeAccessTokensForClient(clientID, end)
 	if m.poisoned() {
 		return
 	}
@@ -1302,11 +1279,11 @@ func (m *mongoTx) SaveOAuthAccess(id string, access OAuthAccess) {
 		m.fail(err)
 		return
 	}
-	now := m.currentTime()
+	end := Ending{m.currentTime(), "security", "access_policy_changed"}
 	for _, appID := range appIDs {
-		m.EndAppSession(appID, "security", "access_policy_changed", now)
+		m.EndAppSession(appID, end.By, end.Reason, end.At)
 	}
-	m.RevokeAccessTokensForUser(id)
+	m.RevokeAccessTokensForUser(id, end)
 }
 
 // ---- RefreshFamily (embeds RefreshToken as an array) ----
@@ -1339,6 +1316,7 @@ type refreshFamilyDoc struct {
 	IdleExpiry     time.Time          `bson:"idleExpiry"`
 	RetainUntil    time.Time          `bson:"retainUntil"`
 	Revoked        bool               `bson:"revoked"`
+	Ended          Ending             `bson:"ended,omitempty"`
 	Tokens         []refreshTokenElem `bson:"tokens,omitempty"`
 }
 
@@ -1346,7 +1324,7 @@ func docToRefreshFamily(d refreshFamilyDoc) RefreshFamily {
 	return RefreshFamily{
 		ID: d.ID, AppSessionID: d.AppSessionID, OPSessionID: d.OPSessionID, ClientID: d.ClientID, UserID: d.UserID,
 		CodeHash: d.CodeHash, Audience: d.Audience, Scopes: d.Scopes, AuthTime: d.AuthTime, ClientRevision: d.ClientRevision,
-		CreatedAt: d.CreatedAt, AbsoluteExpiry: d.AbsoluteExpiry, IdleExpiry: d.IdleExpiry, RetainUntil: d.RetainUntil, Revoked: d.Revoked,
+		CreatedAt: d.CreatedAt, AbsoluteExpiry: d.AbsoluteExpiry, IdleExpiry: d.IdleExpiry, RetainUntil: d.RetainUntil, Revoked: d.Revoked, Ended: d.Ended,
 	}
 }
 
@@ -1397,7 +1375,7 @@ func (m *mongoTx) SaveRefreshFamily(f RefreshFamily) {
 	doc := refreshFamilyDoc{
 		ID: f.ID, AppSessionID: f.AppSessionID, OPSessionID: f.OPSessionID, ClientID: f.ClientID, UserID: f.UserID,
 		CodeHash: f.CodeHash, Audience: f.Audience, Scopes: f.Scopes, AuthTime: f.AuthTime, ClientRevision: f.ClientRevision,
-		CreatedAt: f.CreatedAt, AbsoluteExpiry: f.AbsoluteExpiry, IdleExpiry: f.IdleExpiry, RetainUntil: f.RetainUntil, Revoked: f.Revoked,
+		CreatedAt: f.CreatedAt, AbsoluteExpiry: f.AbsoluteExpiry, IdleExpiry: f.IdleExpiry, RetainUntil: f.RetainUntil, Revoked: f.Revoked, Ended: f.Ended,
 		Tokens: existing.Tokens,
 	}
 	_, err = m.replaceOne(m.store.refreshFamilies, bson.D{{Key: "_id", Value: f.ID}}, doc, options.Replace().SetUpsert(true))
@@ -1406,17 +1384,9 @@ func (m *mongoTx) SaveRefreshFamily(f RefreshFamily) {
 
 // RevokeRefreshFamily atomically revokes the family and every access
 // token minted from it. A no-op if the family doesn't exist.
-func (m *mongoTx) RevokeRefreshFamily(id string) {
-	if m.poisoned() {
-		return
-	}
-	if _, err := m.updateOne(m.store.refreshFamilies, bson.D{{Key: "_id", Value: id}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-		return
-	}
-	if _, err := m.updateMany(m.store.accessTokens, bson.D{{Key: "familyId", Value: id}}, bson.D{{Key: "$set", Value: bson.D{{Key: "revoked", Value: true}}}}); err != nil {
-		m.fail(err)
-	}
+func (m *mongoTx) RevokeRefreshFamily(id string, end Ending) {
+	m.revoke(m.store.refreshFamilies, end, bson.D{{Key: "_id", Value: id}})
+	m.revoke(m.store.accessTokens, end, bson.D{{Key: "familyId", Value: id}})
 }
 
 // RefreshToken looks up a single embedded array element by hash across
@@ -1613,6 +1583,7 @@ type authzTransactionDoc struct {
 	ReauthenticateAfter *time.Time `bson:"reauthenticateAfter,omitempty"`
 	ConsentGranted      bool       `bson:"consentGranted"`
 	Revoked             bool       `bson:"revoked"`
+	Ended               Ending     `bson:"ended,omitempty"`
 	Consumed            bool       `bson:"consumed"`
 	ExpiresAt           time.Time  `bson:"expiresAt"`
 	CreatedAt           time.Time  `bson:"createdAt"`
@@ -1624,7 +1595,7 @@ func docToAuthzTransaction(d authzTransactionDoc) AuthzTransaction {
 		Nonce: d.Nonce, CodeChallenge: d.CodeChallenge, CodeChallengeMethod: d.CodeChallengeMethod, Prompt: d.Prompt, MaxAge: d.MaxAge,
 		LoginHint: d.LoginHint, BrowserBindingHash: d.BrowserBindingHash, OPSessionID: d.OPSessionID, AppSessionID: d.AppSessionID,
 		UserID: d.UserID, AuthTime: d.AuthTime, ClientUpdatedAt: time.Unix(0, d.ClientUpdatedAtNS).UTC(),
-		ConsentGranted: d.ConsentGranted, Revoked: d.Revoked, Consumed: d.Consumed, ExpiresAt: d.ExpiresAt, CreatedAt: d.CreatedAt,
+		ConsentGranted: d.ConsentGranted, Revoked: d.Revoked, Ended: d.Ended, Consumed: d.Consumed, ExpiresAt: d.ExpiresAt, CreatedAt: d.CreatedAt,
 	}
 	if d.ReauthenticateAfter != nil {
 		t.ReauthenticateAfter = *d.ReauthenticateAfter
@@ -1672,7 +1643,7 @@ func (m *mongoTx) SaveAuthzTransaction(t AuthzTransaction) {
 		Nonce: t.Nonce, CodeChallenge: t.CodeChallenge, CodeChallengeMethod: t.CodeChallengeMethod, Prompt: t.Prompt, MaxAge: t.MaxAge,
 		LoginHint: t.LoginHint, BrowserBindingHash: t.BrowserBindingHash, OPSessionID: t.OPSessionID, AppSessionID: t.AppSessionID,
 		UserID: t.UserID, AuthTime: t.AuthTime, ClientUpdatedAtNS: t.ClientUpdatedAt.UnixNano(),
-		ConsentGranted: t.ConsentGranted, Revoked: t.Revoked, Consumed: t.Consumed, ExpiresAt: t.ExpiresAt, CreatedAt: t.CreatedAt,
+		ConsentGranted: t.ConsentGranted, Revoked: t.Revoked, Ended: t.Ended, Consumed: t.Consumed, ExpiresAt: t.ExpiresAt, CreatedAt: t.CreatedAt,
 	}
 	if !t.ReauthenticateAfter.IsZero() {
 		doc.ReauthenticateAfter = &t.ReauthenticateAfter
@@ -1706,6 +1677,7 @@ type authorizationCodeDoc struct {
 	OPSessionID         string     `bson:"opSessionId,omitempty"`
 	AppSessionID        string     `bson:"appSessionId,omitempty"`
 	Revoked             bool       `bson:"revoked,omitempty"`
+	Ended               Ending     `bson:"ended,omitempty"`
 	Consumed            bool       `bson:"consumed"`
 	CreatedAt           *time.Time `bson:"createdAt,omitempty"`
 	ExpiresAt           time.Time  `bson:"expiresAt"`
@@ -1717,7 +1689,7 @@ func docToAuthorizationCode(d authorizationCodeDoc) AuthorizationCode {
 		Hash: d.Hash, TransactionID: d.TransactionID, ClientID: d.ClientID, UserID: d.UserID, RedirectURI: d.RedirectURI,
 		Scopes: d.Scopes, Nonce: d.Nonce, AuthTime: d.AuthTime, CodeChallenge: d.CodeChallenge, CodeChallengeMethod: d.CodeChallengeMethod,
 		ClientUpdatedAt: time.Unix(0, d.ClientUpdatedAtNS).UTC(), OPSessionID: d.OPSessionID, AppSessionID: d.AppSessionID,
-		Revoked: d.Revoked, Consumed: d.Consumed, ExpiresAt: d.ExpiresAt,
+		Revoked: d.Revoked, Ended: d.Ended, Consumed: d.Consumed, ExpiresAt: d.ExpiresAt,
 	}
 	if d.CreatedAt != nil {
 		c.CreatedAt = *d.CreatedAt
@@ -1767,7 +1739,7 @@ func (m *mongoTx) SaveAuthorizationCode(c AuthorizationCode) {
 		Hash: c.Hash, TransactionID: c.TransactionID, ClientID: c.ClientID, UserID: c.UserID, RedirectURI: c.RedirectURI,
 		Scopes: c.Scopes, Nonce: c.Nonce, AuthTime: c.AuthTime, CodeChallenge: c.CodeChallenge, CodeChallengeMethod: c.CodeChallengeMethod,
 		ClientUpdatedAtNS: c.ClientUpdatedAt.UnixNano(), OPSessionID: c.OPSessionID, AppSessionID: c.AppSessionID,
-		Revoked: c.Revoked, Consumed: c.Consumed, ExpiresAt: c.ExpiresAt,
+		Revoked: c.Revoked, Ended: c.Ended, Consumed: c.Consumed, ExpiresAt: c.ExpiresAt,
 	}
 	if !c.CreatedAt.IsZero() {
 		doc.CreatedAt = &c.CreatedAt
@@ -1789,6 +1761,7 @@ type consentDoc struct {
 	PolicyRevision int64     `bson:"policyRevision"`
 	GrantedAt      time.Time `bson:"grantedAt"`
 	Revoked        bool      `bson:"revoked"`
+	Ended          Ending    `bson:"ended,omitempty"`
 }
 
 func (m *mongoTx) Consent(userID, clientID string) (Consent, error) {
@@ -1797,7 +1770,7 @@ func (m *mongoTx) Consent(userID, clientID string) (Consent, error) {
 	if err != nil {
 		return Consent{}, notFoundOrErr(err)
 	}
-	return Consent{ID: d.ID, UserID: d.UserID, ClientID: d.ClientID, Scopes: d.Scopes, PolicyRevision: d.PolicyRevision, GrantedAt: d.GrantedAt, Revoked: d.Revoked}, nil
+	return Consent{ID: d.ID, UserID: d.UserID, ClientID: d.ClientID, Scopes: d.Scopes, PolicyRevision: d.PolicyRevision, GrantedAt: d.GrantedAt, Revoked: d.Revoked, Ended: d.Ended}, nil
 }
 
 func (m *mongoTx) ListConsents() []Consent {
@@ -1814,7 +1787,7 @@ func (m *mongoTx) ListConsents() []Consent {
 			m.fail(err)
 			return nil
 		}
-		out = append(out, Consent{ID: d.ID, UserID: d.UserID, ClientID: d.ClientID, Scopes: d.Scopes, PolicyRevision: d.PolicyRevision, GrantedAt: d.GrantedAt, Revoked: d.Revoked})
+		out = append(out, Consent{ID: d.ID, UserID: d.UserID, ClientID: d.ClientID, Scopes: d.Scopes, PolicyRevision: d.PolicyRevision, GrantedAt: d.GrantedAt, Revoked: d.Revoked, Ended: d.Ended})
 	}
 	if err := cur.Err(); err != nil {
 		m.fail(err)
@@ -1841,21 +1814,16 @@ func (m *mongoTx) SaveConsent(c Consent) {
 			m.fail(err)
 			return
 		}
-		now := m.currentTime()
+		end := c.ending(m.currentTime())
 		for _, appID := range appIDs {
-			// Matches fileState.SaveConsent's exact (surprising) actor
-			// argument: the user's own ID, not a fixed system label.
-			m.EndAppSession(appID, c.UserID, "access_revoked", now)
+			m.EndAppSession(appID, end.By, end.Reason, end.At)
 		}
-		if m.poisoned() {
-			return
-		}
-		m.revokeFamiliesMatching(bson.D{{Key: "userId", Value: c.UserID}, {Key: "clientId", Value: c.ClientID}})
+		m.revokeFamiliesMatching(end, bson.D{{Key: "userId", Value: c.UserID}, {Key: "clientId", Value: c.ClientID}})
 		if m.poisoned() {
 			return
 		}
 	}
-	doc := consentDoc{ID: id, UserID: c.UserID, ClientID: c.ClientID, Scopes: c.Scopes, PolicyRevision: c.PolicyRevision, GrantedAt: c.GrantedAt, Revoked: c.Revoked}
+	doc := consentDoc{ID: id, UserID: c.UserID, ClientID: c.ClientID, Scopes: c.Scopes, PolicyRevision: c.PolicyRevision, GrantedAt: c.GrantedAt, Revoked: c.Revoked, Ended: c.Ended}
 	_, err := m.replaceOne(m.store.consents, bson.D{{Key: "_id", Value: id}}, doc, options.Replace().SetUpsert(true))
 	m.fail(err)
 }

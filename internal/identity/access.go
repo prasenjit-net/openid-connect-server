@@ -33,6 +33,8 @@ type Access struct {
 	// Refresh holds the live refresh tokens, the longest-lasting first. They
 	// are the app's offline access, which outlives the session.
 	Refresh []ActivityRecord `json:"refresh"`
+	// EndedRefresh is the refresh token that was revoked last, if no other is live.
+	EndedRefresh *ActivityRecord `json:"endedRefresh,omitempty"`
 	// Tokens counts the live access tokens, of which Token is the newest.
 	Tokens int             `json:"tokens"`
 	Token  *ActivityRecord `json:"token,omitempty"`
@@ -153,6 +155,8 @@ func (s *Service) accesses(tx ReadTx, now time.Time, refreshDisabled bool) ([]Ac
 			a.signedIn(r.CreatedAt)
 			if r.Status == "active" {
 				a.Refresh = append(a.Refresh, r)
+			} else if r.EndedAt != nil && (a.EndedRefresh == nil || r.EndedAt.After(*a.EndedRefresh.EndedAt)) {
+				a.EndedRefresh = &r
 			}
 		case "tokens":
 			a := entry(r)
@@ -170,6 +174,9 @@ func (s *Service) accesses(tx ReadTx, now time.Time, refreshDisabled bool) ([]Ac
 	out := make([]Access, 0, len(entries))
 	for _, a := range entries {
 		slices.SortStableFunc(a.Refresh, func(x, y ActivityRecord) int { return y.AbsoluteExpiry.Compare(*x.AbsoluteExpiry) })
+		if len(a.Refresh) > 0 {
+			a.EndedRefresh = nil
+		}
 		a.Active = a.Sessions > 0 || a.Tokens > 0 || len(a.Refresh) > 0 && !refreshDisabled
 		out = append(out, *a)
 	}
@@ -199,7 +206,7 @@ func addAppSessions(tx ReadTx, now time.Time, entry func(ActivityRecord) *Access
 	for _, app := range tx.ListAppSessions() {
 		browser, user := sessions[app.OPSessionID], users[app.UserID]
 		a := entry(ActivityRecord{ClientID: app.ClientID, ClientName: clients[app.ClientID].Metadata.text("client_name"), UserID: app.UserID, UserName: user.Name, UserEmail: user.Email})
-		session := AccessSession{ID: app.OPSessionID, Device: browser.Device, StartedAt: app.CreatedAt, ExpiresAt: activityTime(browser.ExpiresAt), EndedAt: activityTime(app.EndedAt), Reason: app.EndReason, EndedBy: endedBy(tx, enders[app.ID], app.EndReason, app.UserID, true)}
+		session := AccessSession{ID: app.OPSessionID, Device: browser.Device, StartedAt: app.CreatedAt, ExpiresAt: activityTime(browser.ExpiresAt), EndedAt: activityTime(app.EndedAt), Reason: app.EndReason, EndedBy: endedBy(userIn(users), enders[app.ID], app.EndReason, app.UserID, true)}
 		if session.EndedAt == nil && !now.Before(browser.ExpiresAt) { // over, but not yet recorded as such
 			session.EndedAt, session.Reason = session.ExpiresAt, "expired"
 		}
@@ -249,20 +256,20 @@ func (s *Service) endAccess(ctx context.Context, tx Tx, admin Principal, kind, i
 		return ErrNotFound
 	}
 	a := list[i]
-	actor, client := AuditUser(admin.User), auditClientByID(tx, a.ClientID)
+	actor, client, end := AuditUser(admin.User), auditClientByID(tx, a.ClientID), Ending{now, admin.User.ID, "access_revoked"}
 	switch {
 	case kind == "offline" && len(a.Refresh) == 0, !a.Active && !a.approved():
 		return ErrActivityNotActive
 	case kind == "offline":
 		s.audit(ctx, tx, actor, AuditTokenRevoke, client, "offline access of "+AuditUserByID(tx, a.UserID).Name)
 		for _, r := range a.Refresh {
-			tx.RevokeRefreshFamily(r.FamilyID)
+			tx.RevokeRefreshFamily(r.FamilyID, end)
 		}
 	case a.Audience != "":
 		s.audit(ctx, tx, actor, AuditTokenRevoke, client, "all access tokens for "+a.Audience)
 		for _, t := range tx.ListAccessTokens() {
 			if t.ClientID == a.ClientID && t.SubjectKind == "client" && t.Audience == a.Audience && activityStatus(t.Revoked, false, t.ExpiresAt, now, "") == "active" {
-				tx.RevokeAccessToken(t.Hash)
+				tx.RevokeAccessToken(t.Hash, end)
 			}
 		}
 	default:
@@ -271,61 +278,60 @@ func (s *Service) endAccess(ctx context.Context, tx Tx, admin Principal, kind, i
 			action = AuditConsentRevoke
 		}
 		s.audit(ctx, tx, actor, action, client, "all access of "+AuditUserByID(tx, a.UserID).Name)
-		return endClientAccess(tx, admin.User.ID, a.UserID, a.ClientID, now)
+		return endClientAccess(tx, a.UserID, a.ClientID, end)
 	}
 	return nil
 }
 
 // endClientAccess takes back a person's approval of an app and ends all that
 // the app has for them. What was already used keeps its status.
-func endClientAccess(tx Tx, actorID, userID, clientID string, now time.Time) error {
-	// Before the approval, because taking that back would end these as if the
-	// person had done it.
+func endClientAccess(tx Tx, userID, clientID string, end Ending) error {
+	now := end.At
 	for _, a := range tx.ListAppSessions() {
 		if a.UserID == userID && a.ClientID == clientID {
-			tx.EndAppSession(a.ID, actorID, "access_revoked", now)
+			tx.EndAppSession(a.ID, end.By, end.Reason, now)
 		}
 	}
 	switch consent, err := tx.Consent(userID, clientID); {
 	case err == nil && !consent.Revoked:
-		consent.Revoked = true
+		end.revoke(&consent.Revoked, &consent.Ended)
 		tx.SaveConsent(consent)
 	case err != nil && !errors.Is(err, ErrNotFound):
 		return err
 	}
 	for _, f := range tx.ListRefreshFamilies() {
 		if f.UserID == userID && f.ClientID == clientID && !f.Revoked {
-			tx.RevokeRefreshFamily(f.ID)
+			tx.RevokeRefreshFamily(f.ID, end)
 		}
 	}
 	for _, t := range tx.ListAuthzTransactions() {
 		if t.UserID == userID && t.ClientID == clientID && activityStatus(t.Revoked, t.Consumed, t.ExpiresAt, now, "completed") == "active" {
-			t.Revoked = true
+			end.revoke(&t.Revoked, &t.Ended)
 			tx.SaveAuthzTransaction(t)
 		}
 	}
 	for _, c := range tx.ListAuthorizationCodes() {
 		if c.UserID == userID && c.ClientID == clientID {
-			revokeUnusedCode(tx, c, now)
+			revokeUnusedCode(tx, c, end)
 		}
 	}
 	for _, t := range tx.ListAccessTokens() {
 		if t.UserID == userID && t.ClientID == clientID && activityStatus(t.Revoked, false, t.ExpiresAt, now, "") == "active" {
-			tx.RevokeAccessToken(t.Hash)
+			tx.RevokeAccessToken(t.Hash, end)
 		}
 	}
 	return nil
 }
 
-func revokeUnusedCode(tx Tx, c AuthorizationCode, now time.Time) {
-	if activityStatus(c.Revoked, c.Consumed, c.ExpiresAt, now, "consumed") != "active" {
+func revokeUnusedCode(tx Tx, c AuthorizationCode, end Ending) {
+	if activityStatus(c.Revoked, c.Consumed, c.ExpiresAt, end.At, "consumed") != "active" {
 		return
 	}
-	c.Revoked = true
+	end.revoke(&c.Revoked, &c.Ended)
 	tx.SaveAuthorizationCode(c)
 	for _, t := range tx.ListAccessTokens() {
-		if t.CodeHash == c.Hash && activityStatus(t.Revoked, false, t.ExpiresAt, now, "") == "active" {
-			tx.RevokeAccessToken(t.Hash)
+		if t.CodeHash == c.Hash && activityStatus(t.Revoked, false, t.ExpiresAt, end.At, "") == "active" {
+			tx.RevokeAccessToken(t.Hash, end)
 		}
 	}
 }

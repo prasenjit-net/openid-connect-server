@@ -106,6 +106,7 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := hashToken(form.Get("token"))
+	returned := identity.Ending{At: s.Now(), By: "client", Reason: "client_revoked"}
 	err := s.Store.Write(r.Context(), func(tx identity.Tx) error {
 		current, e := tx.Client(c.ID)
 		if e != nil {
@@ -117,7 +118,7 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 		t, e := tx.AccessToken(hash)
 		if e == nil {
 			if t.ClientID == c.ID {
-				tx.RevokeAccessToken(hash)
+				tx.RevokeAccessToken(hash, returned)
 				if !t.Revoked {
 					s.auditTokenRevoke(identity.WithAuditSession(r.Context(), t.OPSessionID), tx, identity.AuditClient(current), current, t.UserID, "access token")
 				}
@@ -142,7 +143,7 @@ func (s *Service) RevokeHandler(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if f.ClientID == c.ID {
-			tx.RevokeRefreshFamily(f.ID)
+			tx.RevokeRefreshFamily(f.ID, returned)
 			if !f.Revoked {
 				s.auditTokenRevoke(identity.WithAuditSession(r.Context(), f.OPSessionID), tx, identity.AuditClient(current), current, f.UserID, "refresh token")
 			}
