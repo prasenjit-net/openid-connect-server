@@ -140,10 +140,10 @@
   --font-mono: "Spline Sans Mono", ui-monospace, Menlo, monospace;
   --color-field: var(--field);
   --color-mark: var(--mark);
-  --color-cover: var(--cover);
-  --color-cover-strong: var(--cover-strong);
-  --color-on-cover: var(--on-cover);
-  --color-on-cover-muted: var(--on-cover-muted);
+  --color-petrol: var(--cover);
+  --color-petrol-strong: var(--cover-strong);
+  --color-on-petrol: var(--on-cover);
+  --color-on-petrol-muted: var(--on-cover-muted);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
