@@ -80,7 +80,7 @@ func runKeysRotate(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := service.AuditSigningKey(cmd.Context(), identity.AuditKeyRotate, record.KID); err != nil {
+	if err := service.AuditSigningKey(cmd.Context(), identity.AuditCommandLine(), identity.AuditKeyRotate, record.KID); err != nil {
 		return fmt.Errorf("the signing key was rotated to %s, but not recorded in the audit log: %w", record.KID, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Rotated to signing key %s (expires %s). The previous key remains published in /jwks until manually removed.\n", record.KID, record.NotAfter.Format(time.RFC3339))

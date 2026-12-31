@@ -30,6 +30,8 @@ type configResponse struct {
 	UI          uiConfigResponse `json:"ui"`
 	Version     string           `json:"version"`
 	StartedAtMS int64            `json:"startedAtMs"`
+	// Setup is present only until the server has its first user.
+	Setup *setupStatus `json:"setup,omitempty"`
 }
 
 func NewHandler(cfg config.Config, build version.Info) *Handler {
@@ -42,7 +44,11 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Config(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	respondJSON(w, http.StatusOK, configResponse{
+	respondJSON(w, http.StatusOK, h.configResponse())
+}
+
+func (h *Handler) configResponse() configResponse {
+	return configResponse{
 		UI: uiConfigResponse{
 			AppName:          h.config.App.Name,
 			Tagline:          h.config.App.Description,
@@ -53,7 +59,7 @@ func (h *Handler) Config(w http.ResponseWriter, r *http.Request) {
 		},
 		Version:     h.version.Version,
 		StartedAtMS: h.startedAt.UnixMilli(),
-	})
+	}
 }
 
 func respondError(w http.ResponseWriter, status int, code, message string) {

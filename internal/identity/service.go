@@ -112,7 +112,22 @@ func (s *Service) buildUser(input UserInput, password string) (User, error) {
 	return cloneUser(User{Profile: Profile{Claims: claims, EmailVerified: input.EmailVerified, PhoneNumberVerified: input.PhoneNumberVerified, ID: id, Name: input.Name, Email: input.Email, Role: input.Role, Active: input.Active, CreatedAt: now, UpdatedAt: now}, PasswordHash: hash}), nil
 }
 
+// ValidateNewUser reports what Bootstrap would refuse about its input.
+func ValidateNewUser(name, email, password string) error {
+	if _, err := normalize(UserInput{Name: name, Email: email, Role: RoleAdmin}); err != nil {
+		return err
+	}
+	return ValidatePassword(password)
+}
+
+// Bootstrap creates the first administrator, from the command line.
 func (s *Service) Bootstrap(ctx context.Context, name, email, password string) (Profile, error) {
+	return s.BootstrapAs(ctx, AuditCommandLine(), name, email, password)
+}
+
+// BootstrapAs creates the first administrator, or returns ErrInitialized if
+// any user exists.
+func (s *Service) BootstrapAs(ctx context.Context, actor AuditParty, name, email, password string) (Profile, error) {
 	user, err := s.buildUser(UserInput{Name: name, Email: email, Role: RoleAdmin, Active: true}, password)
 	if err != nil {
 		return Profile{}, err
@@ -124,7 +139,7 @@ func (s *Service) Bootstrap(ctx context.Context, name, email, password string) (
 		if err := tx.SaveUser(user); err != nil {
 			return err
 		}
-		s.audit(ctx, tx, AuditCommandLine(), AuditUserCreate, AuditUser(user.Profile), "first administrator")
+		s.audit(ctx, tx, actor, AuditUserCreate, AuditUser(user.Profile), "first administrator")
 		return nil
 	})
 	return user.Profile, err

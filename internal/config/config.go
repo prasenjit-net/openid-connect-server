@@ -134,6 +134,8 @@ type ServerConfig struct {
 	// TrustedProxies are the CIDR ranges whose X-Forwarded-For header is
 	// believed. Empty means the header is always ignored.
 	TrustedProxies []string `mapstructure:"trustedProxies" yaml:"trustedProxies"`
+	// BrowserSetup offers a setup page while the server has no users.
+	BrowserSetup bool `mapstructure:"browserSetup" yaml:"browserSetup"`
 }
 
 type LoggingConfig struct {
@@ -194,6 +196,7 @@ func Default() Config {
 			WriteTimeout:    15 * time.Second,
 			IdleTimeout:     60 * time.Second,
 			ShutdownTimeout: 10 * time.Second,
+			BrowserSetup:    true,
 		},
 		Logging: LoggingConfig{
 			Level:  "info",
@@ -270,6 +273,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("server.writeTimeout", defaults.Server.WriteTimeout)
 	v.SetDefault("server.idleTimeout", defaults.Server.IdleTimeout)
 	v.SetDefault("server.shutdownTimeout", defaults.Server.ShutdownTimeout)
+	v.SetDefault("server.browserSetup", defaults.Server.BrowserSetup)
 	v.SetDefault("server.trustedProxies", []string{})
 	v.SetDefault("logging.level", defaults.Logging.Level)
 	v.SetDefault("logging.format", defaults.Logging.Format)
@@ -465,6 +469,8 @@ func InitProject(dir string, force bool) error {
 // the initialization command. Nil booleans leave the generated example at
 // its documented defaults; a configured OAuth resource is always enabled.
 type InitProjectOptions struct {
+	// OIDCEnabled turns OIDC on without any of the settings that imply it.
+	OIDCEnabled          *bool
 	RegistrationEnabled  *bool
 	RefreshTokensEnabled *bool
 	PasswordGrantEnabled *bool
@@ -472,11 +478,12 @@ type InitProjectOptions struct {
 }
 
 func (o InitProjectOptions) HasSelections() bool {
-	return o.RegistrationEnabled != nil || o.RefreshTokensEnabled != nil || o.PasswordGrantEnabled != nil || len(o.Resources) > 0
+	return o.OIDCEnabled != nil || o.RegistrationEnabled != nil || o.RefreshTokensEnabled != nil || o.PasswordGrantEnabled != nil || len(o.Resources) > 0
 }
 
 func (o InitProjectOptions) EnablesOIDC() bool {
-	return (o.RegistrationEnabled != nil && *o.RegistrationEnabled) ||
+	return (o.OIDCEnabled != nil && *o.OIDCEnabled) ||
+		(o.RegistrationEnabled != nil && *o.RegistrationEnabled) ||
 		(o.RefreshTokensEnabled != nil && *o.RefreshTokensEnabled) ||
 		(o.PasswordGrantEnabled != nil && *o.PasswordGrantEnabled) || len(o.Resources) > 0
 }
@@ -487,7 +494,7 @@ func InitProjectWithOptions(dir string, force bool, options InitProjectOptions) 
 	}
 
 	files := map[string]string{
-		filepath.Join(dir, "config.yaml"):  defaultConfigYAMLWithOptions(options),
+		filepath.Join(dir, "config.yaml"):  ConfigYAML(options),
 		filepath.Join(dir, ".env.example"): DefaultEnvExample,
 		filepath.Join(dir, ".env"):         DefaultEnvExample,
 	}
@@ -513,8 +520,9 @@ func InitProjectWithOptions(dir string, force bool, options InitProjectOptions) 
 	return nil
 }
 
-func defaultConfigYAMLWithOptions(options InitProjectOptions) string {
-	if options.RegistrationEnabled == nil && options.RefreshTokensEnabled == nil && options.PasswordGrantEnabled == nil && len(options.Resources) == 0 {
+// ConfigYAML returns a new config.yaml with the selected options.
+func ConfigYAML(options InitProjectOptions) string {
+	if !options.HasSelections() {
 		return DefaultConfigYAML
 	}
 	registration, refresh, password := false, false, false
@@ -561,6 +569,7 @@ server:
   writeTimeout: 15s
   idleTimeout: 60s
   shutdownTimeout: 10s
+  browserSetup: true # offer a setup page, protected by a code in the log, while there are no users
   # trustedProxies: [10.0.0.5/32] # reverse proxies that set X-Forwarded-For
 
 logging:

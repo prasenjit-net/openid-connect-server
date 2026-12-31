@@ -151,6 +151,9 @@ func AuditSystem() AuditParty { return AuditParty{Kind: "system", Name: "Server"
 // AuditCommandLine is whoever can run this program on the server.
 func AuditCommandLine() AuditParty { return AuditParty{Kind: "system", Name: "Command line"} }
 
+// AuditBrowserSetup is whoever completes the setup page of a new server.
+func AuditBrowserSetup() AuditParty { return AuditParty{Kind: "system", Name: "Browser setup"} }
+
 // AuditUserByID names a user when they still exist.
 func AuditUserByID(tx ReadTx, id string) AuditParty {
 	if u, err := tx.User(id); err == nil {
@@ -179,11 +182,11 @@ func (s *Service) AuditSignInFailure(ctx context.Context, user Profile, detail s
 	})
 }
 
-// AuditSigningKey records a key change made from the command line. Keys are
+// AuditSigningKey records a key change made while no user is involved. Keys are
 // files, so this cannot share a transaction with the change itself.
-func (s *Service) AuditSigningKey(ctx context.Context, action AuditAction, keyID string) error {
+func (s *Service) AuditSigningKey(ctx context.Context, actor AuditParty, action AuditAction, keyID string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		s.audit(ctx, tx, AuditCommandLine(), action, AuditParty{Kind: "signing_key", ID: keyID}, "")
+		s.audit(ctx, tx, actor, action, AuditParty{Kind: "signing_key", ID: keyID}, "")
 		return nil
 	})
 }
