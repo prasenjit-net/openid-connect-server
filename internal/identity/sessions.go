@@ -389,6 +389,12 @@ func (s *Service) EndSessions(ctx context.Context, hash, kind, id string, admin 
 	_, e := s.EndSessionsResult(ctx, hash, kind, id, admin, in)
 	return e
 }
+
+// NeedsPassword reports whether ending sessions of this kind requires the
+// user to confirm their password.
+func (in SessionLogoutRequest) NeedsPassword(kind string) bool {
+	return kind == "client-access" || kind == "user-sessions" || in.Scope == "all" || in.Scope == "other" || in.RevokeOffline
+}
 func (s *Service) EndSessionsResult(ctx context.Context, hash, kind, id string, admin bool, in SessionLogoutRequest) (string, error) {
 	operation, e := randomToken()
 	if e != nil {
@@ -403,7 +409,7 @@ func (s *Service) EndSessionsResult(ctx context.Context, hash, kind, id string, 
 func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin bool, in SessionLogoutRequest, operationID string) error {
 	// Verify expensive credentials before taking the write lock; recheck hash inside.
 	var checkedPassword string
-	if kind == "client-access" || kind == "user-sessions" || in.Scope == "all" || in.Scope == "other" || in.RevokeOffline {
+	if in.NeedsPassword(kind) {
 		err := s.store.Read(ctx, func(tx ReadTx) error {
 			p, e := s.principal(tx, hash, admin)
 			if e != nil {

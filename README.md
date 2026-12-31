@@ -319,7 +319,7 @@ PostgreSQL gains a `pending_registrations` table on the first start after upgrad
 - `admin` additionally manages users. Role, email, and status changes revoke the affected user's sessions. Deletion also revokes sessions.
 - Sessions expire after `auth.sessionTTL` (8 hours by default). Logout revokes the current session; password changes revoke all sessions, including the current one.
 - The browser receives an opaque `HttpOnly`, `SameSite=Lax` session cookie. The server stores only its SHA-256 digest. Authentication tokens are never placed in browser local storage.
-- Authenticated writes require `X-CSRF-Token`, obtained from the login/session response and held in browser memory. Writes accept JSON only and reject cross-site origins. Login attempts are throttled by remote IP and email, with bounded concurrent password checks.
+- Authenticated writes require `X-CSRF-Token`, obtained from the login/session response and held in browser memory. Writes accept JSON only and reject cross-site origins. Failed sign-ins are slowed down, with bounded concurrent password checks; see [Failed sign-ins](#failed-sign-ins).
 - The UI checks the session before rendering protected pages, guards admin routes, and clears private cached data after sign-out or session rejection. The API independently enforces authorization.
 
 | Endpoint | Access |
@@ -336,6 +336,23 @@ PostgreSQL gains a `pending_registrations` table on the first start after upgrad
 | `GET /api/admin/users/{id}`, `PUT /api/admin/users/{id}`, `DELETE /api/admin/users/{id}` | Admin |
 
 The API returns JSON errors with 401 for unauthenticated requests, 403 for unauthorized actions, and 409 for duplicate emails or removal of the last active admin.
+
+### Failed sign-ins
+
+Accounts are never locked. After repeated failures, the server asks for a wait that starts at 5 seconds and doubles with each further failure. Attempts during the wait get HTTP 429 with `Retry-After`, and do not extend it. Successful sign-ins do not count.
+
+| Failures counted for | Allowed before waiting | Longest wait | Forgotten |
+| --- | --- | --- | --- |
+| One account from one address | 5 | 15 minutes | 1 hour after the last failure, or on success |
+| One address, any account | 30 | 1 minute | 15 minutes after the first failure |
+| One account, any address | 50 | 1 minute | 1 hour after the first failure |
+
+- **Known browsers:** signing in sets an `HttpOnly` cookie, `ocs_known_browser`, that recognises the browser for that account for 90 days. A known browser is limited only by its own failures, so guesses made elsewhere cannot keep its user out. The cookie does not sign anyone in, and changing the password invalidates it. A browser remembers only the last account that signed in.
+- **New browsers:** while many addresses are guessing at an account, its owner may have to wait up to a minute at a time on a browser that has not signed in before.
+- **Privacy:** the limits and responses are the same whether or not the account exists.
+- **IPv6:** addresses in the same /64 network count as one.
+- **Reverse proxy:** all users share the proxy's address, because the server does not read forwarded addresses yet. Known browsers are not affected.
+- **Confirming a password** to end sessions has separate limits: 5 failures for each session and 50 for each account, with the same waits.
 
 ## Audit log
 
@@ -449,7 +466,7 @@ groups:
 
 The default `FileStore` stores users, salted Argon2id password hashes, sessions, and all OIDC/OAuth protocol state in `data/identity.json`. Writes use a synced temporary file and atomic rename; an OS file lock serializes transactions across server and CLI processes. Failed transactions leave the previous file intact. The [audit log](#audit-log) is kept beside it in `data/audit.jsonl`; back up and restore the two files together. The directory is mode 0700 and both files are mode 0600 on POSIX systems. The schema is versioned, and malformed/unsupported data fails closed. The data directory is ignored by Git and is never served as static content.
 
-Set `storage.dataDir` or pass `--data-dir /absolute/path`. Relative storage paths are resolved from the working directory (`--path` for `init`). Back up the directory as private application data. Login rate-limit counters are process-local and reset on restart; deployments with multiple replicas should use a shared database backend below along with a shared rate limiter.
+Set `storage.dataDir` or pass `--data-dir /absolute/path`. Relative storage paths are resolved from the working directory (`--path` for `init`). Back up the directory as private application data. Failed sign-in counters and other rate limits are process-local and reset on restart; deployments with multiple replicas should use a shared database backend below along with a shared rate limiter.
 
 ### PostgreSQL
 

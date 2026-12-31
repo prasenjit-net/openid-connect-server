@@ -29,8 +29,9 @@ type authHandler struct {
 	oidc    *oidc.Service
 	cfg     config.Config
 	logger  *slog.Logger
-	limiter *loginLimiter
-	slots   chan struct{}
+	// throttle limits failed sign-ins and password confirmations.
+	throttle *passwordThrottle
+	slots    chan struct{}
 	// metrics is nil when metrics are off.
 	metrics *metrics.Metrics
 	// mail is nil when email is not configured.
@@ -42,7 +43,10 @@ type authHandler struct {
 	registerConfirmLimiter *loginLimiter
 }
 
-const cookieName = identity.SessionCookieName
+const (
+	cookieName             = identity.SessionCookieName
+	knownBrowserCookieName = "ocs_known_browser"
+)
 
 func (h *authHandler) cookie(w http.ResponseWriter, token string, expires time.Time) {
 	age := int(time.Until(expires).Seconds())
@@ -52,6 +56,29 @@ func (h *authHandler) cookie(w http.ResponseWriter, token string, expires time.T
 	}
 	http.SetCookie(w, &http.Cookie{ // NOSONAR: config.Load forces Secure for HTTPS and non-development/test environments; HTTP development is intentional.
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: h.cfg.Auth.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: age, Expires: expires})
+}
+
+// knownBrowserCookie outlives the session, so signing out keeps the browser
+// recognised.
+func (h *authHandler) knownBrowserCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{ // NOSONAR: Secure follows the same configuration as the session cookie.
+		Name: knownBrowserCookieName, Value: token, Path: "/api/auth", HttpOnly: true, Secure: h.cfg.Auth.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: int(identity.KnownBrowserTTL.Seconds())})
+}
+
+// knownBrowser returns the request's token if it is valid for the account.
+func (h *authHandler) knownBrowser(r *http.Request, email string) string {
+	c, err := r.Cookie(knownBrowserCookieName)
+	if err != nil {
+		return ""
+	}
+	known, err := h.service.KnownBrowser(r.Context(), email, c.Value)
+	if err != nil {
+		h.logger.Error("could not check for a known browser", "error", err)
+	}
+	if !known {
+		return ""
+	}
+	return c.Value
 }
 func requestHash(r *http.Request) string {
 	c, err := r.Cookie(cookieName)
@@ -168,11 +195,6 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if !h.limiter.allow(clientIP(r), strings.ToLower(strings.TrimSpace(input.Email))) {
-		w.Header().Set("Retry-After", "900")
-		respondError(w, 429, "RATE_LIMITED", "Too many sign-in attempts. Try again in 15 minutes.")
-		return
-	}
 	select {
 	case h.slots <- struct{}{}:
 		defer func() { <-h.slots }()
@@ -180,7 +202,14 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 		respondError(w, 429, "RATE_LIMITED", "Sign-in is busy. Try again shortly.")
 		return
 	}
-	h.signIn(w, r, input.Email, input.Password, http.StatusOK)
+	// The same limits apply whether or not the account exists.
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	wait, finish := h.throttle.begin(signInKeys(clientIP(r), email, h.knownBrowser(r, email))...)
+	if wait > 0 {
+		respondThrottled(w, wait, "Too many failed sign-in attempts.")
+		return
+	}
+	finish(h.signIn(w, r, email, input.Password, http.StatusOK))
 }
 func (h *authHandler) session(w http.ResponseWriter, r *http.Request) {
 	if time.Since(current(r).Session.LastSeenAt) > time.Minute {
@@ -291,7 +320,7 @@ type limitEntry struct {
 	expires time.Time
 }
 
-// loginLimiter counts attempts per address and per account (or other secret
+// loginLimiter counts requests per address and per account (or other secret
 // key) in 15-minute windows.
 type loginLimiter struct {
 	mu         sync.Mutex

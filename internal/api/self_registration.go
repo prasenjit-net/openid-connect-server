@@ -44,7 +44,7 @@ func (h *authHandler) register(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.logger.Info("user registered", "user_id", user.ID, "email_verified", false)
-		h.signIn(w, r, user.Email, in.Password, http.StatusCreated)
+		_ = h.signIn(w, r, user.Email, in.Password, http.StatusCreated)
 		return
 	}
 	pending, err := h.service.PrepareRegistration(r.Context(), in.Name, in.Email, in.Password, accountmail.ConfirmationTTL)
@@ -84,7 +84,7 @@ func (h *authHandler) confirmRegistration(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.logger.Info("user registered", "user_id", user.ID, "email_verified", true)
-	h.signIn(w, r, user.Email, in.Password, http.StatusCreated)
+	_ = h.signIn(w, r, user.Email, in.Password, http.StatusCreated)
 }
 
 func (h *authHandler) registrationFailure(w http.ResponseWriter, err error) {
@@ -102,8 +102,9 @@ func (h *authHandler) registrationFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// signIn starts a session and responds with it.
-func (h *authHandler) signIn(w http.ResponseWriter, r *http.Request, email, password string, status int) {
+// signIn starts a session and responds with it. The response is already written
+// when it returns an error.
+func (h *authHandler) signIn(w http.ResponseWriter, r *http.Request, email, password string, status int) error {
 	result, err := h.service.Login(r.Context(), email, password, requestHash(r))
 	switch {
 	case err == nil:
@@ -115,11 +116,13 @@ func (h *authHandler) signIn(w http.ResponseWriter, r *http.Request, email, pass
 	}
 	if err != nil {
 		h.failure(w, err)
-		return
+		return err
 	}
 	_ = h.service.ObserveSession(r.Context(), result.Session.Hash, r.UserAgent())
 	h.cookie(w, result.Token, result.Session.ExpiresAt)
+	h.knownBrowserCookie(w, result.KnownBrowser)
 	respondJSON(w, status, sessionResponse(result.Principal))
+	return nil
 }
 
 // extendSignInRequest keeps the application sign-in that redirect continues, if

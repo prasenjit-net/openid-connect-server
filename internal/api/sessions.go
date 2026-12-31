@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
@@ -35,13 +36,26 @@ func (h *authHandler) sessionActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	respondJSON(w, 200, result)
 }
+
+// endSessions limits incorrect confirmation passwords. It returns false if it
+// refused the request and responded. Requests that need no password are not
+// limited, and must not clear earlier failures by succeeding.
+func (h *authHandler) endSessions(w http.ResponseWriter, r *http.Request, kind string, admin bool, in identity.SessionLogoutRequest) (string, bool, error) {
+	finish := func(error) {}
+	if in.NeedsPassword(kind) {
+		var wait time.Duration
+		if wait, finish = h.throttle.begin(confirmKeys(current(r))...); wait > 0 {
+			respondThrottled(w, wait, "Too many incorrect passwords.")
+			return "", false, nil
+		}
+	}
+	id, err := h.service.EndSessionsResult(r.Context(), current(r).Session.Hash, kind, chi.URLParam(r, "id"), admin, in)
+	finish(err)
+	return id, true, err
+}
 func (h *authHandler) endSession(w http.ResponseWriter, r *http.Request) {
 	var in identity.SessionLogoutRequest
 	if !decode(w, r, &in) {
-		return
-	}
-	if !h.limiter.allow("session-logout:"+current(r).User.ID, current(r).User.ID) {
-		respondError(w, 429, "RATE_LIMITED", "Too many logout attempts. Try again later.")
 		return
 	}
 	select {
@@ -65,7 +79,10 @@ func (h *authHandler) endSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	admin := strings.Contains(r.URL.Path, "/admin/")
-	operationID, e := h.service.EndSessionsResult(r.Context(), current(r).Session.Hash, kind, chi.URLParam(r, "id"), admin, in)
+	operationID, ok, e := h.endSessions(w, r, kind, admin, in)
+	if !ok {
+		return
+	}
 	if e != nil {
 		if errors.Is(e, identity.ErrCredentials) {
 			respondError(w, 403, "INVALID_PASSWORD", "The confirmation password is incorrect.")
@@ -118,7 +135,10 @@ func (h *authHandler) retryLogoutDelivery(w http.ResponseWriter, r *http.Request
 	if !decode(w, r, &in) {
 		return
 	}
-	id, e := h.service.EndSessionsResult(r.Context(), current(r).Session.Hash, "logout-events", chi.URLParam(r, "id"), true, in)
+	id, ok, e := h.endSessions(w, r, "logout-events", true, in)
+	if !ok {
+		return
+	}
 	if e != nil {
 		h.failure(w, e)
 		return

@@ -29,6 +29,8 @@ type Principal struct {
 type LoginResult struct {
 	Principal
 	Token string
+	// KnownBrowser lets the browser be recognised by Service.KnownBrowser.
+	KnownBrowser string
 }
 type UserInput struct {
 	*Claims
@@ -185,8 +187,12 @@ func (s *Service) Login(ctx context.Context, email, password, oldHash string) (L
 	if err != nil {
 		return LoginResult{}, err
 	}
+	knownBrowser, err := s.newKnownBrowserToken(found)
+	if err != nil {
+		return LoginResult{}, err
+	}
 	now := s.now().UTC()
-	result := LoginResult{Token: token, Principal: Principal{User: found.Profile, Session: Session{ID: id, CreatedAt: now, LastSeenAt: now, Hash: SessionHash(token), UserID: found.ID, CSRF: csrf, ExpiresAt: now.Add(s.ttl), AuthTime: now}}}
+	result := LoginResult{Token: token, KnownBrowser: knownBrowser, Principal: Principal{User: found.Profile, Session: Session{ID: id, CreatedAt: now, LastSeenAt: now, Hash: SessionHash(token), UserID: found.ID, CSRF: csrf, ExpiresAt: now.Add(s.ttl), AuthTime: now}}}
 	err = s.store.Write(ctx, func(tx Tx) error {
 		current, err := tx.User(found.ID)
 		if err != nil || !current.Active || current.PasswordHash != found.PasswordHash || current.Email != found.Email {

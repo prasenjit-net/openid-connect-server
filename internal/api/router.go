@@ -21,7 +21,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	h := NewHandler(cfg, build)
-	auth := &authHandler{service: service, oidc: oidcService, cfg: cfg, logger: logger, mail: mail, metrics: recorder, limiter: newLimiter(30, 10), resetLimiter: newLimiter(20, 3), resetConfirmLimiter: newLimiter(30, 10), adminResetLimiter: newLimiter(100, 3), registerLimiter: newLimiter(20, 5), registerConfirmLimiter: newLimiter(30, 10), slots: make(chan struct{}, 4)}
+	auth := &authHandler{service: service, oidc: oidcService, cfg: cfg, logger: logger, mail: mail, metrics: recorder, throttle: newPasswordThrottle(), resetLimiter: newLimiter(20, 3), resetConfirmLimiter: newLimiter(30, 10), adminResetLimiter: newLimiter(100, 3), registerLimiter: newLimiter(20, 5), registerConfirmLimiter: newLimiter(30, 10), slots: make(chan struct{}, 4)}
 	r.Use(auth.safety)
 	// Each API group owns its authorization boundary.
 	r.Route("/public", func(r chi.Router) {
