@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+import { refreshActivity } from "../lib/activity";
 import { api } from "../lib/api";
 import { browserName } from "../lib/browser";
 import type { SessionApp, SessionRecord } from "../lib/sessions";
@@ -9,8 +10,9 @@ import PasswordField from "./PasswordField";
 
 /** What to end: a session, one app in it, all sessions of a person, your own others or all of them, or an app's access to you. */
 export type SessionAction =
-  | { what: "session" | "person"; session: SessionRecord }
+  | { what: "session"; session: SessionRecord }
   | { what: "app"; session: SessionRecord; app: SessionApp }
+  | { what: "person"; userId: string; userName: string }
   | { what: "others" | "everywhere" }
   | { what: "access"; app: SessionApp };
 
@@ -39,7 +41,7 @@ function question(action: SessionAction, admin: boolean): Question {
         confirm: "Sign out",
       };
     }
-    case "person": return { title: `Sign out ${action.session.userName} everywhere?`, text: "Ends their sessions in every browser.", offline: "Also end the offline access of all their apps", confirm: "Sign out everywhere", password: true };
+    case "person": return { title: `Sign out ${action.userName} everywhere?`, text: "Ends their sessions in every browser.", offline: "Also end the offline access of all their apps", confirm: "Sign out everywhere", password: true };
     case "others": return { title: "Sign out of all other browsers?", text: "You stay signed in here.", offline: "Also end the offline access of all your apps", confirm: "Sign out others", password: true };
     case "everywhere": return { title: "Sign out everywhere?", text: "Ends your sessions in every browser, this one too.", offline: "Also end the offline access of all your apps", confirm: "Sign out everywhere", password: true };
     case "access": {
@@ -63,19 +65,19 @@ export default function SessionDialog({ action, admin, onClose }: { action: Sess
       switch (action.what) {
         case "session": return api.endSession("op-sessions", action.session.id, admin, input);
         case "app": return api.endSession("app-sessions", action.app.id, admin, input);
-        case "person": return api.endUserSessions(action.session.userId, password, offline);
+        case "person": return api.endUserSessions(action.userId, password, offline);
         case "access": return api.revokeAppAccess(action.app.clientId, password);
         default: return api.endSession("op-sessions", "", false, { ...input, scope: action.what === "others" ? "other" : "all" });
       }
     },
     onSuccess: async (result) => {
-      const endsThis = action.what === "everywhere" || (action.what === "session" && action.session.current) || (action.what === "person" && action.session.userId === auth.user?.id);
+      const endsThis = action.what === "everywhere" || (action.what === "session" && action.session.current) || (action.what === "person" && action.userId === auth.user?.id);
       onClose();
       if (result.continueTo || endsThis) auth.forget();
       if (result.continueTo) window.location.assign(result.continueTo); // tells apps through this browser
       if (result.continueTo || endsThis) return;
       push("success", action.what === "access" ? "Access ended." : "Signed out.");
-      await Promise.all([["session-activity"], ["activity"], ["activity-overview"]].map((queryKey) => cache.invalidateQueries({ queryKey })));
+      await refreshActivity(cache);
     },
   });
   return <dialog ref={dialog} aria-labelledby="session-dialog" className="modal max-w-lg" onClose={onClose}>

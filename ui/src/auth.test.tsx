@@ -25,6 +25,8 @@ beforeEach(() => {
   vi.spyOn(api, "session").mockResolvedValue(session(admin));
   vi.spyOn(api, "user").mockResolvedValue(regular);
   vi.spyOn(api, "users").mockResolvedValue({ users: [admin, regular], total: 2, page: 1, pageSize: 10 });
+  vi.spyOn(api, "access").mockResolvedValue({ access: [], total: 0, page: 1, pageSize: 10, refreshEnabled: true });
+  vi.spyOn(api, "sessions").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
 });
 
 describe("authentication UI", () => {

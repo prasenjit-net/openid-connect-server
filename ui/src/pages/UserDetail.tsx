@@ -2,7 +2,9 @@ import { UserOAuthPermissions } from "../components/OAuthPermissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
+import AccessCard from "../components/AccessCard";
 import Banner from "../components/Banner";
+import OpenSessionsCard from "../components/OpenSessionsCard";
 import PageTitle from "../components/PageTitle";
 import Seal from "../components/Seal";
 import SendPasswordReset from "../components/SendPasswordReset";
@@ -10,6 +12,7 @@ import UserEditor from "../components/UserEditor";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { useUserSearch } from "../context/UserSearchContext";
+import { refreshActivity } from "../lib/activity";
 import { api, type UserInput } from "../lib/api";
 import { passportLine } from "../lib/format";
 
@@ -30,6 +33,7 @@ export default function UserDetailPage() {
     client.setQueryData(["user", userId], saved);
     updateResult(saved);
     push("success", "User updated.");
+    void refreshActivity(client);
     await auth.refresh();
   };
   const remove = async () => {
@@ -52,13 +56,14 @@ export default function UserDetailPage() {
     {!query.data && <PageTitle>User</PageTitle>}
     {query.isPending ? <div role="status" className="card flex items-center gap-3"><div className="spinner" />Loading user…</div> : query.isError ? <section className="card" role="alert"><p className="mb-3 text-sm text-err">{query.error.message}</p><button className="btn btn-secondary" onClick={() => void query.refetch()}>Retry</button></section> : <>
       <Banner seal={<Seal id={query.data.id} name={query.data.name} kind="person" size={112} />} title={query.data.name}
-        actions={<Link className="btn btn-secondary" to="/activity/sessions" search={{ q: userId }}>View sessions</Link>}
+        actions={<Link className="btn btn-secondary" to="/audit" search={{ q: userId }}>View audit log</Link>}
         foot={<p aria-hidden="true" className="mt-6 overflow-hidden border-t border-line-strong pt-3.5 font-mono text-sm font-semibold tracking-widest whitespace-nowrap sm:text-base">{passportLine(query.data.name, query.data.sub ?? query.data.id)}</p>}>
         <dl className="grid max-w-3xl gap-x-8 gap-y-3 sm:grid-cols-3">
           {([["Email", `${query.data.email}${query.data.email_verified ? "" : " (not verified)"}`], ["Role", query.data.role === "admin" ? "Admin" : "User"], ["Status", query.data.active ? "Active" : "Disabled"], ["Account created", new Date(query.data.createdAt).toLocaleString()], ["Last changed", new Date(query.data.updatedAt).toLocaleString()], ["Subject", query.data.sub ?? query.data.id]] as const).map(([label, value]) =>
             <div key={label} className="min-w-0"><dt className="text-sm text-ink-muted">{label}</dt><dd className="font-semibold break-all">{value}</dd></div>)}
         </dl>
       </Banner>
+      <div className="grid items-start gap-5 lg:grid-cols-2"><AccessCard about="person" id={userId} /><OpenSessionsCard user={query.data} /></div>
       <UserEditor key={query.data.id} user={query.data} onSave={save} onCancel={() => { void navigate({ to: "/users" }); }} />
       <UserOAuthPermissions id={userId} />
       {auth.user?.id !== userId && <SendPasswordReset user={query.data} />}

@@ -8,13 +8,14 @@ import { mockRelyingParty } from "../fixtures/relying-party";
 test.describe("admin activity monitoring and revocation", () => {
   let admin: AdminClient;
   let client: ClientView;
+  let user: { id: string };
   const clientName = `Activity Revocation RP ${RUN_ID}`;
   const userEmail = `activity-revocation-user-${RUN_ID}@example.test`;
   const userPassword = "a very real end user password";
 
   test.beforeAll(async () => {
     admin = await AdminClient.create();
-    await admin.createUser({ name: "Activity Revocation User", email: userEmail, password: userPassword });
+    user = await admin.createUser({ name: "Activity Revocation User", email: userEmail, password: userPassword });
     client = await admin.createClient({
       client_name: clientName,
       redirect_uris: [RELYING_PARTY_REDIRECT_URI],
@@ -72,8 +73,12 @@ test.describe("admin activity monitoring and revocation", () => {
     const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
     try {
       const console = await context.newPage();
-      await console.goto(`${BASE_URL}/activity/access`);
-      await console.getByLabel("Search access").fill(`${clientName} ${userEmail}`);
+      // The app says who has access, and the person where they are signed in and what they can use.
+      await console.goto(`${BASE_URL}/clients/${client.client_id}?tab=access`);
+      await expect(console.getByRole("region", { name: "Who has access" }).getByRole("link", { name: /^Activity Revocation User/ })).toBeVisible();
+      await console.goto(`${BASE_URL}/users/${user.id}`);
+      await expect(console.getByRole("region", { name: "Signed in with" }).getByRole("link", { name: new RegExp(clientName) }).first()).toBeVisible();
+      await console.getByRole("region", { name: "Has access to" }).getByRole("link", { name: new RegExp(`^${clientName}`) }).click();
       const access = console.getByRole("region", { name: `Activity Revocation User to ${clientName}` });
       await expect(access.getByRole("definition").first()).toContainText("has access");
       await access.getByRole("button", { name: "End all access" }).click();

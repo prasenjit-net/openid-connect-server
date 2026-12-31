@@ -1,11 +1,14 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useConfig } from "../context/ConfigContext";
 import { useToast } from "../context/ToastContext";
+import { refreshActivity } from "../lib/activity";
 import { api, type User } from "../lib/api";
 
 export default function SendPasswordReset({ user }: { user: User }) {
   const { ui } = useConfig();
   const { push } = useToast();
+  const cache = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -16,6 +19,7 @@ export default function SendPasswordReset({ user }: { user: User }) {
     try {
       await api.sendPasswordReset(user.id);
       setConfirming(false);
+      void refreshActivity(cache);
       push("success", `${user.name} was signed out. A reset link is being emailed to ${user.email}.`);
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to send a password reset."); }
     finally { setBusy(false); }

@@ -23,7 +23,7 @@ export interface OIDCClient extends ClientMetadata {
 export interface ClientResult extends OIDCClient { client_secret?: string; }
 export interface ClientList { clients: OIDCClient[]; total: number; page: number; pageSize: number; }
 
-export const clientTabs = ["connect", "setup", "permissions", "credentials"] as const;
+export const clientTabs = ["connect", "setup", "permissions", "credentials", "access"] as const;
 export type ClientTab = typeof clientTabs[number];
 
 /** What an administrator would call this kind of app. */

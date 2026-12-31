@@ -3,6 +3,7 @@ import ClientRegistrationAccess from "../components/ClientRegistrationAccess";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import AccessCard from "../components/AccessCard";
 import Badge from "../components/Badge";
 import Banner from "../components/Banner";
 import ClientConnect from "../components/ClientConnect";
@@ -12,6 +13,7 @@ import Seal from "../components/Seal";
 import ClientEditor from "../components/ClientEditor";
 import { useClientSearch } from "../context/ClientSearchContext";
 import { useToast } from "../context/ToastContext";
+import { refreshActivity } from "../lib/activity";
 import { api } from "../lib/api";
 import { clientKind, clientTabs, type ClientTab, type ClientMetadata, type ClientResult } from "../lib/clients";
 
@@ -32,6 +34,7 @@ export default function ClientDetailPage() {
   updateResult(client);
   if (client_secret) setSecret({ id: clientId, value: client_secret });
   else if (!client.has_client_secret) setSecret(null);
+  void refreshActivity(cache);
  };
  const save = async (input: ClientMetadata) => { accept(await api.updateClient(clientId,input)); push("success","Client updated."); };
  const confirm = async () => {
@@ -92,6 +95,7 @@ export default function ClientDetailPage() {
    </section>
    <ClientRegistrationAccess clientId={clientId} active={data.registration_token_active === true} onChanged={(active) => cache.setQueryData(["client", clientId], { ...data, registration_token_active: active })} />
   </div></Panel>
+  <Panel key={`access-${clientId}`} shown={tab === "access"}><AccessCard about="app" id={clientId} /></Panel>
  </>;
 }
 

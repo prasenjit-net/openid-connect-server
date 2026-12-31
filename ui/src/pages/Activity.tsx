@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { api, ApiError } from "../lib/api";
-import { activityLabels, countKinds, type ActivityKind, type ActivityRecord } from "../lib/activity";
+import { activityLabels, countKinds, refreshActivity, type ActivityKind, type ActivityRecord } from "../lib/activity";
 import ActivityTable from "../components/ActivityTable";
 import { useToast } from "../context/ToastContext";
 import { useFilterDraft } from "../hooks/useFilterDraft";
@@ -29,13 +29,10 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
     const preview = useQuery({ queryKey: ["activity", "preview", selected?.kind, selected?.id], queryFn: ({ signal }) => api.previewRevocation(selected!.kind, selected!.id, signal), enabled: !!selected, staleTime: 0, gcTime: 0, retry: false });
     const revoke = useMutation({
         mutationFn: (record: ActivityRecord) => api.revokeActivity(record.kind, record.id), onError: error => {
-            if (error instanceof ApiError && error.code === "ACTIVITY_NOT_ACTIVE") {
-                void client.invalidateQueries({ queryKey: ["activity"] });
-                void client.invalidateQueries({ queryKey: ["activity-overview"] });
-            }
+            if (error instanceof ApiError && error.code === "ACTIVITY_NOT_ACTIVE") void refreshActivity(client);
         }, onSuccess: async () => {
             setSelected(null); push("success", "Revocation completed.");
-            await Promise.all([client.invalidateQueries({ queryKey: ["activity"] }), client.invalidateQueries({ queryKey: ["activity-overview"] })]);
+            await refreshActivity(client);
         }
     });
     const renewedBy = selected ? preview.data?.renewedBy : undefined;

@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshActivity } from "../lib/activity";
 import { api } from "../lib/api";
 import type { OAuthPolicy, OAuthAccess, OAuthSettings } from "../lib/oauth";
 import { useToast } from "../context/ToastContext";
@@ -21,7 +22,7 @@ export function ClientOAuthPermissions({ id, grants, confidential }: { id: strin
 function ClientPolicyForm({ id, initial, settings, grants, confidential }: { id: string; initial: OAuthPolicy; settings: OAuthSettings; grants: string[]; confidential: boolean }) {
     const [policy, setPolicy] = useState<OAuthPolicy>(() => ({ ...initial, grants: initial.grants ?? [], resources: initial.resources ?? {}, introspectionAudiences: initial.introspectionAudiences ?? [] })); const cache = useQueryClient();
     const update = (patch: Partial<OAuthPolicy>) => setPolicy(p => ({ ...p, ...patch }));
-    return <SaveForm label="Save OAuth permissions" save={async () => { const saved = await api.saveOAuthPolicy(id, policy); cache.setQueryData(["oauth-policy", id], saved); void cache.invalidateQueries({ queryKey: ["activity"] }); void cache.invalidateQueries({ queryKey: ["activity-overview"] }); }}>
+    return <SaveForm label="Save OAuth permissions" save={async () => { const saved = await api.saveOAuthPolicy(id, policy); cache.setQueryData(["oauth-policy", id], saved); void refreshActivity(cache); }}>
         <fieldset className="form-section"><legend className="form-section-title">Grant permissions</legend><p className="form-section-description">Register a grant in the client settings before enabling it here.</p>
             <Check label="Client credentials — machine access" disabled={!confidential || !grants.includes("client_credentials")} checked={policy.grants.includes("client_credentials")} onChange={v => update({ grants: toggle(policy.grants, "client_credentials", v) })} />
             <Check label="Refresh tokens — offline access after explicit consent" disabled={!settings.refreshTokensEnabled || !grants.includes("refresh_token") || !grants.includes("authorization_code")} checked={policy.refreshEnabled} onChange={v => update({ refreshEnabled: v, grants: toggle(policy.grants, "refresh_token", v) })} />
@@ -43,7 +44,7 @@ export function UserOAuthPermissions({ id }: { id: string }) {
 }
 function UserAccessForm({ id, initial, settings }: { id: string; initial: OAuthAccess; settings: OAuthSettings }) {
     const [access, setAccess] = useState(initial); const cache = useQueryClient();
-    return <SaveForm label="Save resource access" save={async () => { const saved = await api.saveOAuthAccess(id, access); cache.setQueryData(["oauth-access", id], saved); void cache.invalidateQueries({ queryKey: ["activity"] }); void cache.invalidateQueries({ queryKey: ["activity-overview"] }); }}>
+    return <SaveForm label="Save resource access" save={async () => { const saved = await api.saveOAuthAccess(id, access); cache.setQueryData(["oauth-access", id], saved); void refreshActivity(cache); }}>
         {!settings.resources.length && <p className="text-sm text-ink-muted">No API resources configured.</p>}
         {settings.resources.map(r => <fieldset key={r.audience} className="form-section"><legend className="form-section-title break-all">{r.audience}{!r.enabled && " (disabled)"}</legend><div className="grid gap-3 sm:grid-cols-2">{r.scopes.map(sc => <Check key={sc} label={sc} checked={(access[r.audience] ?? []).includes(sc)} onChange={v => setAccess(a => ({ ...a, [r.audience]: toggle(a[r.audience] ?? [], sc, v) }))} />)}</div></fieldset>)}
     </SaveForm>;

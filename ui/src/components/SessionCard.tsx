@@ -42,7 +42,7 @@ export default function SessionCard({ session, admin, onAction, onRetry }: Props
       </div>
       <div className="flex flex-wrap gap-2">
         {session.status === "active" && action("Sign out", { what: "session", session })}
-        {admin && session.userName && action("Sign out everywhere", { what: "person", session })}
+        {admin && session.userName && action("Sign out everywhere", { what: "person", userId: session.userId, userName: session.userName })}
       </div>
     </div>
     <ul className={admin ? "mt-3 sm:ml-14" : "mt-3"} aria-label="Apps">
