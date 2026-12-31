@@ -15,7 +15,7 @@ test("regular users cannot see administrative OAuth controls or edit their own r
     expect((await page.request.get(path)).status()).toBe(403);
   }
   expect((await page.request.put(`/api/admin/users/${user.id}/oauth-access`, { headers: { "X-CSRF-Token": session.csrfToken }, data: {} })).status()).toBe(403);
-  for (const path of [`/clients/${client.client_id}`, `/users/${user.id}`, "/activity/refresh"]) {
+  for (const path of [`/clients/${client.client_id}`, `/users/${user.id}`, "/activity/records"]) {
     await page.goto(path); await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
   }
   await page.goto("/profile"); await expect(page.getByRole("button", { name: "Configure resource access" })).toHaveCount(0);

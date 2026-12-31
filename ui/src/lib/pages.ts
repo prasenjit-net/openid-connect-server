@@ -1,8 +1,7 @@
 import type { ReactElement } from "react";
-import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconShield, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
-import { activityKinds, activityLabels, type ActivityKind } from "./activity";
+import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
 
-type ActivityPath = `/activity/${"access" | "sessions" | "sign-in-requests" | ActivityKind | "initial-access-tokens"}`;
+type ActivityPath = `/activity/${"access" | "sessions" | "sign-in-requests" | "records" | "initial-access-tokens"}`;
 
 export interface NavPage {
   to: "/" | "/clients" | "/users" | "/audit" | "/metadata" | "/settings" | "/sessions" | "/profile" | ActivityPath;
@@ -22,20 +21,12 @@ export interface NavGroup {
   pages: NavPage[];
 }
 
-const activityIcons: Record<ActivityKind, NavPage["icon"]> = {
-  transactions: IconActivity,
-  codes: IconFileText,
-  tokens: IconKey,
-  consents: IconShield,
-  refresh: IconClock,
-};
-
 export const activityPages: NavPage[] = [
   { to: "/activity/access", label: "Access", icon: IconUser },
   { to: "/activity/sessions", label: "Sessions", icon: IconMonitor },
   { to: "/activity/sign-in-requests", label: "Sign-in requests", icon: IconCheckCircle },
-  ...activityKinds.map((kind): NavPage => ({ to: `/activity/${kind}`, label: activityLabels[kind], icon: activityIcons[kind] })),
-  { to: "/activity/initial-access-tokens", label: "Initial access tokens", icon: IconLayers },
+  { to: "/activity/records", label: "All records", icon: IconLayers },
+  { to: "/activity/initial-access-tokens", label: "Initial access tokens", icon: IconKey },
 ];
 
 /** The pages in the sidebar and in search. */

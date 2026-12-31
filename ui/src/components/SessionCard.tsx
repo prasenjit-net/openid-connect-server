@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { activityDate } from "../lib/activity";
 import { browserName } from "../lib/browser";
 import { timeAgo } from "../lib/format";
 import { channelLabels, noticeProblem, noticeText, outcomes, type LogoutNotice, type SessionApp, type SessionRecord } from "../lib/sessions";
 import Badge from "./Badge";
+import Detail from "./Detail";
 import Seal from "./Seal";
 import type { SessionAction } from "./SessionDialog";
 import SessionEnd from "./SessionEnd";
@@ -56,7 +56,7 @@ export default function SessionCard({ session, admin, onAction, onRetry }: Props
         </div>
       </li>)}
     </ul>
-    <Details session={session} apps={apps} className={admin ? "sm:ml-14" : ""} />
+    <Details session={session} apps={apps} admin={admin} className={admin ? "sm:ml-14" : ""} />
   </li>;
 }
 
@@ -78,19 +78,19 @@ function AppState({ app, session, onRetry }: { app: SessionApp; session: Session
   </div>;
 }
 
-function Details({ session, apps, className }: { session: SessionRecord; apps: SessionApp[]; className: string }) {
-  const row = (label: string, value: ReactNode, key?: string) => <div key={key} className="grid gap-x-6 border-t border-line py-2 sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="font-semibold">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>;
+function Details({ session, apps, admin, className }: { session: SessionRecord; apps: SessionApp[]; admin: boolean; className: string }) {
   return <details className={`mt-1 text-sm text-ink-muted ${className}`}>
     <summary className="w-fit cursor-pointer py-1">Details</summary>
     <dl>
-      {row("Session ID", session.id)}
-      {session.device && row("Browser", session.device)}
-      {apps.map((app) => row(appName(app), <>
+      <Detail label="Session ID">{session.id}</Detail>
+      {session.device && <Detail label="Browser">{session.device}</Detail>}
+      {admin && <Detail label="Records"><Link to="/activity/records" search={{ q: session.id }} className="link">Requests and tokens of this session</Link></Detail>}
+      {apps.map((app) => <Detail key={app.id} label={appName(app)}>
         Session with the app: {app.id}
         {app.notices.map((notice) => channelLabels[notice.channel] && <p key={notice.id}>{noticeText(notice, true)} ({activityDate(notice.at)}{!!notice.attempts && `, ${attempts(notice.attempts)}`})
           {notice.history?.map((attempt, index) => <span key={index} className="block">{activityDate(attempt.at)}: {noticeProblem(attempt) ?? "The app confirmed"}</span>)}
         </p>)}
-      </>, app.id))}
+      </Detail>)}
     </dl>
   </details>;
 }

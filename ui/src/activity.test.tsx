@@ -29,6 +29,8 @@ const ended: Access = { ...access, active: false, sessions: 0, session: { ...acc
 const listOf = (...access: Access[]) => ({ access, total: access.length, page: 1, pageSize: 10, refreshEnabled: true });
 /** The details of the chosen access, as "label: text". */
 const facts = () => screen.getAllByRole("term").map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+/** Waits until the last request for records has these filters, and no others. */
+const askedFor = (filters: object) => waitFor(() => expect(api.records).toHaveBeenLastCalledWith({ kind: "", q: "", status: "", grantType: "", audience: "", page: 1, ...filters }, expect.any(AbortSignal)));
 function setup(path: string) {
  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
  const testRouter = createRouter({ routeTree: router.routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
@@ -37,7 +39,7 @@ function setup(path: string) {
 }
 beforeEach(() => {
  vi.spyOn(api, "session").mockResolvedValue({ user: admin, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
- vi.spyOn(api, "activity").mockImplementation(async (kind, params) => ({ records: [{ ...record, kind }], total: 11, page: params.page, pageSize: 10 }));
+ vi.spyOn(api, "records").mockImplementation(async ({ kind, page }) => ({ records: [{ ...record, kind: kind || "tokens" }], total: 11, page, pageSize: 10 }));
  vi.spyOn(api, "activityOverview").mockResolvedValue(overview);
  vi.spyOn(api, "revokeActivity").mockResolvedValue(undefined);
  vi.spyOn(api, "previewRevocation").mockImplementation(async (kind, id) => ({ ends: [{ ...record, kind: kind as ActivityRecord["kind"], id }], appSessions: 0 }));
@@ -52,7 +54,7 @@ describe("admin activity monitoring", () => {
   vi.mocked(api.session).mockResolvedValue({ user: { ...admin, role: "user" }, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
   setup(path);
   expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
-  for (const call of [request, sessions, tokens, api.activity, api.access, api.activityOverview]) expect(call).not.toHaveBeenCalled();
+  for (const call of [request, sessions, tokens, api.records, api.access, api.activityOverview]) expect(call).not.toHaveBeenCalled();
   expect(within(screen.getByRole("navigation")).queryByRole("button", { name: "Activity" })).not.toBeInTheDocument();
   expect(within(screen.getByRole("navigation")).getAllByRole("link")).toHaveLength(2);
  });
@@ -71,28 +73,75 @@ describe("admin activity monitoring", () => {
   expect(screen.getByText("Nothing right now.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("link", { name: /8 live access tokens/ }));
   expect(await screen.findByLabelText("Status")).toHaveValue("active");
-  expect(api.activity).toHaveBeenCalledWith("tokens", { q: "", status: "active", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal));
+  expect(api.records).toHaveBeenCalledWith({ kind: "tokens", q: "", status: "active", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal));
  });
- it("keeps the filters of a list in the address, so that Back and shared links show the same records", async () => {
-  const { testRouter: { history } } = setup("/activity/tokens?q=42&grantType=client_credentials&page=2");
-  const asked = (filters: object) => waitFor(() => expect(api.activity).toHaveBeenLastCalledWith("tokens", { q: "", status: "", grantType: "", audience: "", page: 1, ...filters }, expect.any(AbortSignal)));
-  await asked({ q: "42", grantType: "client_credentials", page: 2 });
-  const search = await screen.findByLabelText("Search activity");
+ it("keeps the filters of the records in the address, so that Back and shared links show the same ones", async () => {
+  const { testRouter: { history } } = setup("/activity/records?kind=tokens&q=42&grantType=client_credentials&page=2");
+  await askedFor({ kind: "tokens", q: "42", grantType: "client_credentials", page: 2 });
+  const search = await screen.findByLabelText("Search records");
   expect(search).toHaveValue("42");
   expect(screen.getByLabelText("Grant type")).toHaveValue("client_credentials");
   await userEvent.clear(search);
   await userEvent.type(search, "Alice");
-  await userEvent.click(await screen.findByRole("button", { name: "Previous" })); // pages do not send the form
-  await asked({ q: "42", grantType: "client_credentials" });
-  expect(search).toHaveValue("Alice");
-  await userEvent.type(search, "{Enter}");
-  await asked({ q: "Alice", grantType: "client_credentials" });
-  expect(history.location.search).toBe("?q=Alice&grantType=client_credentials");
+  await askedFor({ kind: "tokens", q: "Alice", grantType: "client_credentials" });
+  await userEvent.click(await screen.findByRole("button", { name: "Next" }));
+  await askedFor({ kind: "tokens", q: "Alice", grantType: "client_credentials", page: 2 });
+  expect(history.location.search).toBe("?kind=tokens&q=Alice&grantType=client_credentials&page=2");
+  expect(await screen.findByText("11 records · Page 2 of 2")).toBeInTheDocument();
   act(() => history.back());
-  await waitFor(() => expect(search).toHaveValue("42"));
-  await userEvent.click(screen.getByRole("link", { name: "Access tokens" }));
-  await asked({});
+  await askedFor({ kind: "tokens", q: "Alice", grantType: "client_credentials" });
+  await userEvent.click(screen.getByRole("link", { name: "All records" }));
+  await askedFor({});
   expect(search).toHaveValue("");
+ });
+ it.each(["transactions", "codes", "tokens", "consents", "refresh"])("opens the old page for %s with its filters", async kind => {
+  const { testRouter: { history } } = setup(`/activity/${kind}?q=alice&status=active&grantType=password&audience=api&page=3`);
+  await askedFor({ kind, q: "alice", status: "active", grantType: "password", audience: "api" });
+  expect(history.location.href).toBe(`/activity/records?kind=${kind}&q=alice&status=active&grantType=password&audience=api`);
+ });
+ it("offers only the filters that apply to a kind of record, and drops the others", async () => {
+  setup("/activity/records?q=alice");
+  await askedFor({ q: "alice" });
+  const choose = (label: string, value: string) => userEvent.selectOptions(screen.getByLabelText(label), value);
+  const statuses = () => within(screen.getByLabelText("Status")).getAllByRole("option").map(option => option.textContent);
+  expect(statuses()).toEqual(["All statuses", "active", "revoked", "expired", "completed", "refused", "consumed"]);
+  expect(screen.queryByLabelText("Grant type")).not.toBeInTheDocument();
+  await choose("Kind", "Access tokens");
+  await choose("Grant type", "password");
+  await userEvent.type(screen.getByLabelText("Audience"), "api");
+  await askedFor({ kind: "tokens", q: "alice", grantType: "password", audience: "api" });
+  await choose("Kind", "Sign-in requests");
+  await askedFor({ kind: "transactions", q: "alice" });
+  expect(statuses()).toEqual(["All statuses", "active", "revoked", "expired", "completed", "refused"]);
+  await choose("Status", "refused");
+  await askedFor({ kind: "transactions", q: "alice", status: "refused" });
+  await choose("Kind", "Refresh tokens");
+  await askedFor({ kind: "refresh", q: "alice" });
+  await choose("Status", "revoked");
+  await choose("Kind", "Consents");
+  await askedFor({ kind: "consents", q: "alice", status: "revoked" });
+ });
+ it("says what a record came from and what it led to", async () => {
+  vi.mocked(api.records).mockResolvedValue({ records: [
+   revocable("refresh", "f1", { sessionId: "s1", ledTo: 2, cameFrom: [{ kind: "codes", id: "code-1" }, { kind: "consents", id: "consent-1" }], idleExpiry: "2026-09-23T12:00:00Z", absoluteExpiry: "2026-10-16T12:00:00Z" }),
+   revocable("tokens", "t1", { idTokenExpiresAt: "2026-09-16T12:05:00Z", grantType: "client_credentials", subjectKind: "client", userId: undefined, audience: "https://api.example.test" }),
+  ], total: 2, page: 1, pageSize: 10 });
+  setup("/activity/records");
+  await userEvent.click(await screen.findByRole("button", { name: "Refresh token" }));
+  expect(facts()).toEqual(["Came from: Authorization codeConsent", "Led to: 2 records", "Browser session: View session", `Expires if not used: ${new Date("2026-09-23T12:00:00Z").toLocaleString()}`, `Expires at the latest: ${new Date("2026-10-16T12:00:00Z").toLocaleString()}`, "Record ID: f1"]);
+  expect(screen.getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/sessions?q=s1");
+  expect(screen.getByRole("link", { name: "Consent" })).toHaveAttribute("href", "/activity/records?q=consent-1");
+  expect(screen.getByRole("link", { name: "2 records" })).toHaveAttribute("href", "/activity/records?q=f1");
+  await userEvent.click(screen.getByRole("button", { name: "Access token" })); // closes the other one
+  expect(facts()).toEqual(["Came from: No other record that is still here", "Grant type: client_credentials", "Audience: https://api.example.test", `ID token: Expires ${new Date("2026-09-16T12:05:00Z").toLocaleString()}. A signed ID token cannot be revoked.`, "Record ID: t1"]);
+  await userEvent.click(screen.getByRole("button", { name: "Access token", expanded: true }));
+  expect(screen.queryByRole("term")).not.toBeInTheDocument();
+  // Following a link opens the record that it is about.
+  await userEvent.click(screen.getByRole("button", { name: "Refresh token" }));
+  vi.mocked(api.records).mockResolvedValue({ records: [revocable("codes", "code-1", { ledTo: 3 }), revocable("refresh", "f1")], total: 2, page: 1, pageSize: 10 });
+  await userEvent.click(screen.getByRole("link", { name: "Authorization code" }));
+  expect(await screen.findByRole("button", { name: "Authorization code", expanded: true })).toBeInTheDocument();
+  expect(facts()).toEqual(["Came from: No other record that is still here", "Led to: 3 records", "Record ID: code-1"]);
  });
  it("filters sessions by the address, and starts again from the menu", async () => {
   const sessions = vi.spyOn(api, "sessions").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
@@ -129,7 +178,7 @@ describe("admin activity monitoring", () => {
   expect(offline).toContain("Renewed 2 times");
   expect(approval).toMatch(/^Approved: openid, profile/);
   expect(tokens).toMatch(/^Live tokens: 3, newest from/);
-  expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", "/activity/tokens?status=active&q=alice%40example.com+Portal");
+  expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", "/activity/records?kind=tokens&status=active&q=alice%40example.com+Portal");
   expect(screen.getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/sessions?q=s1");
   expect(history.location.search).toBe("");
  });
@@ -203,21 +252,8 @@ describe("admin activity monitoring", () => {
   await asked({ subject: "client" });
   expect(search).toHaveValue("alice");
  });
- it("filters only on submission and paginates with submitted values", async () => {
-  setup("/activity/tokens");
-  await screen.findByRole("link", { name: "Portal" });
-  await userEvent.type(screen.getByLabelText("Search activity"), "Alice");
-  await userEvent.selectOptions(screen.getByLabelText("Status"), "active");
-  expect(api.activity).toHaveBeenCalledTimes(1);
-  await userEvent.click(screen.getByRole("button", { name: "Search" }));
-  await waitFor(() => expect(api.activity).toHaveBeenLastCalledWith("tokens", { q: "Alice", status: "active", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal)));
-  await userEvent.type(screen.getByLabelText("Search activity"), " unsubmitted");
-  await userEvent.click(screen.getByRole("button", { name: "Next" }));
-  await waitFor(() => expect(api.activity).toHaveBeenLastCalledWith("tokens", { q: "Alice", status: "active", grantType: "", audience: "", page: 2 }, expect.any(AbortSignal)));
-  expect(await screen.findByText("11 records · Page 2 of 2 · 10 per page")).toBeInTheDocument();
- });
  it("confirms revocation and refreshes the list and dashboard cache", async () => {
-  const { cache } = setup("/activity/tokens");
+  const { cache } = setup("/activity/records?kind=tokens");
   cache.setQueryData(["activity-overview"], overview);
   await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
   expect(api.revokeActivity).not.toHaveBeenCalled();
@@ -226,17 +262,17 @@ describe("admin activity monitoring", () => {
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(api.revokeActivity).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
-  vi.mocked(api.activity).mockResolvedValue({ records: [{ ...record, status: "revoked", canRevoke: false }], total: 1, page: 1, pageSize: 10 });
+  vi.mocked(api.records).mockResolvedValue({ records: [{ ...record, status: "revoked", canRevoke: false }], total: 1, page: 1, pageSize: 10 });
   await userEvent.click(screen.getByRole("button", { name: "Confirm revoke" }));
   expect(await screen.findByText("Revocation completed.")).toBeInTheDocument();
   expect(api.revokeActivity).toHaveBeenCalledWith("tokens", record.id);
   expect(await screen.findByText("revoked", { selector: "span" })).toBeInTheDocument();
   expect(cache.getQueryState(["activity-overview"])?.isInvalidated).toBe(true);
  });
- it("offers the refresh token on the access tokens page too, before anything can be confirmed", async () => {
+ it("offers the refresh token among the records too, before anything can be confirmed", async () => {
   let answer: (preview: RevocationPreview) => void = () => {};
   vi.mocked(api.previewRevocation).mockImplementation((kind, id) => kind === "tokens" ? new Promise(resolve => { answer = resolve; }) : Promise.resolve({ ends: [revocable("refresh", id)], appSessions: 0 }));
-  setup("/activity/tokens");
+  setup("/activity/records?kind=tokens");
   await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
   expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeDisabled();
   answer({ ends: [record], appSessions: 0, renewedBy: { ...record, kind: "refresh", id: "refresh-id" } });
@@ -255,26 +291,20 @@ describe("admin activity monitoring", () => {
   expect(screen.getByRole("button", { name: /Nightly Sync\s*https:\/\/api.example.test\s*15 live tokens/ })).toBeInTheDocument();
   expect(facts()).toHaveLength(2); // nobody signs in, so there is nothing about that
   expect(facts()[1]).toMatch(/^Live tokens: 15, newest from .*For read\./);
-  expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", `/activity/tokens?status=active&q=sync&grantType=client_credentials&audience=${encodeURIComponent("https://api.example.test")}`);
+  expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", `/activity/records?kind=tokens&status=active&q=sync&grantType=client_credentials&audience=${encodeURIComponent("https://api.example.test")}`);
   await userEvent.click(screen.getByRole("button", { name: "End all access" }));
   expect(await screen.findByText(/Nightly Sync can get another one with its own credentials/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "its permissions" })).toHaveAttribute("href", "/clients/sync?tab=permissions");
  });
  it("keeps a renewed refresh token on one row", async () => {
-  vi.mocked(api.activity).mockResolvedValue({ records: [{ ...record, kind: "refresh", renewed: 12, renewedAt: "2026-09-16T12:50:00Z" }], total: 1, page: 1, pageSize: 10 });
-  setup("/activity/refresh");
+  vi.mocked(api.records).mockResolvedValue({ records: [{ ...record, kind: "refresh", renewed: 12, renewedAt: "2026-09-16T12:50:00Z" }], total: 1, page: 1, pageSize: 10 });
+  setup("/activity/records?kind=refresh");
   expect(await screen.findByText(/^Renewed 12 times, last /)).toBeInTheDocument();
   expect(within(screen.getByLabelText("Status")).queryByRole("option", { name: "consumed" })).not.toBeInTheDocument();
  });
- it("filters sign-in requests by the ones people refused", async () => {
-  setup("/activity/transactions");
-  await userEvent.selectOptions(await screen.findByLabelText("Status"), "refused");
-  await userEvent.click(screen.getByRole("button", { name: "Search" }));
-  await waitFor(() => expect(api.activity).toHaveBeenLastCalledWith("transactions", { q: "", status: "refused", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal)));
- });
  it("shows errors and allows retry without reporting a successful revocation", async () => {
   vi.mocked(api.revokeActivity).mockRejectedValue(new Error("Unable to revoke"));
-  setup("/activity/consents");
+  setup("/activity/records?kind=consents");
   await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
   expect(screen.getByText(/future sign-in requires consent again/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Confirm revoke" }));
@@ -283,26 +313,26 @@ describe("admin activity monitoring", () => {
  });
  it("disables confirmation and refreshes when a record expires before revocation", async () => {
   vi.mocked(api.revokeActivity).mockRejectedValue(new ApiError("ACTIVITY_NOT_ACTIVE", 409, "Only active items can be revoked."));
-  setup("/activity/tokens");
+  setup("/activity/records?kind=tokens");
   await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
-  vi.mocked(api.activity).mockResolvedValue({ records: [{ ...record, status: "expired", canRevoke: false }], total: 1, page: 1, pageSize: 10 });
+  vi.mocked(api.records).mockResolvedValue({ records: [{ ...record, status: "expired", canRevoke: false }], total: 1, page: 1, pageSize: 10 });
   await userEvent.click(screen.getByRole("button", { name: "Confirm revoke" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Only active items can be revoked.");
   expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeDisabled();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument());
  });
  it.each(["consumed", "completed", "refused", "expired"])("does not offer revocation for %s records", async status => {
-  vi.mocked(api.activity).mockResolvedValue({ records: [{ ...record, status, canRevoke: false }], total: 1, page: 1, pageSize: 10 });
-  setup("/activity/tokens");
+  vi.mocked(api.records).mockResolvedValue({ records: [{ ...record, status, canRevoke: false }], total: 1, page: 1, pageSize: 10 });
+  setup("/activity/records?kind=tokens");
   await screen.findByRole("link", { name: "Portal" });
   expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
  });
  it("shows empty and failed loading states", async () => {
-  vi.mocked(api.activity).mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
-  setup("/activity/codes");
-  expect(await screen.findByText("No activity records match.")).toBeInTheDocument();
-  vi.mocked(api.activity).mockRejectedValue(new Error("Activity unavailable"));
-  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  vi.mocked(api.records).mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
+  setup("/activity/records");
+  expect(await screen.findByText("No records match.")).toBeInTheDocument();
+  vi.mocked(api.records).mockRejectedValue(new Error("Activity unavailable"));
+  await userEvent.selectOptions(screen.getByLabelText("Status"), "active");
   expect(await screen.findByRole("alert")).toHaveTextContent("Activity unavailable");
  });
  it("sends regular users from the dashboard to their profile without administrative requests", async () => {

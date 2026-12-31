@@ -85,7 +85,7 @@ export default function AccessDetails({ access, refreshEnabled, onEnded }: Props
         <Fact label="Approved"><Approval access={access} /></Fact>
       </>}
       <Fact label="Live tokens">
-        {access.token ? <>{access.tokens}, newest from {activityDate(access.token.createdAt)}<Note>{service && `For ${access.token.scopes.join(", ") || "no scopes"}. `}<Link to="/activity/tokens" search={{ status: "active", ...(service ? { q: access.clientId, grantType: "client_credentials", audience: access.audience } : { q: accessSearch(access) }) }} className="link">View tokens</Link></Note></> : "None"}
+        {access.token ? <>{access.tokens}, newest from {activityDate(access.token.createdAt)}<Note>{service && `For ${access.token.scopes.join(", ") || "no scopes"}. `}<Link to="/activity/records" search={{ kind: "tokens", status: "active", ...(service ? { q: access.clientId, grantType: "client_credentials", audience: access.audience } : { q: accessSearch(access) }) }} className="link">View tokens</Link></Note></> : "None"}
       </Fact>
     </dl>
     <div className="mt-4 flex flex-wrap gap-3">

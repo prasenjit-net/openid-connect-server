@@ -88,6 +88,7 @@ func exerciseDatabaseScenarios(t *testing.T, store Store) {
 	checkAccess(t, store)
 	checkSessionApps(t, store)
 	checkSignInRequests(t, store)
+	checkRecordLinks(t, store)
 	checkDatabaseCancellation(t, store)
 }
 

@@ -82,39 +82,39 @@ describe("routes for admins", () => {
     const menu = await screen.findByRole("button", { name: "Activity" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(menu);
-    expect(navLabels().slice(3, 12)).toEqual(["Access", "Sessions", "Sign-in requests", "Transactions", "Authorization codes", "Access tokens", "Consents", "Refresh tokens", "Initial access tokens"]);
-    await userEvent.click(screen.getByRole("link", { name: "Consents" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Consents" })).toBeInTheDocument();
-    expect(testRouter.state.location.pathname).toBe("/activity/consents");
-    expect(screen.getByRole("link", { name: "Consents" })).toHaveAttribute("aria-current", "page");
+    expect(navLabels().slice(3, 8)).toEqual(["Access", "Sessions", "Sign-in requests", "All records", "Initial access tokens"]);
+    await userEvent.click(screen.getByRole("link", { name: "All records" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "All records" })).toBeInTheDocument();
+    expect(testRouter.state.location.pathname).toBe("/activity/records");
+    expect(screen.getByRole("link", { name: "All records" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(menu);
-    expect(screen.queryByRole("link", { name: "Consents" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "All records" })).not.toBeInTheDocument();
     expect(localStorage.getItem("openid-connect-server-menu-activity")).toBe("closed");
   });
 
   it("unfolds the activity menu on arrival from elsewhere, and leaves it folded after a reload", async () => {
     localStorage.setItem("openid-connect-server-menu-activity", "closed");
-    const testRouter = renderRoute("/activity/tokens");
+    const testRouter = renderRoute("/activity/records");
     const menu = await screen.findByRole("button", { name: "Activity" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await act(() => testRouter.navigate({ to: "/settings" }));
-    await act(() => testRouter.navigate({ to: "/activity/codes" }));
+    await act(() => testRouter.navigate({ to: "/activity/sessions" }));
     expect(menu).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens the activity menu beside the icon-only sidebar", async () => {
     localStorage.setItem("openid-connect-server-sidebar", "collapsed");
-    renderRoute("/activity/tokens");
+    renderRoute("/activity/records");
     const menu = await screen.findByRole("button", { name: "Activity" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(menu);
-    expect(screen.getByRole("link", { name: "Access tokens" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "All records" })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("{Escape}");
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(menu).toHaveFocus();
     await userEvent.click(menu);
-    await userEvent.click(screen.getByRole("link", { name: "Transactions" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Transactions" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Sign-in requests" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign-in requests" })).toBeInTheDocument();
     expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 
