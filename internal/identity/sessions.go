@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 )
@@ -238,30 +239,32 @@ func (s *fileState) PruneLogoutState(now time.Time) {
 // SessionActivity contains public display fields only. Credential material and
 // destination URLs are intentionally absent, even for administrators.
 type SessionActivity struct {
-	ErrorCode        string          `json:"errorCode,omitempty"`
-	NextAttempt      time.Time       `json:"nextAttempt"`
-	History          []LogoutAttempt `json:"history,omitempty"`
-	ID               string          `json:"id"`
-	Kind             string          `json:"kind"`
-	UserID           string          `json:"userId"`
-	UserName         string          `json:"userName"`
-	ClientID         string          `json:"clientId,omitempty"`
-	ClientName       string          `json:"clientName,omitempty"`
-	OPSessionID      string          `json:"opSessionId,omitempty"`
-	Status           string          `json:"status"`
-	Current          bool            `json:"current"`
-	Device           string          `json:"device,omitempty"`
-	CreatedAt        time.Time       `json:"createdAt"`
-	LastSeenAt       time.Time       `json:"lastSeenAt"`
-	ExpiresAt        time.Time       `json:"expiresAt"`
-	EndedAt          time.Time       `json:"endedAt"`
-	Reason           string          `json:"reason,omitempty"`
-	EndedBy          *SessionEnder   `json:"endedBy,omitempty"`
-	Channel          string          `json:"channel,omitempty"`
-	Attempts         int             `json:"attempts,omitempty"`
-	HTTPStatus       int             `json:"httpStatus,omitempty"`
-	AppCount         int             `json:"appCount"`
-	DeliveryStatuses []string        `json:"deliveryStatuses"`
+	ErrorCode   string          `json:"errorCode,omitempty"`
+	NextAttempt time.Time       `json:"nextAttempt"`
+	History     []LogoutAttempt `json:"history,omitempty"`
+	ID          string          `json:"id"`
+	Kind        string          `json:"kind"`
+	UserID      string          `json:"userId"`
+	UserName    string          `json:"userName"`
+	ClientID    string          `json:"clientId,omitempty"`
+	ClientName  string          `json:"clientName,omitempty"`
+	OPSessionID string          `json:"opSessionId,omitempty"`
+	Status      string          `json:"status"`
+	Current     bool            `json:"current"`
+	Device      string          `json:"device,omitempty"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	LastSeenAt  time.Time       `json:"lastSeenAt"`
+	ExpiresAt   time.Time       `json:"expiresAt"`
+	EndedAt     time.Time       `json:"endedAt"`
+	Reason      string          `json:"reason,omitempty"`
+	EndedBy     *SessionEnder   `json:"endedBy,omitempty"`
+	Channel     string          `json:"channel,omitempty"`
+	Attempts    int             `json:"attempts,omitempty"`
+	HTTPStatus  int             `json:"httpStatus,omitempty"`
+	AppCount    int             `json:"appCount"`
+	// Apps are the apps of a browser session. The other kinds have none.
+	Apps             []SessionApp `json:"apps,omitempty"`
+	DeliveryStatuses []string     `json:"deliveryStatuses"`
 }
 
 // SessionEnder is who ended a session. Its kind is "self" for the person signed
@@ -341,16 +344,24 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				r.DeliveryStatuses = []string{}
 			}
 			r.Current = r.OPSessionID == p.Session.ID
-			if opts.Status != "" && r.Status != opts.Status {
+			if opts.Status != "" && r.Status != opts.Status && !slices.ContainsFunc(r.Apps, func(a SessionApp) bool { return a.told(opts.Status) }) {
 				return
 			}
-			if !matchesWords(opts.Query, r.ID, r.UserID, r.UserName, r.ClientID, r.ClientName, r.OPSessionID) {
+			fields := []string{r.ID, r.UserID, r.UserName, r.ClientID, r.ClientName, r.OPSessionID, r.Device}
+			for _, a := range r.Apps {
+				fields = append(fields, a.ID, a.ClientID, a.ClientName)
+			}
+			if !matchesWords(opts.Query, fields...) {
 				return
 			}
 			rows = append(rows, r)
 		}
 		switch kind {
 		case "op-sessions":
+			apps, e := sessionApps(tx, now, p.User.ID, admin, opts.RefreshDisabled)
+			if e != nil {
+				return e
+			}
 			for _, v := range tx.ListSessions() {
 				status := "active"
 				if !v.EndedAt.IsZero() {
@@ -359,12 +370,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				if v.EndReason == "expired" || (v.EndedAt.IsZero() && !now.Before(v.ExpiresAt)) {
 					status = "expired"
 				}
-				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx, enders[v.ID], v.EndReason, v.UserID, admin)}
-				for _, a := range tx.ListAppSessions() {
-					if a.OPSessionID == v.ID {
-						r.AppCount++
-					}
-				}
+				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx, enders[v.ID], v.EndReason, v.UserID, admin), Apps: apps[v.ID], AppCount: len(apps[v.ID])}
 				add(r)
 			}
 		case "app-sessions":
@@ -402,6 +408,9 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 			return ErrNotFound
 		}
 		sort.Slice(rows, func(i, j int) bool {
+			if !admin && rows[i].Current != rows[j].Current { // the browser they are looking from
+				return rows[i].Current
+			}
 			if rows[i].CreatedAt.Equal(rows[j].CreatedAt) {
 				return rows[i].ID < rows[j].ID
 			}
@@ -599,7 +608,7 @@ func (s *Service) endSessions(ctx context.Context, hash, kind, id string, admin 
 			}
 			for _, d := range tx.ListLogoutDeliveries() {
 				if d.ID == id && d.Channel == "backchannel" && d.Status == "failed" {
-					if now.Sub(d.CreatedAt) > 24*time.Hour {
+					if !d.retryable(now) {
 						return ValidationError("The retry window has ended.")
 					}
 					d.Status = "pending"

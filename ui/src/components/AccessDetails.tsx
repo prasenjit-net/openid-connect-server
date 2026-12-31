@@ -23,7 +23,7 @@ const Note = ({ children }: { children: ReactNode }) => <p className="mt-0.5 tex
 
 function SignedIn({ access: { session, sessions } }: { access: Access }) {
   if (!session) return <>No session in the last 30 days.</>;
-  const link = <Link to="/activity/op-sessions" search={{ q: session.id }} className="link">View session</Link>;
+  const link = <Link to="/activity/sessions" search={{ q: session.id }} className="link">View session</Link>;
   if (session.endedAt) return <>No. <SessionEnd reason={session.reason} by={session.endedBy} /> on {activityDate(session.endedAt)}.<Note>{link}</Note></>;
   return <>
     Yes, since {activityDate(session.startedAt)} with {browserName(session.device)}{sessions > 1 && `, and in ${times(sessions - 1, "other browser")}`}.

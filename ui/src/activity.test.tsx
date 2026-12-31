@@ -48,7 +48,7 @@ beforeEach(() => {
 describe("admin activity monitoring", () => {
  it.each(["/activity", "/activity/unknown", ...activityPages.map(page => page.to)])("keeps %s from regular users, asks the server nothing and hides the menu", async path => {
   const request = vi.spyOn(globalThis, "fetch");
-  const sessions = vi.spyOn(api, "sessionActivity"), tokens = vi.spyOn(api, "registrationTokens");
+  const sessions = vi.spyOn(api, "sessions"), tokens = vi.spyOn(api, "registrationTokens");
   vi.mocked(api.session).mockResolvedValue({ user: { ...admin, role: "user" }, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
   setup(path);
   expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
@@ -65,7 +65,7 @@ describe("admin activity monitoring", () => {
   const from = encodeURIComponent("2026-09-15T13:00:00Z");
   expect(screen.getByRole("link", { name: "1,200 sign-ins in 24 hours" })).toHaveAttribute("href", `/audit?action=user.sign_in&result=success&from=${from}`);
   expect(screen.getByRole("link", { name: "3 failed" })).toHaveAttribute("href", `/audit?action=user.sign_in&result=failure&from=${from}`);
-  expect(screen.getByRole("link", { name: /open sessions/ })).toHaveAttribute("href", "/activity/op-sessions?status=active");
+  expect(screen.getByRole("link", { name: /open sessions/ })).toHaveAttribute("href", "/activity/sessions?status=active");
   expect(await screen.findByRole("link", { name: /Alice Portal/ })).toHaveAttribute("href", "/activity/access?q=alice%40example.com+Portal&show=all&id=access-1");
   expect(vi.mocked(api.access).mock.calls[0][0]).toEqual({ subject: "user", show: "all" }); // no services
   expect(screen.getByText("Nothing right now.")).toBeInTheDocument();
@@ -95,13 +95,12 @@ describe("admin activity monitoring", () => {
   expect(search).toHaveValue("");
  });
  it("filters sessions by the address, and starts again from the menu", async () => {
-  const sessions = vi.spyOn(api, "sessionActivity").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
-  HTMLDialogElement.prototype.close = vi.fn(); // jsdom has none
-  setup("/activity/logout-events?status=failed&q=42");
-  await waitFor(() => expect(sessions).toHaveBeenLastCalledWith("logout-events", true, { q: "42", status: "failed", page: 1 }, expect.any(AbortSignal)));
-  await userEvent.click(screen.getByRole("link", { name: "Logout events" }));
-  await waitFor(() => expect(sessions).toHaveBeenLastCalledWith("logout-events", true, { q: "", status: "", page: 1 }, expect.any(AbortSignal)));
-  expect(screen.getByLabelText("Search")).toHaveValue("");
+  const sessions = vi.spyOn(api, "sessions").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
+  setup("/activity/sessions?status=failed&q=42");
+  await waitFor(() => expect(sessions).toHaveBeenLastCalledWith(true, { q: "42", status: "failed", page: 1 }, expect.any(AbortSignal)));
+  await userEvent.click(screen.getByRole("link", { name: "Sessions" }));
+  await waitFor(() => expect(sessions).toHaveBeenLastCalledWith(true, { q: "", status: "", page: 1 }, expect.any(AbortSignal)));
+  expect(screen.getByLabelText("Search sessions")).toHaveValue("");
  });
  it("lists what needs an administrator", async () => {
   const soon = new Date(Date.now() + 5.5 * 86_400_000).toISOString();
@@ -114,7 +113,7 @@ describe("admin activity monitoring", () => {
   expect(list.getByText("2 more clients have the same problem")).toBeInTheDocument();
   expect(list.getByText("3 refresh tokens or codes were used twice")).toBeInTheDocument();
   expect(list.getAllByRole("link", { name: "Review" }).map(link => link.getAttribute("href"))).toEqual([
-   `/audit?action=token.reuse&from=${encodeURIComponent("2026-09-15T12:00:00.000Z")}`, "/activity/logout-events?status=failed",
+   `/audit?action=token.reuse&from=${encodeURIComponent("2026-09-15T12:00:00.000Z")}`, "/activity/sessions?status=failed",
   ]);
  });
  it("says what a person can reach through an app, how, and until when", async () => {
@@ -131,7 +130,7 @@ describe("admin activity monitoring", () => {
   expect(approval).toMatch(/^Approved: openid, profile/);
   expect(tokens).toMatch(/^Live tokens: 3, newest from/);
   expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", "/activity/tokens?status=active&q=alice%40example.com+Portal");
-  expect(screen.getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/op-sessions?q=s1");
+  expect(screen.getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/sessions?q=s1");
   expect(history.location.search).toBe("");
  });
  it("shows everything that ends before ending it, and what is left after", async () => {

@@ -27,15 +27,19 @@ test("local logout stays local; provider logout reaches two RPs and preserves an
   await signIn(page,a,clients[0].client_id);
   await page.goto(`${BASE_URL}/sessions`);
   await expect(page.getByRole("heading",{name:"Your sessions",exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"Known app sessions",exact:true}).click();
-  await expect(page.getByRole("cell",{name:/Logout RP/})).toHaveCount(3);
-  await page.screenshot({path:testInfo.outputPath("app-sessions-desktop.png"),fullPage:true,animations:"disabled"});
+  // This browser with both apps, and the other one with its app.
+  const sessions=page.getByRole("list",{name:"Sessions"}).locator("> li");
+  await expect(sessions).toHaveCount(2);
+  await expect(sessions.first()).toContainText("this browser");
+  await expect(sessions.first().getByRole("listitem").filter({hasText:"Signed in since"})).toHaveCount(2);
+  await expect(sessions.last().getByRole("listitem").filter({hasText:"Signed in since"})).toHaveCount(1);
+  await page.screenshot({path:testInfo.outputPath("sessions-desktop.png"),fullPage:true,animations:"disabled"});
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({colorScheme:"dark"});
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   await expect.poll(()=>page.locator("main").evaluate(el=>Math.round(el.getBoundingClientRect().left))).toBe(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({path:testInfo.outputPath("app-sessions-mobile.png"),fullPage:true,animations:"disabled"});
+  await page.screenshot({path:testInfo.outputPath("sessions-mobile.png"),fullPage:true,animations:"disabled"});
   await page.goto(`${a.origin}/shared-logout`);
   await page.getByRole("button",{name:"Sign out",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Signed out",exact:true})).toBeVisible();
@@ -48,6 +52,11 @@ test("local logout stays local; provider logout reaches two RPs and preserves an
   await page.getByRole("link",{name:"Continue",exact:true}).click();
   await expect(page.getByRole("heading",{name:"RP signed out"})).toBeVisible();
   expect(new URL(page.url()).searchParams.get("state")).toBe("logout-state");
+  // The other browser shows that both apps confirmed the sign-out in the first one.
+  await remote.goto(`${BASE_URL}/sessions?status=ended`);
+  const past=remote.getByRole("list",{name:"Sessions"}).locator("> li");
+  await expect(past).toHaveCount(1);
+  await expect(past.getByRole("listitem").filter({hasText:"Told, and confirmed"})).toHaveCount(2);
   await remote.goto(`${BASE_URL}/logout`);
   await remote.getByRole("button",{name:"Cancel",exact:true}).click();
   expect((await other.request.get(`${BASE_URL}/api/auth/session`)).status()).toBe(200);
