@@ -135,7 +135,14 @@ Each release publishes an image for amd64 and arm64 to
 (`1.2.3`), the minor version (`1.2`), and `latest`. To build it yourself, run
 `docker build -t ghcr.io/prasenjit-net/openid-connect-server .` (requires BuildKit).
 
-Create the first administrator, then start the server with the same volume and settings:
+The quickest way is to start the server, read the setup code with `docker logs openid`, and finish in the browser at <http://localhost:8080>:
+
+```sh
+docker run -d --name openid -v openid-data:/data -e APP_OIDC_ENABLED=true \
+  -p 127.0.0.1:8080:8080 ghcr.io/prasenjit-net/openid-connect-server
+```
+
+Or create the first administrator from the command line, then start the server with the same volume and settings:
 
 ```sh
 docker run --rm -it -v openid-data:/data -e APP_OIDC_ENABLED=true \
@@ -147,7 +154,7 @@ docker run -d --name openid -v openid-data:/data -e APP_OIDC_ENABLED=true \
 
 `init` prompts for the password. For automation, replace `-it` with `-i`, add
 `--password-stdin`, and pipe the password in. It also creates the signing key
-when OIDC is enabled; the server does not start with OIDC enabled and no key.
+when OIDC is enabled. See [Initial administrator](#initial-administrator) for both ways.
 
 - **Data:** everything persistent is in `/data`, including signing and encryption
   keys, so keep and back up this volume even with a database backend. The image
@@ -234,7 +241,26 @@ Unknown API routes return a JSON 404. The old `/api/example` and `/api/meta` end
 
 ## Initial administrator
 
-There are no default accounts or passwords. Initialize the first administrator before signing in:
+There are no default accounts or passwords. Create the first administrator in the browser or with the `init` command.
+
+### In the browser
+
+While the server has no users, `serve` offers a setup page at every address, and everything else except the `/livez` health check answers 503.
+
+1. Start the server and find `setup_code` in its log. The code changes each time the server starts.
+2. Open the server in a browser and enter the code, then the administrator's name, email, and password.
+3. Finish setup. The server creates the signing key if OpenID Connect is on, and starts all its features without a restart. Then sign in.
+
+- **Optional settings:** the page offers the same settings as `init` if it can create `config.yaml`, or the `.yaml` file named by `--config`. It never changes an existing file. Otherwise, change the configuration yourself and restart the server.
+- **If setup fails,** no administrator is created, so you can correct the problem and try again.
+- **Several servers sharing a database:** each one logs its own code, and you can use any of them. The others start within seconds. With OpenID Connect on, they must share the data directory too, because it holds the signing keys. If you chose optional settings, copy `config.yaml` to the others and restart them.
+- **Wrong codes** are slowed down like [failed sign-ins](#failed-sign-ins).
+- **To turn the page off,** set `server.browserSetup: false` or `APP_SERVER_BROWSERSETUP=false`. Do this if you automate `init`.
+
+Once a user exists, the page is gone for good. A server with users still refuses to start when OpenID Connect is on and its signing key is missing or expired.
+
+### With the command
+
 
 ```sh
 ./build/openid-connect-server init --admin-email admin@example.com --admin-name "Administrator"
@@ -303,7 +329,7 @@ The environment variables are `APP_AUTH_SELFREGISTRATION_ENABLED` and `APP_AUTH_
 | `false` | No | Registration is unavailable; the server logs a warning at startup |
 | `true` | Yes or no | The account works immediately, with `email_verified` false |
 
-- New accounts are always regular users. Create the first administrator with `init` first; registration is refused until then.
+- New accounts are always regular users. [Create the first administrator](#initial-administrator) first; registration is not available until then.
 - Confirmation links work once and expire after 30 minutes. Until then no account exists and the address is not reserved.
 - With verification, the response does not reveal whether an address already has an account; its owner is emailed instead.
 - Requests are limited to 5 per email address and 20 per IP address every 15 minutes, counted in memory by each server process.
@@ -608,7 +634,7 @@ Set `oidc.enabled: true` in `config.yaml` (or `APP_OIDC_ENABLED=true`) to serve 
 | `POST /token` | Code exchange; form-encoded, OAuth-shaped errors |
 | `GET`/`POST /userinfo` | Bearer-token claims, scope-gated |
 
-`./build/openid-connect-server init` provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` needs access to the identity storage, to record the rotation in the audit log. It generates and activates a new key while keeping the retired one published in `/jwks` for verification of still-unexpired tokens. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
+`./build/openid-connect-server init`, or [setup in the browser](#in-the-browser), provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` needs access to the identity storage, to record the rotation in the audit log. It generates and activates a new key while keeping the retired one published in `/jwks` for verification of still-unexpired tokens. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
 
 Login/consent reuse the existing form-login flow: `/authorize` persists a short-lived transaction and a dedicated browser-binding cookie, then continues at `/oidc/continue` in the React app (a consent screen or an immediate redirect), independent of the admin console's session-authenticated pages. `prompt=none` requests never render UI — they redirect straight back to the relying party with a result or an `interaction_required`-style error. Consent is recorded per user/client/scope set at the client's current metadata revision; a metadata change invalidates prior consent.
 

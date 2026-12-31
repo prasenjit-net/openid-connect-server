@@ -17,7 +17,15 @@ export interface UiConfig {
   selfRegistration?: boolean;
 }
 
+/** Present only while the server has no users. */
+export interface SetupStatus { canSaveSettings: boolean; oidcEnabled: boolean; }
+export interface SetupInput {
+  code: string; name: string; email: string; password: string;
+  settings?: { oidc: boolean; registration: boolean; refreshTokens: boolean; passwordGrant: boolean; audience: string; scopes: string[] };
+}
+
 export interface ServerConfig {
+  setup?: SetupStatus;
   ui: UiConfig;
   version: string;
   startedAtMs: number;
@@ -161,6 +169,7 @@ export const api = {
   sendPasswordReset: (id: string) => request<{ status: string }>(`/api/admin/users/${encodeURIComponent(id)}/password-reset`, { method: "POST", body: "{}" }),
   deleteUser: (id: string) => request<void>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
   config: () => request<ServerConfig>("/api/public/config"),
+  setup: (input: SetupInput) => request<void>("/api/setup", { method: "POST", body: JSON.stringify(input) }),
   health: () => request<{ status: string; version: string }>("/api/public/health"),
   authorization: (id: string) => request<TransactionView>(`/api/user/authorization/${encodeURIComponent(id)}`),
   decideAuthorization: (id: string, input: { approve: boolean; scopes: string[] }) => request<TransactionView>(`/api/user/authorization/${encodeURIComponent(id)}/decision`, { method: "POST", body: JSON.stringify(input) }),

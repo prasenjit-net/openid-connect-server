@@ -124,10 +124,12 @@ func (a *App) MetricsHandler() http.Handler {
 	return a.metrics.Handler()
 }
 
-func (a *App) Handler() http.Handler {
-	r := chi.NewRouter()
+// protocolEndpoints lists the methods each one supports.
+var protocolEndpoints = map[string]string{"/logout": "GET, POST", "/logout/interaction/{id}": "GET, POST", "/.well-known/openid-configuration": "GET", "/jwks": "GET", "/authorize": "GET, POST", "/token": "POST, OPTIONS", "/userinfo": "GET, POST, OPTIONS", "/register": "POST, OPTIONS", "/introspect": "POST", "/revoke": "POST, OPTIONS", "/.well-known/oauth-authorization-server": "GET", "/register/{clientID}": "GET, OPTIONS"}
+
+func useCommonMiddleware(r chi.Router, cfg config.Config, proxies []netip.Prefix) {
 	r.Use(securityHeaders)
-	if a.cfg.Auth.CookieSecure {
+	if cfg.Auth.CookieSecure {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
@@ -136,9 +138,14 @@ func (a *App) Handler() http.Handler {
 		})
 	}
 	r.Use(middleware.RequestID)
-	r.Use(clientaddr.Middleware(a.proxies))
+	r.Use(clientaddr.Middleware(proxies))
 	r.Use(auditRequest)
 	r.Use(middleware.Heartbeat("/livez"))
+}
+
+func (a *App) Handler() http.Handler {
+	r := chi.NewRouter()
+	useCommonMiddleware(r, a.cfg, a.proxies)
 	r.Use(a.metrics.Middleware) // outside Recoverer, to count panics as status 500
 	r.Use(middleware.Recoverer)
 	r.Use(requestLogger(a.logger))
@@ -151,7 +158,7 @@ func (a *App) Handler() http.Handler {
 	// paths. They deliberately sit outside /api's JSON/CSRF middleware.
 	// Reserve protocol paths even for wrong methods, disabled OIDC, or trailing
 	// segments so an OAuth request can never fall through to SPA HTML.
-	for endpoint, methods := range map[string]string{"/logout": "GET, POST", "/logout/interaction/{id}": "GET, POST", "/.well-known/openid-configuration": "GET", "/jwks": "GET", "/authorize": "GET, POST", "/token": "POST, OPTIONS", "/userinfo": "GET, POST, OPTIONS", "/register": "POST, OPTIONS", "/introspect": "POST", "/revoke": "POST, OPTIONS", "/.well-known/oauth-authorization-server": "GET", "/register/{clientID}": "GET, OPTIONS"} {
+	for endpoint, methods := range protocolEndpoints {
 		r.Handle(endpoint, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
@@ -196,24 +203,22 @@ func (a *App) Handler() http.Handler {
 		r.Options("/userinfo", a.oidc.CORSPreflight)
 	}
 
-	if a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != "" {
-		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))
-		return r
-	}
+	r.Handle("/*", newUIHandler(a.cfg, a.logger, a.options))
+	return r
+}
 
-	distFS, err := fs.Sub(a.options.UIFS, "ui/dist")
+func newUIHandler(cfg config.Config, logger *slog.Logger, options Options) http.Handler {
+	if options.DevMode && strings.TrimSpace(cfg.UI.DevProxyURL) != "" {
+		return newDevProxy(cfg.UI.DevProxyURL, logger)
+	}
+	distFS, err := fs.Sub(options.UIFS, "ui/dist")
 	if err != nil {
-		a.logger.Error("embedded ui not available", "error", err)
-		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+		logger.Error("embedded ui not available", "error", err)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "embedded UI missing; run `make build-ui` before building the binary", http.StatusServiceUnavailable)
 		})
-		return r
 	}
-
-	spa := newSPAHandler(distFS, a.cfg.UI.DefaultTheme)
-	r.Handle("/*", spa)
-
-	return r
+	return newSPAHandler(distFS, cfg.UI.DefaultTheme)
 }
 
 func newDevProxy(rawURL string, logger *slog.Logger) http.Handler {

@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -48,16 +47,22 @@ func init() {
 	initCmd.Flags().StringSliceVar(&initAudienceScopes, "audience-scope", nil, "OAuth scope allowed for --audience; repeat or use comma-separated values")
 }
 
-func runInit(cmd *cobra.Command, args []string) error {
-	abs, err := filepath.Abs(initPath)
-	if err != nil {
-		return err
-	}
+// newViper reads defaults and environment variables, like the global one.
+func newViper() *viper.Viper {
 	v := viper.New()
 	config.SetDefaults(v)
 	v.SetEnvPrefix("APP")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
+	return v
+}
+
+func runInit(cmd *cobra.Command, args []string) error {
+	abs, err := filepath.Abs(initPath)
+	if err != nil {
+		return err
+	}
+	v := newViper()
 	configPath := filepath.Join(abs, "config.yaml")
 	if cfgFile != "" {
 		configPath = cfgFile
@@ -147,24 +152,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(cmd.OutOrStdout(), "Identity store already initialized; skipping administrator setup.")
 	}
 	if cfg.OIDC.Enabled {
-		keys, err := oidc.NewFileKeyStore(filepath.Join(dir, "signing-keys"))
+		record, err := oidc.EnsureSigningKey(cmd.Context(), service, dir, identity.AuditCommandLine())
 		if err != nil {
-			return fmt.Errorf("prepare signing key directory: %w", err)
-		}
-		// Provision is idempotent and never wired to --force: it preserves any
-		// valid existing key rather than replacing it.
-		_, existing, err := keys.Status(cmd.Context())
-		if err != nil {
-			return fmt.Errorf("read signing keys: %w", err)
-		}
-		record, err := keys.Provision(cmd.Context())
-		if err != nil {
-			return fmt.Errorf("provision signing key: %w", err)
-		}
-		if !slices.ContainsFunc(existing, func(r oidc.KeyRecord) bool { return r.KID == record.KID }) {
-			if err := service.AuditSigningKey(cmd.Context(), identity.AuditKeyCreate, record.KID); err != nil {
-				return fmt.Errorf("the signing key was created, but not recorded in the audit log: %w", err)
-			}
+			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Signing key %s active (expires %s)\n", record.KID, record.NotAfter.Format(time.RFC3339))
 	}

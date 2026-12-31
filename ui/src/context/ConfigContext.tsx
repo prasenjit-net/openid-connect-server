@@ -13,7 +13,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const query = useQuery({
     queryKey: ["config"],
     queryFn: api.config,
-    staleTime: Infinity, // only changes on a server restart, i.e. a hard reload anyway
+    staleTime: Infinity, // only changes on a server restart, i.e. a hard reload anyway, or after setup, which refetches it
   });
 
   useEffect(() => {

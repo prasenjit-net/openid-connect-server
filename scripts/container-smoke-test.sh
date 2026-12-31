@@ -51,6 +51,19 @@ if grep -E '^(app|data)/.+|(^|/)(\.env[^/]*|identity\.json|config\.yaml|signing-
 fi
 echo "ok: runs as non-root and contains no local files"
 
+docker run -d --name "$name" "${hardened[@]}" -v "$name:/data" -e APP_OIDC_ENABLED=true \
+  -p 127.0.0.1::8080 "$image" >/dev/null
+wait_healthy
+url="http://$(docker port "$name" 8080/tcp | head -n 1)" # NOSONAR: loopback only
+expect "$url/api/public/config" '"setup"' # NOSONAR: loopback only
+code=$(docker logs "$name" 2>&1 | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p')
+setup="{\"code\":\"$code\",\"name\":\"Admin\",\"email\":\"$email\",\"password\":\"$password\"}"
+curl -fsS -o /dev/null -H 'Content-Type: application/json' -d "$setup" "$url/api/setup" || fail "browser setup failed" # NOSONAR: loopback only
+expect "$url/.well-known/openid-configuration" '"issuer"' # NOSONAR: loopback only
+docker rm -f "$name" >/dev/null
+docker volume rm "$name" >/dev/null
+echo "ok: set up from the browser"
+
 printf '%s' "$password" | docker run --rm -i "${hardened[@]}" -v "$name:/data" -e APP_OIDC_ENABLED=true \
   "$image" init --skip-config --admin-email "$email" --password-stdin
 echo "ok: created the first administrator"

@@ -21,6 +21,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,8 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/gofrs/flock"
+
+	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 )
 
 const (
@@ -168,6 +171,29 @@ func (k *KeyStore) Provision(ctx context.Context) (KeyRecord, error) {
 		return nil
 	})
 	return result, err
+}
+
+// EnsureSigningKey prepares the signing key of a new server, and records it in
+// the audit log if it had to be created. It never replaces an existing key.
+func EnsureSigningKey(ctx context.Context, service *identity.Service, dataDir string, actor identity.AuditParty) (KeyRecord, error) {
+	keys, err := NewFileKeyStore(filepath.Join(dataDir, "signing-keys"))
+	if err != nil {
+		return KeyRecord{}, fmt.Errorf("prepare signing key directory: %w", err)
+	}
+	_, existing, err := keys.Status(ctx)
+	if err != nil {
+		return KeyRecord{}, fmt.Errorf("read signing keys: %w", err)
+	}
+	record, err := keys.Provision(ctx)
+	if err != nil {
+		return KeyRecord{}, fmt.Errorf("provision signing key: %w", err)
+	}
+	if !slices.ContainsFunc(existing, func(r KeyRecord) bool { return r.KID == record.KID }) {
+		if err := service.AuditSigningKey(ctx, actor, identity.AuditKeyCreate, record.KID); err != nil {
+			return KeyRecord{}, fmt.Errorf("the signing key was created, but not recorded in the audit log: %w", err)
+		}
+	}
+	return record, nil
 }
 
 // Load validates and activates the on-disk signing material for runtime
