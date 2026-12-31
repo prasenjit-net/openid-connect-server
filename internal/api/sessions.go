@@ -29,7 +29,7 @@ func (h *authHandler) sessionActivity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	admin := strings.Contains(r.URL.Path, "/admin/")
-	result, e := h.service.SessionActivity(r.Context(), current(r).Session.Hash, kind, admin, identity.ActivityOptions{Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), Page: page})
+	result, e := h.service.SessionActivity(r.Context(), current(r).Session.Hash, kind, admin, identity.ActivityOptions{Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), RefreshDisabled: !h.cfg.OAuth.RefreshTokensEnabled, Page: page})
 	if e != nil {
 		h.failure(w, e)
 		return

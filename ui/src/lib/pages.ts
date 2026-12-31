@@ -1,9 +1,8 @@
 import type { ReactElement } from "react";
-import { IconActivity, IconBolt, IconClock, IconDashboard, IconExternal, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconShield, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
+import { IconActivity, IconBolt, IconClock, IconDashboard, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconShield, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
 import { activityKinds, activityLabels, type ActivityKind } from "./activity";
-import { sessionKinds, sessionLabels, type SessionKind } from "./sessions";
 
-type ActivityPath = `/activity/${"access" | SessionKind | ActivityKind | "initial-access-tokens"}`;
+type ActivityPath = `/activity/${"access" | "sessions" | ActivityKind | "initial-access-tokens"}`;
 
 export interface NavPage {
   to: "/" | "/clients" | "/users" | "/audit" | "/metadata" | "/settings" | "/sessions" | "/profile" | ActivityPath;
@@ -23,10 +22,7 @@ export interface NavGroup {
   pages: NavPage[];
 }
 
-const activityIcons: Record<SessionKind | ActivityKind, NavPage["icon"]> = {
-  "op-sessions": IconServer,
-  "app-sessions": IconMonitor,
-  "logout-events": IconExternal,
+const activityIcons: Record<ActivityKind, NavPage["icon"]> = {
   transactions: IconActivity,
   codes: IconFileText,
   tokens: IconKey,
@@ -36,7 +32,7 @@ const activityIcons: Record<SessionKind | ActivityKind, NavPage["icon"]> = {
 
 export const activityPages: NavPage[] = [
   { to: "/activity/access", label: "Access", icon: IconUser },
-  ...sessionKinds.map((kind): NavPage => ({ to: `/activity/${kind}`, label: sessionLabels[kind], icon: activityIcons[kind] })),
+  { to: "/activity/sessions", label: "Sessions", icon: IconMonitor },
   ...activityKinds.map((kind): NavPage => ({ to: `/activity/${kind}`, label: activityLabels[kind], icon: activityIcons[kind] })),
   { to: "/activity/initial-access-tokens", label: "Initial access tokens", icon: IconLayers },
 ];

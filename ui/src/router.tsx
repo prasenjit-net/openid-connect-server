@@ -5,7 +5,6 @@ import { UserSearchProvider } from "./context/UserSearchContext";
 import { activityKinds } from "./lib/activity";
 import { clientTabs, type ClientTab } from "./lib/clients";
 import { safeRedirect } from "./lib/navigation";
-import { sessionKinds, type SessionKind } from "./lib/sessions";
 import LoginPage from "./pages/Login";
 import NotFoundPage from "./pages/NotFound";
 
@@ -112,7 +111,7 @@ const clientDetailRoute = createRoute({ getParentRoute: () => clientsRoute, path
 const sessionRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: "/sessions",
-  validateSearch: (search: Record<string, unknown>): ListSearch & { kind?: SessionKind } => ({ ...listSearch(search), kind: sessionKinds.find((kind) => kind === search.kind) }),
+  validateSearch: listSearch,
   component: SessionsPage,
 });
 
@@ -125,11 +124,13 @@ const accessRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { q?: string; page?: number; subject?: string; show?: string; id?: string } => ({ q: text(search.q), page: listSearch(search).page, subject: text(search.subject), show: text(search.show), id: text(search.id) }),
   component: AccessPage,
 });
-const sessionActivityRoutes = sessionKinds.map((kind) => createRoute({
+const allSessionsRoute = createRoute({ getParentRoute: () => activityRoute, path: "sessions", validateSearch: listSearch, component: Object.assign(() => <SessionsPage admin />, { preload: SessionsPage.preload }) });
+// These were three lists before they became one page.
+const oldSessionRoutes = ["op-sessions", "app-sessions", "logout-events"].map((path) => createRoute({
   getParentRoute: () => activityRoute,
-  path: kind,
+  path,
   validateSearch: listSearch,
-  component: Object.assign(() => <SessionsPage key={kind} kind={kind} admin />, { preload: SessionsPage.preload }),
+  beforeLoad: ({ search: { q, status } }) => { throw redirect({ to: "/activity/sessions", search: { q, status }, replace: true }); },
 }));
 const activityRoutes = activityKinds.map((kind) => createRoute({
   getParentRoute: () => activityRoute,
@@ -140,7 +141,7 @@ const activityRoutes = activityKinds.map((kind) => createRoute({
 const initialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", validateSearch: listSearch, component: InitialAccessTokensPage });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, ...sessionActivityRoutes, ...activityRoutes, initialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, ...oldSessionRoutes, ...activityRoutes, initialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
   // Pointing at a link fetches its page, so most are ready when clicked.
   defaultPreload: "intent",

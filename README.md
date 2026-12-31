@@ -682,7 +682,7 @@ Postman collections that exercise each flow against a running server are in [scr
 
 ### Administrative activity monitoring
 
-In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. The filters and the page number are in the address, here, on the session pages, and in the audit log, so a link or bookmark opens the same list and Back returns to the previous one. **Access** (`/activity/access`) answers who can reach what right now. It joins the same records, and the browser sessions, into one entry for each person and app, however often they signed in, and one for each service and API that it gets tokens for with its own credentials. An entry says whether the person is signed in to the app, since when, and in which browser; how long the app keeps offline access through a refresh token, which outlives the session; which scopes they approved; and how many access tokens are live. People who have only an approval left, and access that has ended, are behind the page's filter. **End offline access** ends the refresh tokens with the access tokens they got, and leaves the person signed in. **End all access** also ends the approval and the session with the app. Both first show everything that would end. The server works this out by making the change and rolling it back, so the preview always matches the revocation. A list of single records does the same, and if a refresh token stays that can replace the access token you are ending, it says so and offers to end the refresh token instead.
+In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. The filters and the page number are in the address, here, on the sessions page, and in the audit log, so a link or bookmark opens the same list and Back returns to the previous one. **Access** (`/activity/access`) answers who can reach what right now. It joins the same records, and the browser sessions, into one entry for each person and app, however often they signed in, and one for each service and API that it gets tokens for with its own credentials. An entry says whether the person is signed in to the app, since when, and in which browser; how long the app keeps offline access through a refresh token, which outlives the session; which scopes they approved; and how many access tokens are live. People who have only an approval left, and access that has ended, are behind the page's filter. **End offline access** ends the refresh tokens with the access tokens they got, and leaves the person signed in. **End all access** also ends the approval and the session with the app. Both first show everything that would end. The server works this out by making the change and rolling it back, so the preview always matches the revocation. A list of single records does the same, and if a refresh token stays that can replace the access token you are ending, it says so and offers to end the refresh token instead.
 
 The Overview shows successful and failed sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins of people, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and, in the last 24 hours, refresh tokens or codes that were used twice and sign-out notices that failed. Each count opens the records it counts. Regular users receive a personal dashboard and cannot see or request administrative activity.
 
@@ -951,23 +951,32 @@ does not notify this provider or other apps.
 
 ### Session pages and scope
 
-**Your sessions** (`/sessions`) is available to every signed-in account. View
-provider sessions, known app associations, and logout events. End a selected
-session or app association, sign out other/all sessions, or revoke an app's access.
-Bulk sign-out and offline-access revocation require password confirmation.
-Ending one app association preserves provider SSO, so a subsequent authorization
-request may sign the app in again.
+**Your sessions** (`/sessions`) is available to every signed-in account, and
+**Activity → Sessions** (`/activity/sessions`) shows everyone's sessions to
+administrators. Both have one entry for each browser in which someone signed in. It
+says since when, or who ended the session, and lists the apps used in it. For each app
+you see whether it was told about the sign-out: confirmed, still trying, failed, asked
+through the browser without a confirmation, or impossible because the app has no
+logout address. An app can be told in two ways. Once it has confirmed, the other result
+is left out. An entry also says which apps keep offline access after the sign-out.
 
-Administrators have **Provider sessions**, **Known app sessions**, and **Logout
-events** under Activity, plus links from user/client details. They can end another
-user's selected/all sessions and retry failed back-channel notifications within
-the retry window. The tables show provider lifecycle separately from how telling
-each app went: confirmed, still trying, failed, asked through the browser without a
-confirmation, or impossible because the app has no logout address. They also show
-which browser it was and who ended a session. People see that an administrator ended
-theirs, but not which one. Details include the full browser text and the last 50
-delivery attempts. Last seen means provider-observed
-activity; app-only logout and app traffic are not observable here.
+From an entry you can end the session, or only one app's part of it. Ending one app's
+part preserves provider SSO, so a subsequent authorization request may sign the app in
+again. If an app would keep offline access, the confirmation offers to end that too.
+People can also sign out all their other browsers, sign out everywhere, and end an
+app's access altogether. Administrators can sign someone out everywhere, and repeat a
+failed back-channel notification within the retry window. Bulk sign-out and ending
+offline access require password confirmation.
+
+The filter finds open, ended and expired sessions, and those with an app that could not
+be told or is not told yet. The search takes people, apps, browsers and session IDs.
+People see that an administrator ended their session, but not which one. **Details**
+has the full browser text and, for administrators, the last 50 delivery attempts. Last
+seen means provider-observed activity; app-only logout and app traffic are not
+observable here.
+
+`GET /api/user/sessions` and `GET /api/admin/activity/op-sessions` return these entries
+with their `apps`. The addresses of the three lists that this page replaces lead to it.
 
 Ordinary logout invalidates session-bound online tokens and pending authorization
 requests/codes. Explicitly consented offline grants survive unless separately

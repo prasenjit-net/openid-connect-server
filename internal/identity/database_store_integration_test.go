@@ -86,6 +86,7 @@ func exerciseDatabaseScenarios(t *testing.T, store Store) {
 	checkDatabasePendingRegistration(t, store)
 	checkAuditLog(t, store)
 	checkAccess(t, store)
+	checkSessionApps(t, store)
 	checkDatabaseCancellation(t, store)
 }
 

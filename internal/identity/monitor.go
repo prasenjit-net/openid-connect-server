@@ -39,7 +39,9 @@ type ActivityRecord struct {
 }
 type ActivityOptions struct {
 	Query, Status, GrantType, Audience string
-	Page                               int
+	// RefreshDisabled says that refresh tokens do not work on this server.
+	RefreshDisabled bool
+	Page            int
 }
 type ActivityList struct {
 	Records  []ActivityRecord `json:"records"`
