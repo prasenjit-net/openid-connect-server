@@ -81,6 +81,8 @@ describe("administrator password reset", () => {
   beforeEach(() => {
     vi.spyOn(api, "session").mockResolvedValue({ user: admin, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     vi.spyOn(api, "user").mockImplementation(async (id) => id === "admin" ? admin : person);
+    vi.spyOn(api, "access").mockResolvedValue({ access: [], total: 0, page: 1, pageSize: 10, refreshEnabled: true });
+    vi.spyOn(api, "sessions").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
   });
   it("warns about signing the user out before sending", async () => {
     const send = vi.spyOn(api, "sendPasswordReset").mockResolvedValue({ status: "accepted" });

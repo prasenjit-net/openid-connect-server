@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { SessionEnder } from "./sessions";
 
 export const activityKinds = ["transactions", "codes", "tokens", "consents", "refresh"] as const;
@@ -40,6 +41,9 @@ export interface ClientUse { clientId: string; clientName: string; tokens: numbe
 export interface SignInHistory { from: string; succeeded: number[]; failed: number[] }
 
 const recordNames: Record<ActivityKind, string> = { consents: "consent", transactions: "sign-in request", codes: "authorization code", tokens: "access token", refresh: "refresh token" };
+
+/** Loads everything that shows access and sessions again, after a change that can end them. */
+export const refreshActivity = (cache: QueryClient) => Promise.all([["activity"], ["activity-overview"], ["clients-in-use"], ["session-activity"]].map((queryKey) => cache.invalidateQueries({ queryKey })));
 
 /** "1 consent, 2 access tokens and 1 refresh token" */
 export function countKinds(records: ActivityRecord[]): string {

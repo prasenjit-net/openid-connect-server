@@ -2,14 +2,13 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import AccessDetails from "../components/AccessDetails";
+import AccessLine from "../components/AccessLine";
 import Pager from "../components/Pager";
-import Seal from "../components/Seal";
 import { useSearchBox } from "../hooks/useSearchBox";
-import { accessSummary, app, what, who } from "../lib/access";
+import { app, who } from "../lib/access";
 import type { Access } from "../lib/activity";
 import { api } from "../lib/api";
 import { toSearch } from "../lib/filters";
-import { timeAgo } from "../lib/format";
 
 export default function AccessPage() {
   const { id, q = "", subject = "", show = "", page = 1 } = useSearch({ from: "/authenticated/activity/access" });
@@ -42,9 +41,7 @@ export default function AccessPage() {
         {data?.access.length === 0 && <p className="py-4 text-ink-muted">{q || subject || show ? "Nothing matches." : "Nobody has access to an app now."}</p>}
         <ul aria-busy={query.isFetching}>{data?.access.map((access) => <li key={access.id} className="border-b border-line">
           <button type="button" aria-pressed={access.id === current?.id} onClick={() => go({ page, id: access.id }, true)} className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-surface-2 aria-pressed:bg-field">
-            <Seal id={access.clientId} name={app(access)} size={36} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{who(access)}</span><span className="block truncate text-sm text-ink-muted">{what(access)}</span><span className="block truncate text-sm text-ink-muted">{accessSummary(access)}</span></span>
-            {access.lastAt && <span className="text-sm whitespace-nowrap text-ink-muted">{timeAgo(new Date(access.lastAt).getTime())}</span>}
+            <AccessLine access={access} />
           </button>
         </li>)}</ul>
         {data && data.total > 0 && <Pager page={data.page} pages={Math.ceil(data.total / data.pageSize)} total={data.total} noun={["entry", "entries"]} busy={query.isFetching} onPage={(page) => go({ page })} />}

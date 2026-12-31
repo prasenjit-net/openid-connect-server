@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useToast } from "../context/ToastContext";
 import { accessEnds, accessSearch, app, approved } from "../lib/access";
-import { activityDate, countKinds, timeLeft, type Access, type AccessPart } from "../lib/activity";
+import { activityDate, countKinds, refreshActivity, timeLeft, type Access, type AccessPart } from "../lib/activity";
 import { api } from "../lib/api";
 import { browserName } from "../lib/browser";
 import Badge from "./Badge";
@@ -64,7 +64,7 @@ export default function AccessDetails({ access, refreshEnabled, onEnded }: Props
   const end = useMutation({
     mutationFn: (part: AccessPart) => api.revokeActivity(part, access.id),
     onSuccess: () => { setPart(null); push("success", "Access ended."); onEnded?.(); },
-    onSettled: () => Promise.all([["activity"], ["activity-overview"], ["clients-in-use"], ["session-activity"]].map((queryKey) => cache.invalidateQueries({ queryKey }))),
+    onSettled: () => refreshActivity(cache),
   });
   useEffect(() => { if (part) summary.current?.focus(); }, [part]);
   const service = !!access.audience;
