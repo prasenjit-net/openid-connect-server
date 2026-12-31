@@ -49,12 +49,37 @@ describe("OIDC authorization continuation", () => {
     const decide = vi.spyOn(api, "decideAuthorization").mockResolvedValue({ status: "complete", redirectTo: "https://rp.example.com/cb?code=abc" });
     const navigateExternal = vi.spyOn(navigation, "navigateExternal").mockImplementation(() => {});
     setup("/oidc/continue?tx=abc123");
-    expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Share your details with Example App?" })).toBeInTheDocument();
     expect(screen.getByText("Confirm your identity")).toBeInTheDocument();
     expect(screen.getByText("rp.example.com")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(decide).toHaveBeenCalledWith("abc123", { approve: true, scopes: ["openid", "profile"] });
     await vi.waitFor(() => expect(navigateExternal).toHaveBeenCalledWith("https://rp.example.com/cb?code=abc"));
+    expect(await screen.findByRole("heading", { name: "Returning you to Example App" })).toBeInTheDocument();
+  });
+
+  it("shows what each choice shares, and approves only what is left on", async () => {
+    vi.spyOn(api, "session").mockResolvedValue({ ...session(), user: { ...user, nickname: "Al", website: "https://alice.example" } });
+    vi.spyOn(api, "authorization").mockResolvedValue({
+      status: "consent_required", clientId: "c1", clientName: "Example App", returnTo: "rp.example.com",
+      scopes: [{ scope: "openid", description: "Confirm your identity" }, { scope: "profile", description: "Your name and basic profile information" }, { scope: "email", description: "Your email address" }, { scope: "phone", description: "Your phone number" }],
+    });
+    const decide = vi.spyOn(api, "decideAuthorization").mockResolvedValue({ status: "error", message: "No longer valid." });
+    setup("/oidc/continue?tx=abc123");
+    expect(await screen.findByRole("switch", { name: "Confirm your identity" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Your name and basic profile information" })).toHaveAccessibleDescription("Alice. Also your nickname, website.");
+    expect(screen.getByRole("switch", { name: "Your phone number" })).toHaveAccessibleDescription("You have not added one.");
+    expect(screen.queryByText("This app registered itself.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("switch", { name: "Your email address" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(decide).toHaveBeenCalledWith("abc123", { approve: true, scopes: ["openid", "profile", "phone"] });
+    expect(await screen.findByRole("alert")).toHaveTextContent("No longer valid.");
+  });
+
+  it("warns about an app that registered itself", async () => {
+    vi.spyOn(api, "authorization").mockResolvedValue({ status: "consent_required", clientId: "c1", clientName: "Example App", selfRegistered: true, returnTo: "rp.example.com", scopes: [{ scope: "openid", description: "Confirm your identity" }] });
+    setup("/oidc/continue?tx=abc123");
+    expect(await screen.findByText("This app registered itself.")).toBeInTheDocument();
   });
 
   it("denies and still follows the relying party's error callback", async () => {
@@ -67,7 +92,7 @@ describe("OIDC authorization continuation", () => {
     const decide = vi.spyOn(api, "decideAuthorization").mockResolvedValue({ status: "complete", redirectTo: "https://rp.example.com/cb?error=access_denied" });
     const navigateExternal = vi.spyOn(navigation, "navigateExternal").mockImplementation(() => {});
     setup("/oidc/continue?tx=abc123");
-    await screen.findByRole("heading", { name: "Example App" });
+    await screen.findByRole("heading", { name: "Share your details with Example App?" });
     await userEvent.click(screen.getByRole("button", { name: "Deny" }));
     expect(decide).toHaveBeenCalledWith("abc123", { approve: false, scopes: ["openid"] });
     await vi.waitFor(() => expect(navigateExternal).toHaveBeenCalledWith("https://rp.example.com/cb?error=access_denied"));

@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useLocation, useSearch } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import AuthLayout from "../components/AuthLayout";
 import ConsentScreen from "../components/ConsentScreen";
 import ProtocolErrorScreen from "../components/ProtocolErrorScreen";
-import Logo from "../components/Logo";
-import ThemeToggle from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { navigateExternal } from "../lib/navigation";
@@ -16,6 +15,7 @@ export default function OIDCContinuePage() {
   const search = useSearch({ from: "/oidc/continue" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!auth.loading && !auth.error && !auth.user) {
@@ -40,12 +40,12 @@ export default function OIDCContinuePage() {
   };
   useEffect(() => { if (query.data?.status === "complete") complete(query.data); }, [query.data]);
 
-  const decide = async (approve: boolean) => {
-    if (busy || !query.data?.scopes) return;
+  const decide = async (approve: boolean, scopes: string[]) => {
+    if (busy) return;
     setBusy(true); setError("");
     try {
-      const result = await api.decideAuthorization(search.tx, { approve, scopes: query.data.scopes.map((s) => s.scope) });
-      if (result.redirectTo) complete(result);
+      const result = await api.decideAuthorization(search.tx, { approve, scopes });
+      if (result.redirectTo) { setLeaving(true); complete(result); }
       else setError(result.message || "Unable to complete this sign-in request.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to complete this sign-in request.");
@@ -54,22 +54,14 @@ export default function OIDCContinuePage() {
     }
   };
 
-  let content: ReactNode = null;
-  if (auth.loading || !auth.user || query.isPending) {
-    content = <div className="spinner" aria-label="Loading" />;
-  } else if (query.isError) {
-    content = <ProtocolErrorScreen message={query.error instanceof Error ? query.error.message : "Unable to load this sign-in request."} />;
-  } else if (query.data.status === "error") {
-    content = <ProtocolErrorScreen message={query.data.message || "This sign-in request is no longer valid."} />;
-  } else if (query.data.status === "consent_required") {
-    content = <ConsentScreen clientName={query.data.clientName || "This application"} returnTo={query.data.returnTo} scopes={query.data.scopes ?? []} busy={busy} error={error} onApprove={() => void decide(true)} onDeny={() => void decide(false)} />;
-  } else {
-    content = <div className="spinner" aria-label="Redirecting" />;
-  }
+  if (auth.loading || !auth.user || query.isPending) return <Waiting label="Loading" />;
+  if (query.isError) return <ProtocolErrorScreen message={query.error instanceof Error ? query.error.message : "Unable to load this sign-in request."} />;
+  const { data } = query;
+  if (data.status === "error") return <ProtocolErrorScreen message={data.message || "This sign-in request is no longer valid."} />;
+  if (data.status === "complete") return <Waiting label="Redirecting" />;
+  return <ConsentScreen app={{ id: data.clientId ?? "", name: data.clientName || "This application" }} user={auth.user} returnTo={data.returnTo} selfRegistered={data.selfRegistered} scopes={data.scopes ?? []} busy={busy} leaving={leaving} error={error} onDecide={(approve, scopes) => void decide(approve, scopes)} />;
+}
 
-  return <div className="flex min-h-screen flex-col items-center justify-center gap-5 px-4 py-10">
-    <div className="absolute right-4 top-4"><ThemeToggle /></div>
-    <Logo size={44} />
-    {content}
-  </div>;
+function Waiting({ label }: { label: string }) {
+  return <AuthLayout cover={{ lead: "Sign in with" }}><div className="spinner mx-auto" role="status" aria-label={label} /></AuthLayout>;
 }

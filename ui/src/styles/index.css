@@ -233,6 +233,23 @@
     @apply h-(--control-h-sm) px-3 text-[0.8rem];
   }
 
+  .link {
+    @apply font-semibold text-accent underline decoration-1 underline-offset-3 hover:decoration-2;
+  }
+
+  /* An on/off setting: a checkbox drawn as a switch. */
+  .switch {
+    @apply relative h-7 w-[46px] shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors checked:bg-accent disabled:cursor-default disabled:opacity-60;
+  }
+
+  .switch::after {
+    @apply absolute top-[3px] left-[3px] size-[22px] rounded-full bg-surface transition-transform content-[""];
+  }
+
+  .switch:checked::after {
+    @apply translate-x-[18px];
+  }
+
   .icon-btn {
     @apply inline-flex size-(--control-h-sm) shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink;
   }

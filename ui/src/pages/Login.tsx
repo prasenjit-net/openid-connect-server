@@ -1,9 +1,11 @@
 import { Link, useNavigate, useLocation, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import AuthCard from "../components/AuthCard";
+import AuthLayout, { AuthTitle, FormError } from "../components/AuthLayout";
+import PasswordField from "../components/PasswordField";
+import SubmitButton from "../components/SubmitButton";
 import { useAuth } from "../context/AuthContext";
 import { useConfig } from "../context/ConfigContext";
-
+import { useRetryAfter } from "../hooks/useRetryAfter";
 import { safeRedirect } from "../lib/navigation";
 
 export default function LoginPage() {
@@ -14,6 +16,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const retry = useRetryAfter(() => setError(""));
   const redirect = safeRedirect(search.redirect);
   const navigate = useNavigate();
   const location = useLocation();
@@ -22,20 +25,25 @@ export default function LoginPage() {
   }, [auth.user, location.pathname, redirect, navigate]);
   if (auth.user) return null;
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); if (busy) return;
+    event.preventDefault(); if (busy || retry.wait) return;
     setBusy(true); setError("");
     try { await auth.login(email, password); setPassword(""); }
-    catch (error) { setError(error instanceof Error ? error.message : "Unable to sign in."); }
+    catch (error) { retry.start(error); setError(error instanceof Error ? error.message : "Unable to sign in."); }
     finally { setBusy(false); }
   };
-  return <AuthCard title="Sign in">
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <label className="flex flex-col gap-1.5 text-sm font-medium">Email<input className="input" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <label className="flex flex-col gap-1.5 text-sm font-medium">Password<input className="input" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-        {error && <p role="alert" className="rounded-lg bg-err-soft p-3 text-sm text-err">{error}</p>}
-        <button type="submit" className="btn btn-primary mt-1" disabled={busy || auth.loading}>{busy ? "Signing in…" : "Sign in"}</button>
-        {ui.passwordReset && <Link to="/forgot-password" search={{ redirect }} className="self-center text-sm text-accent hover:underline">Forgot password?</Link>}
-      </form>
-      <p className="mt-5 text-xs leading-relaxed text-ink-faint">{ui.selfRegistration ? <>Need an account? <Link to="/create-account" search={{ redirect }} className="text-accent hover:underline">Create one</Link></> : "Need an account? Contact your administrator."}</p>
-  </AuthCard>;
+  // The wait is for this account, so another one can try at once.
+  const changeEmail = (value: string) => { setEmail(value); if (retry.wait) { retry.clear(); setError(""); } };
+  return <AuthLayout cover={{ lead: "Sign in to", note: ui.tagline }}>
+    <AuthTitle>Sign in</AuthTitle>
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">Email<input className="input font-normal" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => changeEmail(e.target.value)} /></label>
+      <PasswordField label="Password" value={password} onChange={setPassword} />
+      <FormError>{error}</FormError>
+      <SubmitButton label="Sign in" busyLabel="Signing in…" busy={busy} wait={retry.wait} disabled={auth.loading} />
+    </form>
+    <div className="mt-6 flex flex-wrap justify-between gap-x-6 gap-y-3 text-sm text-ink-muted">
+      {ui.passwordReset && <Link to="/forgot-password" search={{ redirect }} className="link">Forgot password?</Link>}
+      <p>{ui.selfRegistration ? <>Need an account? <Link to="/create-account" search={{ redirect }} className="link">Create one</Link></> : "Need an account? Contact your administrator."}</p>
+    </div>
+  </AuthLayout>;
 }

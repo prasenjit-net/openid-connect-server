@@ -27,6 +27,7 @@ describe("api client", () => {
       ok: false,
       status: 400,
       statusText: "Bad Request",
+      headers: new Headers(),
       json: () =>
         Promise.resolve({
           error: { code: "BAD_REQUEST", message: "health check failed" },
@@ -41,11 +42,17 @@ describe("api client", () => {
     });
   });
 
+  it("passes on how long to wait", async () => {
+    mockFetchOnce({ ok: false, status: 429, headers: new Headers({ "Retry-After": "18" }), json: () => Promise.resolve({ error: { code: "RATE_LIMITED", message: "Wait" } }) });
+    await expect(api.health()).rejects.toMatchObject({ code: "RATE_LIMITED", retryAfter: 18 });
+  });
+
   it("falls back to the HTTP status when the error body isn't JSON", async () => {
     mockFetchOnce({
       ok: false,
       status: 500,
       statusText: "Internal Server Error",
+      headers: new Headers(),
       json: () => Promise.reject(new Error("not json")),
     });
 

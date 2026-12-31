@@ -1,8 +1,13 @@
 import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import AuthCard from "../components/AuthCard";
+import AuthLayout, { AuthTitle, FormError } from "../components/AuthLayout";
+import PasswordField from "../components/PasswordField";
+import SubmitButton from "../components/SubmitButton";
 import { useAuth } from "../context/AuthContext";
+import { useRetryAfter } from "../hooks/useRetryAfter";
 import { api, ApiError } from "../lib/api";
+
+const cover = { lead: "One last step for" };
 
 export default function ConfirmAccountPage() {
   const auth = useAuth();
@@ -13,6 +18,7 @@ export default function ConfirmAccountPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const retry = useRetryAfter(() => setError(""));
   const [invalid, setInvalid] = useState(!token);
   const [confirmed, setConfirmed] = useState(false);
   // Leave only once the new session is visible to the page we go to.
@@ -20,26 +26,28 @@ export default function ConfirmAccountPage() {
     if (confirmed && auth.user) void navigate({ to: redirect, replace: true });
   }, [confirmed, auth.user, redirect, navigate]);
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); if (busy) return;
+    event.preventDefault(); if (busy || retry.wait) return;
     setBusy(true); setError("");
     try {
       await auth.adopt(await api.confirmAccount(token, password));
       setConfirmed(true);
     } catch (error) {
       if (error instanceof ApiError && error.code === "INVALID_CONFIRMATION_LINK") setInvalid(true);
-      else setError(error instanceof Error ? error.message : "Unable to confirm the account.");
+      else { retry.start(error); setError(error instanceof Error ? error.message : "Unable to confirm the account."); }
     } finally { setBusy(false); }
   };
-  if (invalid) return <AuthCard title="This link no longer works">
+  if (invalid) return <AuthLayout cover={cover}>
+    <AuthTitle>This link no longer works</AuthTitle>
     <p role="alert" className="mb-6 text-sm leading-relaxed text-ink-muted">Confirmation links work once and expire. If you already confirmed your account, sign in. Otherwise, create it again.</p>
-    <div className="flex flex-col gap-3"><Link to="/login" search={{ redirect }} className="btn btn-primary">Sign in</Link><Link to="/create-account" search={{ redirect }} className="btn">Create an account</Link></div>
-  </AuthCard>;
-  return <AuthCard title="Confirm your account">
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3"><Link to="/login" search={{ redirect }} className="btn btn-primary">Sign in</Link><Link to="/create-account" search={{ redirect }} className="btn btn-secondary">Create an account</Link></div>
+  </AuthLayout>;
+  return <AuthLayout cover={cover}>
+    <AuthTitle>Confirm your account</AuthTitle>
+    <form onSubmit={submit} className="flex flex-col gap-5">
       <p className="text-sm text-ink-muted">Enter the password you chose to finish creating your account.</p>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">Password<input className="input" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-      {error && <p role="alert" className="rounded-lg bg-err-soft p-3 text-sm text-err">{error}</p>}
-      <button type="submit" className="btn btn-primary mt-1" disabled={busy}>{busy ? "Confirming…" : "Confirm and sign in"}</button>
+      <PasswordField label="Password" value={password} onChange={setPassword} />
+      <FormError>{error}</FormError>
+      <SubmitButton label="Confirm and sign in" busyLabel="Confirming…" busy={busy} wait={retry.wait} />
     </form>
-  </AuthCard>;
+  </AuthLayout>;
 }

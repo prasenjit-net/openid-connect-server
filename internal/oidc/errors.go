@@ -2,10 +2,11 @@ package oidc
 
 import (
 	"encoding/json"
-	"html"
 	"net/http"
 	"net/url"
+	"strings"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
 
@@ -61,15 +62,18 @@ func redirectWithError(w http.ResponseWriter, r *http.Request, redirectURI, code
 	http.Redirect(w, r, errorRedirectURL(redirectURI, code, description, state), http.StatusFound)
 }
 
-// writeAuthorizeErrorPage renders a minimal HTML error page for failures
-// that occur before the client and redirect URI have been validated — the
-// request itself is untrusted at that point, so it must never be redirected
-// anywhere.
-func writeAuthorizeErrorPage(w http.ResponseWriter, description string) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusBadRequest)
-	_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in request error</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"></head><body><img src="/favicon.svg" alt="" width="48" height="48"><h1>This sign-in request cannot be completed</h1><p>` + html.EscapeString(description) + `</p></body></html>`))
+// writeAuthorizeErrorPage explains failures that occur before the client and
+// redirect URI have been validated. The request itself is untrusted at that
+// point, so it must never be redirected anywhere, and the page never repeats
+// what it claims.
+func (s *Service) writeAuthorizeErrorPage(w http.ResponseWriter, r *http.Request, description string) {
+	// The generated ID starts with this machine's name, which is nobody else's
+	// business. The rest is still enough to find the request in the log.
+	requestID := middleware.GetReqID(r.Context())
+	requestID = requestID[strings.LastIndex(requestID, "/")+1:]
+	s.renderPage(w, http.StatusBadRequest, page{
+		Title: "This sign-in request cannot be completed", Lead: "Stopped by", Broken: true,
+		Text:    []string{"The app sent a request this server cannot accept. Nothing was shared with it.", "Go back to the app and try again. If that does not help, send its developer the details below."},
+		Problem: description, RequestID: requestID,
+	})
 }

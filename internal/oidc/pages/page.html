@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/pages/style.css">
+</head>
+<body>
+<div class="cover{{if .Broken}} broken{{end}}"><p>{{.Lead}}</p><strong>{{.AppName}}</strong></div>
+<main><div>
+<img src="/favicon.svg" alt="" width="40" height="40">
+<h1>{{.Title}}</h1>
+{{range .Text}}<p>{{.}}</p>
+{{end -}}
+{{with .Apps}}<ul>{{range .}}<li><b>{{.Name}}</b><span{{with .Tone}} class="{{.}}"{{end}}>{{.State}}</span></li>{{end}}</ul>
+{{end -}}
+{{with .Problem}}<dl><dt>What went wrong</dt><dd>{{.}}</dd>{{with $.RequestID}}<dt>Request ID</dt><dd><code>{{.}}</code></dd>{{end}}</dl>
+{{end -}}
+{{if .Action}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="decision" value="cancel">Cancel</button><button name="decision" value="logout">Sign out</button></form>
+{{end -}}
+{{range .Frames}}<iframe title="Application logout" src="{{.}}" hidden></iframe>
+{{end -}}
+{{with .Return}}<p class="next"><a href="{{.}}">Continue</a></p>
+{{end -}}
+</div></main>
+</body>
+</html>

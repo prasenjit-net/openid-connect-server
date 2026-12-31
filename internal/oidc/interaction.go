@@ -47,7 +47,11 @@ type TransactionView struct {
 	RedirectTo   string `json:"redirectTo,omitempty"`
 	ResponseMode string `json:"responseMode,omitempty"`
 	FormAction   string `json:"formAction,omitempty"`
+	ClientID     string `json:"clientId,omitempty"`
 	ClientName   string `json:"clientName,omitempty"`
+	// SelfRegistered means the client added itself through /register, so
+	// nobody has checked what it says about itself.
+	SelfRegistered bool `json:"selfRegistered,omitempty"`
 	// ReturnTo is where the client's registered redirect URI leads. Unlike
 	// ClientName, a client cannot make it up.
 	ReturnTo string      `json:"returnTo,omitempty"`
@@ -210,7 +214,7 @@ func (s *Service) completeInteraction(r *http.Request, principal identity.Princi
 			for _, sc := range txn.Scopes {
 				scopes = append(scopes, ScopeInfo{Scope: sc, Description: scopeDescriptions[sc]})
 			}
-			view = TransactionView{Status: "consent_required", ClientName: record.DisplayName(), ReturnTo: redirectDestination(txn.RedirectURI), Scopes: scopes}
+			view = TransactionView{Status: "consent_required", ClientID: record.ID, ClientName: record.DisplayName(), SelfRegistered: record.Origin == "dynamic", ReturnTo: redirectDestination(txn.RedirectURI), Scopes: scopes}
 			return nil
 		}
 		redirect := errorRedirectURL(txn.RedirectURI, "access_denied", "The user denied the request.", txn.State)
