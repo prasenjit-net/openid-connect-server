@@ -46,5 +46,9 @@ test.describe("consent denial", () => {
     expect(currentQueryParam(page, "error")).toBe("access_denied");
     expect(currentQueryParam(page, "state")).toBe(state);
     expect(currentQueryParam(page, "code")).toBeNull();
+
+    // Administrators see that the person refused, not that the sign-in completed.
+    const requests = await admin.listActivity("transactions", { q: client.client_id });
+    expect(requests.records.map((record) => record.status)).toEqual(["refused"]);
   });
 });

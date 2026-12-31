@@ -8,14 +8,15 @@ export interface ActivityRecord {
  createdAt: string | null; expiresAt: string | null; idTokenExpiresAt?: string; canRevoke: boolean;
 }
 export interface ActivityList { records: ActivityRecord[]; total: number; page: number; pageSize: number; }
-export interface ActivityCounts { total: number; active: number; revoked: number; expired: number; completed: number; consumed: number; }
+export interface ActivityCounts { total: number; active: number; revoked: number; expired: number; completed: number; refused: number; consumed: number; }
 export interface ActivityOverview { sessions?: Record<string, number>; generatedAt: string; protocolEnabled: boolean; users: number; clients: number; counts: Record<ActivityKind, ActivityCounts>; recent: ActivityRecord[]; signingKeyExpiresAt?: string; brokenClients?: { id: string; name: string }[]; failedLogouts?: number; }
 export function activityDate(value?: string | null) { return value ? new Date(value).toLocaleString() : "—"; }
 
 export interface AccessStep extends Omit<ActivityRecord, "kind"> { kind: ActivityKind | "session" | "id-token"; device?: string; renewed?: number }
 export interface SignInAccess { id: string; clientId: string; clientName: string; userId?: string; userName?: string; userEmail?: string; startedAt: string | null; steps: AccessStep[] }
 export interface SignInAccessList { signIns: SignInAccess[]; total: number; page: number; pageSize: number }
-export interface RevocationPreview { ends: ActivityRecord[]; appSessions: number }
+/** `renewedBy` is a refresh token that stays and can replace the access token that ends. */
+export interface RevocationPreview { ends: ActivityRecord[]; appSessions: number; renewedBy?: ActivityRecord }
 export interface ClientUse { clientId: string; clientName: string; tokens: number; people: number }
 /** Counts for 24 clock hours, the first beginning at `from`. */
 export interface SignInHistory { from: string; succeeded: number[]; failed: number[] }

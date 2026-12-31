@@ -5,7 +5,10 @@ import (
 	"errors"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestAdminRevocationBlocksProtocolUse(t *testing.T) {
@@ -144,4 +147,108 @@ func TestAdminRevocationSerializesWithTokenIssuance(t *testing.T) {
 	} else if response.Code != 400 || revokeErr != nil {
 		t.Fatalf("unexpected exchange/revocation result: %d %v", response.Code, revokeErr)
 	}
+}
+
+func TestRequestHistoryTellsRefusalFromApproval(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example.com/cb")
+	principal := principalFor(t, f, f.adminToken)
+	statuses := func(filter string) []string {
+		t.Helper()
+		list, err := f.idsvc.Activity(t.Context(), f.adminHash, "transactions", identity.ActivityOptions{Status: filter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, r := range list.Records {
+			out = append(out, r.Status)
+		}
+		return out
+	}
+	now := time.Now()
+	for i, answer := range []string{"refuse", "approve", "approved before"} {
+		f.svc.Now = func() time.Time { return now.Add(time.Duration(i) * time.Second) }
+		id, r := probeTransaction(t, f, "")
+		view := TransactionView{}
+		if answer == "approved before" {
+			view = f.svc.Status(r, principal, id)
+		} else {
+			view = f.svc.Decide(r, principal, id, answer == "approve", []string{"openid", "profile"})
+		}
+		if view.Status != "complete" {
+			t.Fatalf("%s: %+v", answer, view)
+		}
+	}
+	want := []string{"completed", "completed", "refused"} // newest first
+	if got := statuses(""); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if got := statuses("refused"); !slices.Equal(got, []string{"refused"}) {
+		t.Fatalf("filtered by refused: %v", got)
+	}
+	overview, err := f.idsvc.ActivityOverview(t.Context(), f.adminHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := overview.Counts["transactions"]; c.Total != 3 || c.Completed != 2 || c.Refused != 1 {
+		t.Fatalf("overview: %+v", c)
+	}
+	// Codes that no app collected are gone after a minute, but the answer stays.
+	if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
+		tx.PruneOIDCState(now.Add(2 * time.Minute))
+		if codes := tx.ListAuthorizationCodes(); len(codes) != 0 {
+			t.Errorf("codes left: %d", len(codes))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := statuses(""); !slices.Equal(got, want) {
+		t.Fatalf("without codes: got %v, want %v", got, want)
+	}
+	// Requests stored by an earlier version say nothing about the approval.
+	if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
+		tx.SaveAuthzTransaction(identity.AuthzTransaction{ID: "old", ClientID: f.clientID, UserID: f.adminID, Consumed: true, CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour)})
+		tx.SaveAuthorizationCode(identity.AuthorizationCode{Hash: "old-code", TransactionID: "old", ClientID: f.clientID, UserID: f.adminID, Consumed: true, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := statuses("")[0]; got != "completed" {
+		t.Fatalf("an old approved request is %s", got)
+	}
+}
+
+func TestRevocationPreviewNamesTheRefreshTokenThatStays(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example/cb")
+	enableRefresh(t, f)
+	tokens := responseToken(t, doToken(f, tokenForm(f.clientID, offlineCode(t, f), f.redirectURI, testPKCEVerifier)))
+	list, err := f.idsvc.Activity(t.Context(), f.adminHash, "tokens", identity.ActivityOptions{})
+	if err != nil || len(list.Records) != 1 {
+		t.Fatalf("tokens: %+v %v", list, err)
+	}
+	preview, err := f.idsvc.PreviewRevocation(t.Context(), f.adminHash, "tokens", list.Records[0].ID)
+	if err != nil || len(preview.Ends) != 1 || preview.RenewedBy == nil {
+		t.Fatalf("preview: %+v %v", preview, err)
+	}
+	if err := f.idsvc.RevokeActivity(t.Context(), f.adminHash, "tokens", list.Records[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// The warning is true: the app has working access again.
+	next := responseToken(t, doToken(f, url.Values{"client_id": {f.clientID}, "grant_type": {"refresh_token"}, "refresh_token": {tokens.RefreshToken}}))
+	if userInfoStatus(f, tokens.AccessToken) != 401 || userInfoStatus(f, next.AccessToken) != 200 {
+		t.Fatal("a refresh token did not replace the revoked access token")
+	}
+	if list, err = f.idsvc.Activity(t.Context(), f.adminHash, "refresh", identity.ActivityOptions{Status: "active"}); err != nil || len(list.Records) != 1 {
+		t.Fatalf("refresh tokens: %+v %v", list, err)
+	}
+	if preview, err = f.idsvc.PreviewRevocation(t.Context(), f.adminHash, "refresh", list.Records[0].ID); err != nil || preview.RenewedBy != nil {
+		t.Fatalf("preview of the refresh token: %+v %v", preview, err)
+	}
+	if err := f.idsvc.RevokeActivity(t.Context(), f.adminHash, "refresh", list.Records[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if userInfoStatus(f, next.AccessToken) != 401 {
+		t.Fatal("the access token outlived its refresh token")
+	}
+	expectOAuth(t, doToken(f, url.Values{"client_id": {f.clientID}, "grant_type": {"refresh_token"}, "refresh_token": {next.RefreshToken}}), 400, "invalid_grant")
 }

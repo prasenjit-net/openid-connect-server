@@ -150,11 +150,12 @@ func checkSignInAccess(t *testing.T, store Store) {
 		step        AccessStep
 		ends        string
 		appSessions int
+		renewedBy   string
 	}{
-		{signIns[1].Steps[5], "tokens", 0},            // a token by itself
-		{first.Steps[6], "refresh, tokens", 0},        // a refresh token with its family
-		{first.Steps[0], "consents, tokens", 1},       // the approval, with the other sign-in to this app
-		{signIns[1].Steps[0], "consents, refresh", 1}, // the approval after its token has gone
+		{signIns[1].Steps[5], "tokens", 0, signIns[1].Steps[6].ID}, // a token, which its refresh token can replace
+		{first.Steps[6], "refresh, tokens", 0, ""},                 // a refresh token with its family
+		{first.Steps[0], "consents, tokens", 1, ""},                // the approval, with the other sign-in to this app
+		{signIns[1].Steps[0], "consents, refresh", 1, ""},          // the approval after its token has gone
 	} {
 		before := active()
 		preview, err := service.PreviewRevocation(ctx, admin, test.step.Kind, test.step.ID)
@@ -173,6 +174,13 @@ func checkSignInAccess(t *testing.T, store Store) {
 		if got := strings.Join(kinds, ", "); got != test.ends || preview.AppSessions != test.appSessions {
 			t.Errorf("preview of %s: got %s and %d app sessions, want %s and %d", test.step.Kind, got, preview.AppSessions, test.ends, test.appSessions)
 		}
+		renewedBy := ""
+		if preview.RenewedBy != nil {
+			renewedBy = preview.RenewedBy.ID
+		}
+		if renewedBy != test.renewedBy {
+			t.Errorf("preview of %s: refresh token that stays is %q, want %q", test.step.Kind, renewedBy, test.renewedBy)
+		}
 		if err := service.RevokeActivity(ctx, admin, test.step.Kind, test.step.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -190,6 +198,22 @@ func checkSignInAccess(t *testing.T, store Store) {
 	}
 	if _, err := service.PreviewRevocation(ctx, "access-user-session", "tokens", first.Steps[5].ID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("previewed without being an administrator: %v", err)
+	}
+
+	// Signing out ends what is left, without rewriting what was already used.
+	if err := store.Write(ctx, func(tx Tx) error {
+		tx.SaveAuthzTransaction(AuthzTransaction{ID: "access-open-request", ClientID: "access-app", UserID: "access-user", OPSessionID: "access-session", CreatedAt: now.Add(time.Minute), ExpiresAt: later})
+		tx.EndSession("access-session", "access-user", "user_logout", now)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	signIns = list()
+	if got, want := steps(signIns[0]), "consents revoked, session ended, transactions revoked"; got != want {
+		t.Errorf("unanswered request after sign-out:\n got %s\nwant %s", got, want)
+	}
+	if got, want := steps(signIns[1]), "consents revoked, session ended, transactions completed, codes consumed, id-token active, tokens revoked"; got != want {
+		t.Errorf("finished sign-in after sign-out:\n got %s\nwant %s", got, want)
 	}
 }
 
