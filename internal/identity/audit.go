@@ -38,6 +38,7 @@ const (
 	AuditRegistrationTokenIssue  AuditAction = "registration_token.issue"
 	AuditRegistrationTokenRevoke AuditAction = "registration_token.revoke"
 	AuditTokenRevoke             AuditAction = "token.revoke"
+	AuditTokenReuse              AuditAction = "token.reuse"
 	AuditConsentRevoke           AuditAction = "consent.revoke"
 	AuditAuthorizationRevoke     AuditAction = "authorization.revoke"
 	AuditKeyCreate               AuditAction = "signing_key.create"
@@ -48,7 +49,7 @@ var auditActions = []AuditAction{
 	AuditSignIn, AuditSignOut, AuditSessionEnd, AuditUserCreate, AuditUserUpdate, AuditUserRole, AuditUserEnable, AuditUserDisable,
 	AuditUserDelete, AuditUserPermissions, AuditPasswordChange, AuditPasswordResetSend, AuditPasswordReset, AuditClientCreate,
 	AuditClientUpdate, AuditClientDelete, AuditClientSecret, AuditClientPermissions, AuditRegistrationTokenIssue,
-	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate,
+	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditTokenReuse, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate,
 }
 
 const (

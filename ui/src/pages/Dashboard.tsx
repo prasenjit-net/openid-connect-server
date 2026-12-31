@@ -5,7 +5,7 @@ import CopyButton from "../components/CopyButton";
 import Seal from "../components/Seal";
 import SignInChart from "../components/SignInChart";
 import { useAuth } from "../context/AuthContext";
-import { IconAlertTriangle, IconCheckCircle, IconExternal, IconKey, IconPower } from "../icons";
+import { IconAlertTriangle, IconCheckCircle, IconExternal, IconKey, IconPower, IconShield } from "../icons";
 import type { ActivityOverview } from "../lib/activity";
 import { api } from "../lib/api";
 import { formatNumber, timeAgo } from "../lib/format";
@@ -78,6 +78,7 @@ function NeedsYou({ overview }: { overview: ActivityOverview }) {
   const daysLeft = overview.signingKeyExpiresAt ? Math.floor((new Date(overview.signingKeyExpiresAt).getTime() - Date.now()) / DAY) : Infinity;
   const items: ReactNode[] = [];
   if (!overview.protocolEnabled) items.push(<Item key="off" icon={<IconPower size={20} />} title="OpenID Connect is off" hint="No app can sign anyone in. Set oidc.enabled in the server configuration, then restart." />);
+  if (overview.tokenReuse) items.push(<Item key="reuse" icon={<IconShield size={20} />} title={overview.tokenReuse === 1 ? "A refresh token or code was used twice" : `${overview.tokenReuse} refresh tokens or codes were used twice`} hint="In the last 24 hours. A copy may have been stolen, or an app repeated a request. That access has ended." action={<Link to="/audit" search={{ action: "token.reuse", from: new Date(new Date(overview.generatedAt).getTime() - DAY).toISOString() }} className="btn btn-secondary btn-sm">Review</Link>} />);
   if (daysLeft <= 30) items.push(<Item key="key" icon={<IconKey size={20} />} title={daysLeft < 0 ? "The signing key has expired" : daysLeft === 0 ? "The signing key expires today" : `The signing key expires in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`} hint={<>After that, nobody can sign in to an app. Run <code>keys rotate</code> on the server, then restart it.</>} action={<CopyButton value="openid-connect-server keys rotate" label="command" />} />);
   for (const client of broken.slice(0, SHOWN)) items.push(<Item key={client.id} icon={<IconAlertTriangle size={20} />} title={`Nobody can sign in to ${client.name}`} hint="Its settings ask for something this server does not support." action={<Link to="/clients/$clientId" params={{ clientId: client.id }} search={{ tab: "setup" }} className="btn btn-secondary btn-sm">Fix the client</Link>} />);
   if (broken.length > SHOWN) items.push(<Item key="more" icon={<IconAlertTriangle size={20} />} title={`${broken.length - SHOWN} more clients have the same problem`} hint="They show “Needs changes” in the client list." action={<Link to="/clients" className="btn btn-secondary btn-sm">See clients</Link>} />);

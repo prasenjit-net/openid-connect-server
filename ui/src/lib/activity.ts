@@ -11,7 +11,7 @@ export interface ActivityRecord {
 }
 export interface ActivityList { records: ActivityRecord[]; total: number; page: number; pageSize: number; }
 export interface ActivityCounts { total: number; active: number; revoked: number; expired: number; completed: number; refused: number; consumed: number; }
-export interface ActivityOverview { sessions?: Record<string, number>; generatedAt: string; protocolEnabled: boolean; users: number; clients: number; counts: Record<ActivityKind, ActivityCounts>; recent: ActivityRecord[]; signingKeyExpiresAt?: string; brokenClients?: { id: string; name: string }[]; failedLogouts?: number; }
+export interface ActivityOverview { sessions?: Record<string, number>; generatedAt: string; protocolEnabled: boolean; users: number; clients: number; counts: Record<ActivityKind, ActivityCounts>; recent: ActivityRecord[]; signingKeyExpiresAt?: string; brokenClients?: { id: string; name: string }[]; failedLogouts?: number; tokenReuse?: number; }
 export function activityDate(value?: string | null) { return value ? new Date(value).toLocaleString() : "—"; }
 
 /** `live` counts a service's live tokens, of which the step is the newest. */

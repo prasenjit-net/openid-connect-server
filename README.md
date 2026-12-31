@@ -400,7 +400,7 @@ The server keeps a record of security events in all three storage backends. Admi
 | Users | Created, changed, enabled, disabled, or deleted; role and resource permission changes |
 | Passwords | Changed, reset, or a reset link sent by an administrator; a wrong current password when changing it |
 | Clients | Created, changed, or deleted; secret rotated; permissions changed; registration tokens issued or revoked |
-| Access | Tokens, consents, and authorizations revoked, including automatic revocation when a code or refresh token is reused |
+| Access | Tokens, consents, and authorizations revoked, and tokens the server ended because a code or refresh token was used twice (`token.reuse`) |
 | Signing keys | Created by `init` or rotated by `keys rotate` |
 
 Each entry holds the time, action, result, actor, target, a short detail, the client IP address, and the request ID, which also appears in the server's request log. An entry is saved in the same transaction as its change, so neither exists without the other. Signing keys are the exception: they are files, so their entry is saved just after the change.
@@ -684,7 +684,7 @@ Postman collections that exercise each flow against a running server are in [scr
 
 In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. The filters and the page number are in the address, here, on the session pages, and in the audit log, so a link or bookmark opens the same list and Back returns to the previous one. **Sign-ins** (`/activity/access`) joins the same records into one line per sign-in, from consent and session to code and tokens. The tokens that a service gets with its own credentials share one line for each API. Choosing a step to revoke first shows everything that would end, including tokens from the person's other sign-ins to the app. The server works this out by making the change and rolling it back, so the preview always matches the revocation. If a refresh token stays that can replace the access token you are ending, the page says so and offers to end the refresh token instead.
 
-The Overview shows successful and failed sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins of people, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and sign-out notices that failed in the last 24 hours. Each count opens the records it counts. Regular users receive a personal dashboard and cannot see or request administrative activity.
+The Overview shows successful and failed sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins of people, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and, in the last 24 hours, refresh tokens or codes that were used twice and sign-out notices that failed. Each count opens the records it counts. Regular users receive a personal dashboard and cannot see or request administrative activity.
 
 Monitoring endpoints use the existing admin browser session boundary:
 
@@ -858,7 +858,8 @@ absolute deadline.
 Serialize refresh calls. Reuse of a consumed credential revokes the whole family,
 including the winning token in a concurrent exchange. There is no grace window;
 after an ambiguous lost response, sign in again instead of retrying the old
-credential. Hashed replay evidence survives restart and is retained through the
+credential. Reuse can also mean that a copy was stolen, so the Overview tells
+administrators and links to its audit entry. Hashed replay evidence survives restart and is retained through the
 family's maximum lifetime plus its possible access-token lifetime.
 
 Logout ends the browser session but preserves approved offline grants. Account

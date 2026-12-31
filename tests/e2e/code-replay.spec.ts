@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AdminClient, type ClientView } from "../fixtures/admin-client";
-import { BASE_URL, RELYING_PARTY_REDIRECT_URI, RUN_ID } from "../fixtures/constants";
+import { ADMIN_STORAGE_STATE_PATH, BASE_URL, RELYING_PARTY_REDIRECT_URI, RUN_ID } from "../fixtures/constants";
 import { approveConsentIfShown, buildAuthorizeUrl, currentQueryParam, fillLoginForm } from "../fixtures/oidc-flow";
 import { generatePKCE, randomState } from "../fixtures/pkce";
 import { mockRelyingParty } from "../fixtures/relying-party";
@@ -25,7 +25,7 @@ test.describe("authorization code single-use enforcement", () => {
     await admin.dispose();
   });
 
-  test("a second exchange of an already-used code fails, and revokes the access token the first exchange minted", async ({ page, request }) => {
+  test("a second exchange of an already-used code fails, and revokes the access token the first exchange minted", async ({ browser, page, request }) => {
     await mockRelyingParty(page);
     const { verifier, challenge } = generatePKCE();
 
@@ -65,6 +65,19 @@ test.describe("authorization code single-use enforcement", () => {
       headers: { Authorization: `Bearer ${firstTokens.access_token}` },
     });
     expect(userInfoAfterReplay.status()).toBe(401);
+
+    // Someone may have copied the code, so an administrator gets to know.
+    const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
+    try {
+      const overview = await context.newPage();
+      await overview.goto(BASE_URL);
+      await overview.getByRole("listitem").filter({ hasText: "used twice" }).getByRole("link", { name: "Review" }).click();
+      const entry = overview.getByRole("row").filter({ hasText: `Code Replay RP ${RUN_ID}` });
+      await expect(entry).toContainText("Token or code used twice");
+      await expect(entry).toContainText(userEmail);
+    } finally {
+      await context.close();
+    }
   });
 
   test("two concurrent exchanges of the same code yield exactly one success", async ({ page, request }) => {

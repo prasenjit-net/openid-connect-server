@@ -63,7 +63,7 @@ There's no real third-party relying party to redirect to. Most specs use `https:
 | `consent-deny.spec.ts` | Denial still redirects the RP back with `error=access_denied`, and administrators see the request as refused |
 | `invalid-requests.spec.ts` | Unknown client / unregistered redirect_uri / duplicate params render an error page directly, never a redirect |
 | `pkce-enforcement.spec.ts` | Missing/`plain`/empty `code_challenge_method` all rejected — S256 only |
-| `code-replay.spec.ts` | A reused code fails and revokes the token from the original exchange; concurrent exchange of one code yields exactly one success |
+| `code-replay.spec.ts` | A reused code fails, revokes the token from the original exchange and is reported on the Overview; concurrent exchange of one code yields exactly one success |
 | `dynamic-client-registration.spec.ts` | `POST /register` with an initial access token, `GET /register/{id}` with the resulting registration access token, server-owned-field rejection (skipped if `oidc.registrationEnabled` is off) |
 | `admin-activity-revocation.spec.ts` | Admin revokes a live access token / consent via the activity API; revoked tokens immediately fail at `/userinfo`; consent revocation blocks a subsequent silent (`prompt=none`) sign-in |
 | `content-security-policy.spec.ts` | Sign-in, consent, administration, the error page and `form_post` delivery (including a callback that redirects to another origin) report no policy errors; injected inline scripts are blocked |

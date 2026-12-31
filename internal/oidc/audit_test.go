@@ -78,14 +78,39 @@ func TestCredentialReuseIsAuditedOnce(t *testing.T) {
 	for range 2 {
 		expectOAuth(t, doToken(f, refresh), 400, "invalid_grant")
 	}
-	seen = expectAudit(t, f, seen, "token.revoke success system Server > client | refresh token reuse detected; tokens of admin@example.com")
+	seen = expectAudit(t, f, seen, "token.reuse success system Server > client | refresh token reuse detected; tokens of admin@example.com")
 
 	form = tokenForm(f.clientID, offlineCode(t, f), f.redirectURI, testPKCEVerifier)
 	responseToken(t, doToken(f, form))
 	for range 2 {
 		expectOAuth(t, doToken(f, form), 400, "invalid_grant")
 	}
-	expectAudit(t, f, seen, "token.revoke success system Server > client | authorization code reuse detected; tokens of admin@example.com")
+	seen = expectAudit(t, f, seen, "token.reuse success system Server > client | authorization code reuse detected; tokens of admin@example.com")
+
+	// Offline access remains when the access tokens have expired and are gone.
+	form = tokenForm(f.clientID, offlineCode(t, f), f.redirectURI, testPKCEVerifier)
+	responseToken(t, doToken(f, form))
+	if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
+		tx.PruneOIDCState(f.svc.Now().Add(2 * f.svc.Config.AccessTokenTTL))
+		if tokens := tx.ListAccessTokens(); len(tokens) != 0 {
+			t.Errorf("%d access tokens left", len(tokens))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		expectOAuth(t, doToken(f, form), 400, "invalid_grant")
+	}
+	expectAudit(t, f, seen, "token.reuse success system Server > client | authorization code reuse detected; tokens of admin@example.com")
+
+	overview, err := f.idsvc.ActivityOverview(t.Context(), f.adminHash)
+	if err != nil || overview.TokenReuse != 3 {
+		t.Fatalf("the overview counts %d (%v), want 3", overview.TokenReuse, err)
+	}
+	if active := overview.Counts["refresh"].Active; active != 0 {
+		t.Fatalf("%d refresh tokens still give access", active)
+	}
 }
 
 func TestBrowserLogoutIsAudited(t *testing.T) {

@@ -71,6 +71,9 @@ type ActivityOverview struct {
 	BrokenClients []ClientName `json:"brokenClients"`
 	// FailedLogouts counts the sign-out notices given up on in the last day.
 	FailedLogouts int `json:"failedLogouts"`
+	// TokenReuse counts the used refresh tokens and codes that came back in the
+	// last day. Someone may have copied them.
+	TokenReuse int `json:"tokenReuse"`
 }
 type ClientName struct {
 	ID   string `json:"id"`
@@ -333,6 +336,10 @@ func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOv
 			if d.Status == "failed" && result.GeneratedAt.Sub(d.UpdatedAt) < 24*time.Hour {
 				result.FailedLogouts++
 			}
+		}
+		var err error
+		if result.TokenReuse, err = tx.CountAuditEntries(AuditFilter{Action: AuditTokenReuse, From: result.GeneratedAt.Add(-24 * time.Hour)}); err != nil {
+			return err
 		}
 		for _, kind := range activityKinds {
 			result.Counts[kind] = ActivityCounts{}
