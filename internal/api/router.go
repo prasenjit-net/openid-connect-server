@@ -82,6 +82,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 		r.Get("/activity/access", auth.accessList)
 		r.Get("/activity/clients", auth.clientsInUse)
 		r.Get("/activity/sign-ins", auth.signInHistory)
+		r.Get("/activity/sign-in-requests", auth.signInRequests)
 		r.Get("/activity/{kind}", auth.activity)
 		r.Get("/activity/{kind}/{id}/revocation", auth.previewRevocation)
 		r.Post("/session-activity/{kind}/{id}/logout", auth.endSession)

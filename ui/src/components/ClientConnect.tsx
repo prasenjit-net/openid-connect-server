@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import type { OIDCClient } from "../lib/clients";
@@ -36,6 +37,7 @@ export default function ClientConnect({ client }: { client: OIDCClient }) {
         </div>
       </div>
       <pre className="overflow-x-auto rounded-xl bg-petrol p-4 font-mono text-[0.8rem] leading-relaxed text-on-petrol" tabIndex={0}>{shown.code}</pre>
+      {client.grant_types?.includes("authorization_code") && <p className="mt-3 text-sm text-ink-muted">While you test it, <Link to="/activity/sign-in-requests" search={{ q: client.client_id }} className="link">sign-in requests</Link> shows what became of each attempt.</p>}
     </section>}
   </div>;
 }

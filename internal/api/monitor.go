@@ -58,6 +58,19 @@ func (h *authHandler) accessList(w http.ResponseWriter, r *http.Request) {
 	}{result, refresh}, err)
 }
 
+func (h *authHandler) signInRequests(w http.ResponseWriter, r *http.Request) {
+	page, ok := searchPage(w, r)
+	if !ok {
+		return
+	}
+	q, kept := r.URL.Query(), h.cfg.OIDC.TransactionTTL
+	result, err := h.service.SignInRequests(r.Context(), current(r).Session.Hash, identity.SignInRequestOptions{Query: q.Get("q"), Status: q.Get("status"), KeptFor: kept, Page: page})
+	h.respondActivity(w, struct {
+		identity.SignInRequestPage
+		KeptSeconds int `json:"keptSeconds"`
+	}{result, int(kept.Seconds())}, err)
+}
+
 func (h *authHandler) clientsInUse(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.ClientsInUse(r.Context(), current(r).Session.Hash)
 	h.respondActivity(w, map[string]any{"clients": result}, err)

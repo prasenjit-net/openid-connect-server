@@ -192,8 +192,13 @@ func TestRequestHistoryTellsRefusalFromApproval(t *testing.T) {
 	if c := overview.Counts["transactions"]; c.Total != 3 || c.Completed != 2 || c.Refused != 1 {
 		t.Fatalf("overview: %+v", c)
 	}
-	// Codes that no app collected are gone after a minute, but the answer stays.
+	// An earlier version removed codes that no app collected after a minute, but
+	// the answer stays.
 	if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
+		for _, c := range tx.ListAuthorizationCodes() {
+			c.RetainUntil = time.Time{}
+			tx.SaveAuthorizationCode(c)
+		}
 		tx.PruneOIDCState(now.Add(2 * time.Minute))
 		if codes := tx.ListAuthorizationCodes(); len(codes) != 0 {
 			t.Errorf("codes left: %d", len(codes))
@@ -253,4 +258,72 @@ func TestRevocationPreviewNamesTheRefreshTokenThatStays(t *testing.T) {
 		t.Fatal("the access token outlived its refresh token")
 	}
 	expectOAuth(t, doToken(f, url.Values{"client_id": {f.clientID}, "grant_type": {"refresh_token"}, "refresh_token": {next.RefreshToken}}), 400, "invalid_grant")
+}
+
+// Requests, codes and tokens are removed at different times. As long as there
+// is a request, it must say whether the app used the answer.
+func TestSignInRequestsKeepTheirOutcome(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example.com/cb")
+	f.svc.Config.AccessTokenTTL = time.Minute // tokens end long before the request does
+	exchange := func(code string) {
+		t.Helper()
+		if w := doToken(f, tokenForm(f.clientID, code, f.redirectURI, testPKCEVerifier)); w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	silent := func() string {
+		t.Helper()
+		params := baseAuthorizeParams(f.clientID, f.redirectURI)
+		params.Set("prompt", "none")
+		loc, err := url.Parse(doAuthorize(f, params, f.adminToken).Header().Get("Location"))
+		if err != nil || loc.Query().Get("code") == "" {
+			t.Fatalf("no silent sign-in: %v %v", loc, err)
+		}
+		return loc.Query().Get("code")
+	}
+	list := func() []string {
+		t.Helper()
+		page, err := f.idsvc.SignInRequests(t.Context(), f.adminHash, identity.SignInRequestOptions{KeptFor: f.svc.Config.TransactionTTL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, r := range page.Requests {
+			if slices.Contains(r.Prompt, "none") {
+				r.Status += " silently"
+			}
+			out = append(out, r.Status)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	exchange(obtainCode(t, f, "openid profile"))
+	exchange(silent())
+	id, r := probeTransaction(t, f, "consent")
+	if view := f.svc.Decide(r, principalFor(t, f, f.adminToken), id, false, nil); view.Status != "complete" {
+		t.Fatalf("refusal: %+v", view)
+	}
+	f.svc.Config.CodeTTL = time.Nanosecond // the app is too slow for these
+	obtainCode(t, f, "openid profile")
+	silent()
+
+	want := []string{"refused", "signed_in", "signed_in silently", "uncollected", "uncollected silently"}
+	if got := list(); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for _, cleanup := range []struct {
+		after time.Duration
+		want  []string
+	}{{5 * time.Minute, want}, {11 * time.Minute, []string{}}} {
+		if err := f.store.Write(t.Context(), func(tx identity.Tx) error {
+			tx.PruneOIDCState(time.Now().Add(cleanup.after))
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(); !slices.Equal(got, cleanup.want) {
+			t.Fatalf("cleaned up after %v: got %v, want %v", cleanup.after, got, cleanup.want)
+		}
+	}
 }

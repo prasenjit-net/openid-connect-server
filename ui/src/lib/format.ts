@@ -12,6 +12,9 @@ export function formatNumber(value: number): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value);
 }
 
+/** "one, two and three" */
+export const and = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");
+
 export function timeAgo(timestampMs: number): string {
   const diff = Math.max(0, Date.now() - timestampMs);
   if (diff < 10_000) return "just now";

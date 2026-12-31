@@ -197,6 +197,7 @@ func (s *Service) AuthorizeHandler(w http.ResponseWriter, r *http.Request) {
 			client: client, redirectURI: redirectURI, scopes: scopes, state: state,
 			nonce: params.Get("nonce"), codeChallenge: params.Get("code_challenge"), codeChallengeMethod: params.Get("code_challenge_method"),
 			userID: principal.User.ID, authTime: principal.Session.AuthTime, sessionHash: principal.Session.Hash, maxAge: maxAge, requireConsent: true,
+			retainUntil: now.Add(s.Config.TransactionTTL),
 		})
 		if responseMode == responseModeFormPost {
 			s.writeFormPost(w, r, redirectURI, redirectTo)

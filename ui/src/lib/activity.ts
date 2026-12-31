@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { and } from "./format";
 import type { SessionEnder } from "./sessions";
 
 export const activityKinds = ["transactions", "codes", "tokens", "consents", "refresh"] as const;
@@ -51,7 +52,7 @@ export function countKinds(records: ActivityRecord[]): string {
   const count = records.filter(record => record.kind === kind).length;
   return count ? [`${count} ${recordNames[kind]}${count === 1 ? "" : "s"}`] : [];
  });
- return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+ return and(parts);
 }
 
 export function timeLeft(until: string, now = Date.now()): string {
