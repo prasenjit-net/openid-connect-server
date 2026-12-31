@@ -52,6 +52,7 @@ type ActivityCounts struct {
 	Revoked   int `json:"revoked"`
 	Expired   int `json:"expired"`
 	Completed int `json:"completed"`
+	Refused   int `json:"refused"`
 	Consumed  int `json:"consumed"`
 }
 type ActivityOverview struct {
@@ -71,7 +72,7 @@ type ClientName struct {
 	Name string `json:"name"`
 }
 
-var ErrActivityNotActive = errors.New("Only active items can be revoked. Consumed, completed, or expired items cannot be revoked.")
+var ErrActivityNotActive = errors.New("Only active items can be revoked. Consumed, completed, refused, or expired items cannot be revoked.")
 
 var activityKinds = []string{"transactions", "codes", "tokens", "consents", "refresh"}
 
@@ -93,12 +94,15 @@ func activityTime(t time.Time) *time.Time {
 	}
 	return &t
 }
+
+// activityStatus puts use before revocation: nothing revoked can be used
+// afterwards, and signing out revokes what a sign-in has already used up.
 func activityStatus(revoked, consumed bool, expires, now time.Time, used string) string {
-	if revoked {
-		return "revoked"
-	}
 	if consumed {
 		return used
+	}
+	if revoked {
+		return "revoked"
 	}
 	if !now.Before(expires) {
 		return "expired"
@@ -116,7 +120,12 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		clients[c.ID] = c
 	}
 	// A code links the request before it to the tokens after it.
-	requests := map[string]string{}
+	requests, approved := map[string]string{}, map[string]bool{}
+	codes := tx.ListAuthorizationCodes()
+	for _, r := range codes {
+		requests[r.Hash] = r.TransactionID
+		approved[r.TransactionID] = true
+	}
 	signIn := func(codeHash string) string {
 		if request := requests[codeHash]; request != "" {
 			return "request|" + request
@@ -129,13 +138,17 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		out = append(out, ActivityRecord{ID: activityID(kind, key), Kind: kind, Status: status, ClientID: clientID, ClientName: client.Metadata.text("client_name"), UserID: userID, UserName: user.Name, UserEmail: user.Email, Scopes: append([]string{}, scopes...), CreatedAt: activityTime(created), ExpiresAt: activityTime(expires), IDTokenExpiresAt: activityTime(idExpiry), CanRevoke: canRevoke})
 	}
 	for _, r := range tx.ListAuthzTransactions() {
-		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, "completed")
+		answer := "completed"
+		// Earlier versions did not store the approval, but a code proves it.
+		if !r.ConsentGranted && !approved[r.ID] {
+			answer = "refused"
+		}
+		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, answer)
 		appendRecord("transactions", r.ID, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
 		row := &out[len(out)-1]
 		row.signIn, row.session = "request|"+r.ID, r.OPSessionID
 	}
-	for _, r := range tx.ListAuthorizationCodes() {
-		requests[r.Hash] = r.TransactionID
+	for _, r := range codes {
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, "consumed")
 		appendRecord("codes", r.Hash, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
 		row := &out[len(out)-1]
@@ -228,7 +241,7 @@ func (s *Service) Activity(ctx context.Context, hash, kind string, opts Activity
 			return ErrNotFound
 		}
 		switch opts.Status {
-		case "", "active", "revoked", "expired", "completed", "consumed":
+		case "", "active", "revoked", "expired", "completed", "refused", "consumed":
 		default:
 			return ValidationError("Invalid activity status.")
 		}
@@ -317,6 +330,8 @@ func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOv
 				c.Expired++
 			case "completed":
 				c.Completed++
+			case "refused":
+				c.Refused++
 			case "consumed":
 				c.Consumed++
 			}

@@ -140,6 +140,9 @@ func signInAccess(key string, records []ActivityRecord, consents map[string]Acti
 type RevocationPreview struct {
 	Ends        []ActivityRecord `json:"ends"`
 	AppSessions int              `json:"appSessions"`
+	// RenewedBy is a refresh token that stays, and that can get the client a
+	// new access token in place of the one that ends.
+	RenewedBy *ActivityRecord `json:"renewedBy,omitempty"`
 }
 
 var errPreviewOnly = errors.New("revocation preview")
@@ -166,13 +169,20 @@ func (s *Service) PreviewRevocation(ctx context.Context, hash, kind, id string) 
 		if err != nil {
 			return err
 		}
-		live := map[string]bool{}
+		live, families := map[string]bool{}, map[string]ActivityRecord{}
 		for _, r := range after {
 			live[r.ID] = r.Status == "active"
+			if r.Kind == "refresh" && live[r.ID] {
+				families[r.FamilyID] = r
+			}
 		}
 		for _, r := range before {
-			if r.Status == "active" && !live[r.ID] {
-				result.Ends = append(result.Ends, r)
+			if r.Status != "active" || live[r.ID] {
+				continue
+			}
+			result.Ends = append(result.Ends, r)
+			if refresh, ok := families[r.FamilyID]; ok && r.Kind == "tokens" {
+				result.RenewedBy = &refresh
 			}
 		}
 		result.AppSessions = sessions - openAppSessions(tx)

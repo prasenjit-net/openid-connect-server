@@ -74,6 +74,7 @@ function Steps({ signIn, linked }: { signIn: SignInAccess; linked: boolean }) {
   // On a phone the steps are below the list.
   useEffect(() => { if (linked && window.matchMedia("(max-width: 1023px)").matches) title.current?.scrollIntoView(); }, [linked]);
   const ends = chosen ? preview.data?.ends : undefined;
+  const renewedBy = chosen ? preview.data?.renewedBy : undefined;
   const doomed = new Set(ends?.map((record) => record.id));
   const elsewhere = ends?.filter((record) => !signIn.steps.some((step) => step.id === record.id)) ?? [];
   const here = ends?.filter((record) => !elsewhere.includes(record)) ?? [];
@@ -111,7 +112,11 @@ function Steps({ signIn, linked }: { signIn: SignInAccess; linked: boolean }) {
           {elsewhere.length > 0 && <p>Also ends {countKinds(elsewhere)} from other sign-ins to {app(signIn)}.</p>}
           {preview.data!.appSessions > 0 && <p>Their session with {app(signIn)} ends too. The app is told, if it supports that.</p>}
           {chosen.kind === "consents" && <p className="text-ink-muted">They are asked to approve again next time.</p>}
-          {chosen.kind !== "consents" && signIn.steps.some((step) => step.kind === "consents" && step.status === "active") && <p className="text-ink-muted">The consent stays, so a new sign-in can bring access back.</p>}
+          {renewedBy && <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p>{app(signIn)} still has a refresh token, so it can get a new access token at any time.</p>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={revoke.isPending} onClick={() => setChosen(renewedBy)}>End the refresh token instead</button>
+          </div>}
+          {chosen.kind !== "consents" && !renewedBy && signIn.steps.some((step) => step.kind === "consents" && step.status === "active") && <p className="text-ink-muted">The consent stays, so a new sign-in can bring access back.</p>}
         </>}
       </div>
       <button type="button" className="btn btn-secondary" disabled={revoke.isPending} onClick={() => setChosen(null)}>Keep it</button>

@@ -60,7 +60,7 @@ There's no real third-party relying party to redirect to. Most specs use `https:
 | `logout-sessions.spec.ts` | Two real local RPs with independent JWT validation; local versus shared logout, app/provider activity, second-device isolation, desktop/mobile screenshots (requires a development/test provider that permits loopback RPs) |
 | `discovery.spec.ts` | OIDC and OAuth metadata agree with configured grant flags; JWKS contains only public material; protocol methods never fall through to the SPA |
 | `authorization-code-flow.spec.ts` | The golden path: login → consent → redirect → code exchange → **independently signature-verified** ID token → UserInfo |
-| `consent-deny.spec.ts` | Denial still redirects the RP back with `error=access_denied` |
+| `consent-deny.spec.ts` | Denial still redirects the RP back with `error=access_denied`, and administrators see the request as refused |
 | `invalid-requests.spec.ts` | Unknown client / unregistered redirect_uri / duplicate params render an error page directly, never a redirect |
 | `pkce-enforcement.spec.ts` | Missing/`plain`/empty `code_challenge_method` all rejected — S256 only |
 | `code-replay.spec.ts` | A reused code fails and revokes the token from the original exchange; concurrent exchange of one code yields exactly one success |

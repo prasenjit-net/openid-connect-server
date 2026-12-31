@@ -66,6 +66,9 @@ func (h *authHandler) signInHistory(w http.ResponseWriter, r *http.Request) {
 
 func (h *authHandler) previewRevocation(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.PreviewRevocation(r.Context(), current(r).Session.Hash, chi.URLParam(r, "kind"), chi.URLParam(r, "id"))
+	if !h.cfg.OAuth.RefreshTokensEnabled {
+		result.RenewedBy = nil // no refresh token works while they are off
+	}
 	h.respondActivity(w, result, err)
 }
 

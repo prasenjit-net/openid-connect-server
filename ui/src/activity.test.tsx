@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { api, ApiError, type User } from "./lib/api";
-import { type AccessStep, type ActivityOverview, type ActivityRecord, type SignInAccess } from "./lib/activity";
+import { type AccessStep, type ActivityOverview, type ActivityRecord, type RevocationPreview, type SignInAccess } from "./lib/activity";
 import { activityPages } from "./lib/pages";
 import { router } from "./router";
 
@@ -14,7 +14,7 @@ vi.mock("./context/ConfigContext", () => ({ useConfig: () => ({ ui: { appName: "
 vi.mock("./context/ThemeContext", () => ({ useTheme: () => ({ mode: "light", setMode: vi.fn() }) }));
 const admin: User = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", active: true, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
 const record: ActivityRecord = { id: "safe-record-id", kind: "tokens", status: "active", clientId: "portal", clientName: "Portal", userId: "alice", userEmail: "alice@example.com", scopes: ["openid", "profile"], createdAt: "2026-09-16T12:00:00Z", expiresAt: "2026-09-16T13:00:00Z", canRevoke: true };
-const counts = { total: 12, active: 8, revoked: 2, expired: 1, completed: 1, consumed: 0 };
+const counts = { total: 12, active: 8, revoked: 2, expired: 1, completed: 1, refused: 0, consumed: 0 };
 const overview: ActivityOverview = { generatedAt: "2026-09-16T12:00:00Z", protocolEnabled: true, users: 5, clients: 3, counts: { transactions: counts, codes: counts, tokens: counts, consents: counts, refresh: counts }, recent: [record] };
 const step = (kind: AccessStep["kind"], id: string, more: Partial<AccessStep> = {}): AccessStep => ({ ...record, kind, id, canRevoke: false, ...more });
 const signIn: SignInAccess = {
@@ -101,6 +101,24 @@ describe("admin activity monitoring", () => {
   expect(api.revokeActivity).toHaveBeenCalledWith("consents", "c1");
   expect(api.accessBySignIn).toHaveBeenCalledTimes(2);
  });
+ it("warns that a refresh token replaces an ended access token, and offers to end it instead", async () => {
+  const refresh = step("refresh", "f1") as ActivityRecord;
+  vi.mocked(api.previewRevocation).mockImplementation(async kind => kind === "tokens"
+   ? { ends: [step("tokens", "t1") as ActivityRecord], appSessions: 0, renewedBy: refresh }
+   : { ends: [step("tokens", "t1") as ActivityRecord, refresh], appSessions: 0 });
+  setup("/activity/access");
+  await userEvent.click(await screen.findByRole("button", { name: "Revoke access token" }));
+  expect(await screen.findByText("Portal still has a refresh token, so it can get a new access token at any time.")).toBeInTheDocument();
+  expect(screen.queryByText(/The consent stays/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "End the refresh token instead" }));
+  expect(await screen.findByText("Ends 1 access token and 1 refresh token.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Revoke refresh token" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("group", { name: "What this ends" })).toHaveFocus();
+  expect(screen.getByText(/The consent stays/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "End all 2" }));
+  expect(await screen.findByText("Access ended.")).toBeInTheDocument();
+  expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["refresh", "f1"]]);
+ });
  it("cannot end a step that has ended meanwhile", async () => {
   vi.mocked(api.previewRevocation).mockRejectedValue(new ApiError("ACTIVITY_NOT_ACTIVE", 409, "Only active items can be revoked."));
   setup("/activity/access");
@@ -138,6 +156,26 @@ describe("admin activity monitoring", () => {
   expect(await screen.findByText("revoked", { selector: "span" })).toBeInTheDocument();
   expect(cache.getQueryState(["activity-overview"])?.isInvalidated).toBe(true);
  });
+ it("offers the refresh token on the access tokens page too, before anything can be confirmed", async () => {
+  let answer: (preview: RevocationPreview) => void = () => {};
+  vi.mocked(api.previewRevocation).mockImplementation((kind, id) => kind === "tokens" ? new Promise(resolve => { answer = resolve; }) : Promise.resolve({ ends: [{ ...record, kind, id }], appSessions: 0 }));
+  setup("/activity/tokens");
+  await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+  expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeDisabled();
+  answer({ ends: [record], appSessions: 0, renewedBy: { ...record, kind: "refresh", id: "refresh-id" } });
+  await userEvent.click(await screen.findByRole("button", { name: "Revoke the refresh token instead" }));
+  expect(screen.getByText(/entire refresh-token family/)).toBeInTheDocument();
+  expect(await screen.findByText("Right now, that ends 1 refresh token.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Confirm revoke" }));
+  expect(await screen.findByText("Revocation completed.")).toBeInTheDocument();
+  expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["refresh", "refresh-id"]]);
+ });
+ it("filters sign-in requests by the ones people refused", async () => {
+  setup("/activity/transactions");
+  await userEvent.selectOptions(await screen.findByLabelText("Status"), "refused");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  await waitFor(() => expect(api.activity).toHaveBeenLastCalledWith("transactions", { q: "", status: "refused", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal)));
+ });
  it("shows errors and allows retry without reporting a successful revocation", async () => {
   vi.mocked(api.revokeActivity).mockRejectedValue(new Error("Unable to revoke"));
   setup("/activity/consents");
@@ -157,7 +195,7 @@ describe("admin activity monitoring", () => {
   expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeDisabled();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument());
  });
- it.each(["consumed", "completed", "expired"])("does not offer revocation for %s records", async status => {
+ it.each(["consumed", "completed", "refused", "expired"])("does not offer revocation for %s records", async status => {
   vi.mocked(api.activity).mockResolvedValue({ records: [{ ...record, status, canRevoke: false }], total: 1, page: 1, pageSize: 10 });
   setup("/activity/tokens");
   await screen.findByRole("link", { name: "Portal" });

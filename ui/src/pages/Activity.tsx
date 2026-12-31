@@ -21,9 +21,9 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
     useEffect(() => { if (selected) confirmation.current?.focus(); }, [selected]);
     const client = useQueryClient(); const { push } = useToast();
     const query = useQuery({ queryKey: ["activity", kind, filters], queryFn: ({ signal }) => api.activity(kind, filters, signal), refetchInterval: selected ? false : 15_000 });
-    const preview = useQuery({ queryKey: ["activity", "preview", kind, selected?.id], queryFn: ({ signal }) => api.previewRevocation(kind, selected!.id, signal), enabled: !!selected, staleTime: 0, gcTime: 0, retry: false });
+    const preview = useQuery({ queryKey: ["activity", "preview", selected?.kind, selected?.id], queryFn: ({ signal }) => api.previewRevocation(selected!.kind, selected!.id, signal), enabled: !!selected, staleTime: 0, gcTime: 0, retry: false });
     const revoke = useMutation({
-        mutationFn: (record: ActivityRecord) => api.revokeActivity(kind, record.id), onError: error => {
+        mutationFn: (record: ActivityRecord) => api.revokeActivity(record.kind, record.id), onError: error => {
             if (error instanceof ApiError && error.code === "ACTIVITY_NOT_ACTIVE") {
                 void client.invalidateQueries({ queryKey: ["activity"] });
                 void client.invalidateQueries({ queryKey: ["activity-overview"] });
@@ -33,6 +33,7 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
             await Promise.all([client.invalidateQueries({ queryKey: ["activity"] }), client.invalidateQueries({ queryKey: ["activity-overview"] })]);
         }
     });
+    const renewedBy = selected ? preview.data?.renewedBy : undefined;
     const result = query.data; const pages = Math.max(1, Math.ceil((result?.total ?? 0) / 10));
     return <div className="flex flex-col gap-4">
         <p className="text-sm text-ink-muted">Monitor retained {activityLabels[kind].toLowerCase()}. Refreshes every 15 seconds. Expired records are periodically removed; for a lasting record of security events, see the <Link to="/audit" className="text-accent hover:underline">audit log</Link>.</p>
@@ -40,7 +41,7 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
         <section className="card">
             <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setFilters({ ...draft, page: 1 }); }}>
                 <label className="flex min-w-48 flex-1 flex-col gap-1.5 text-sm font-medium">Search activity<input type="search" className="input" placeholder="Client, user, email, or record ID" maxLength={254} value={draft.q} onChange={e => setDraft({ ...draft, q: e.target.value })} /></label>
-                <label className="flex flex-col gap-1.5 text-sm font-medium">Status<select className="input" value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })}><option value="">All statuses</option>{["active", "revoked", "expired", ...(kind === "transactions" ? ["completed"] : kind === "codes" || kind === "refresh" ? ["consumed"] : [])].map(s => <option key={s} value={s}>{s}</option>)}</select></label>
+                <label className="flex flex-col gap-1.5 text-sm font-medium">Status<select className="input" value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })}><option value="">All statuses</option>{["active", "revoked", "expired", ...(kind === "transactions" ? ["completed", "refused"] : kind === "codes" || kind === "refresh" ? ["consumed"] : [])].map(s => <option key={s} value={s}>{s}</option>)}</select></label>
                 {(kind === "tokens" || kind === "refresh") && <><label className="flex flex-col gap-1.5 text-sm font-medium">Grant type<select className="input" value={draft.grantType} onChange={e => setDraft({ ...draft, grantType: e.target.value })}><option value="">All grants</option>{["authorization_code", "client_credentials", "password", "refresh_token"].map(g => <option key={g}>{g}</option>)}</select></label><label className="flex min-w-48 flex-col gap-1.5 text-sm font-medium">Audience<input className="input" value={draft.audience} maxLength={2048} placeholder="Exact resource audience" onChange={e => setDraft({ ...draft, audience: e.target.value })} /></label></>}
                 <button type="submit" className="btn btn-primary" disabled={query.isFetching}>Search</button>
                 <button type="button" className="btn btn-secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh</button>
@@ -52,9 +53,11 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
             </>}
         </section>
         {selected && <section ref={confirmation} tabIndex={-1} role="dialog" aria-modal="false" aria-labelledby="revoke-title" className="card border border-err">
-            <h2 id="revoke-title" className="text-lg font-semibold">Confirm revocation</h2><p className="my-3 text-sm">{consequences[kind]}</p>{preview.data && preview.data.ends.length > 0 && <p className="mb-3 text-sm font-semibold">Right now, that ends {countKinds(preview.data.ends)}.</p>}<p className="mb-3 break-all text-xs text-ink-muted">{selected.clientName || selected.clientId} · {selected.subjectKind === "client" ? "Machine client" : selected.userEmail || selected.userId || "Awaiting sign-in"} · {selected.id}</p>
+            <h2 id="revoke-title" className="text-lg font-semibold">Confirm revocation</h2><p className="my-3 text-sm">{consequences[selected.kind]}</p>{preview.data && preview.data.ends.length > 0 && <p className="mb-3 text-sm font-semibold">Right now, that ends {countKinds(preview.data.ends)}.</p>}
+            {renewedBy && <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><p>{selected.clientName || selected.clientId} still has a refresh token, so it can get a new access token at any time.</p><button type="button" className="btn btn-secondary btn-sm" disabled={revoke.isPending} onClick={() => { revoke.reset(); setSelected(renewedBy); }}>Revoke the refresh token instead</button></div>}
+            <p className="mb-3 break-all text-xs text-ink-muted">{selected.clientName || selected.clientId} · {selected.subjectKind === "client" ? "Machine client" : selected.userEmail || selected.userId || "Awaiting sign-in"} · {selected.id}</p>
             {revoke.error && <p role="alert" className="mb-3 text-err">{revoke.error.message}</p>}
-            <div className="flex gap-2"><button type="button" className="btn btn-danger" disabled={revoke.isPending || (revoke.error instanceof ApiError && revoke.error.code === "ACTIVITY_NOT_ACTIVE")} onClick={() => revoke.mutate(selected)}>{revoke.isPending ? "Revoking…" : "Confirm revoke"}</button><button type="button" className="btn btn-secondary" disabled={revoke.isPending} onClick={() => setSelected(null)}>Cancel</button></div>
+            <div className="flex gap-2"><button type="button" className="btn btn-danger" disabled={revoke.isPending || preview.isPending || (revoke.error instanceof ApiError && revoke.error.code === "ACTIVITY_NOT_ACTIVE")} onClick={() => revoke.mutate(selected)}>{revoke.isPending ? "Revoking…" : "Confirm revoke"}</button><button type="button" className="btn btn-secondary" disabled={revoke.isPending} onClick={() => setSelected(null)}>Cancel</button></div>
         </section>}
     </div>;
 }

@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/version"
 )
 
 func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
@@ -179,6 +183,49 @@ func TestActivityRejectsConsumedCompletedAndExpiredRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectStatus(t, rig.request(t, "POST", "/admin/activity/tokens/"+list.Records[0].ID+"/revoke", map[string]any{}, admin), 409)
+}
+
+// While refresh tokens are off for the whole server, none of them can replace
+// a revoked access token, however long they are still valid.
+func TestRevocationPreviewKnowsWhetherRefreshTokensWork(t *testing.T) {
+	rig := newAuthRig(t)
+	admin := rig.login(t, "admin@example.com", testPassword)
+	store, err := identity.NewFileStore(rig.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	scopes := []string{"openid", "offline_access"}
+	if err := store.Write(t.Context(), func(tx identity.Tx) error {
+		var metadata identity.ClientMetadata
+		if err := json.Unmarshal([]byte(`{"grant_types":["authorization_code","refresh_token"],"token_endpoint_auth_method":"none"}`), &metadata); err != nil {
+			return err
+		}
+		revision := now.Add(-time.Minute)
+		tx.SaveClient(identity.ClientRecord{ID: "portal", Metadata: metadata, UpdatedAt: revision})
+		tx.SaveOAuthPolicy("portal", identity.OAuthPolicy{Grants: []string{"refresh_token"}, RefreshEnabled: true})
+		tx.SaveConsent(identity.Consent{UserID: "user", ClientID: "portal", Scopes: scopes, PolicyRevision: revision.UnixNano(), GrantedAt: now})
+		tx.SaveRefreshFamily(identity.RefreshFamily{ID: "family", ClientID: "portal", UserID: "user", Audience: "userinfo", Scopes: scopes, ClientRevision: revision.UnixNano(), CreatedAt: now, AbsoluteExpiry: now.Add(time.Hour), IdleExpiry: now.Add(time.Hour), RetainUntil: now.Add(time.Hour)})
+		tx.SaveRefreshToken(identity.RefreshToken{Hash: "sensitive-refresh", FamilyID: "family", Scopes: scopes, IssuedAt: now})
+		tx.SaveAccessToken(identity.AccessToken{Hash: "sensitive-access", FamilyID: "family", ClientID: "portal", UserID: "user", Audience: "userinfo", GrantType: "authorization_code", SubjectKind: "user", Scopes: scopes, IssuedAt: now, ExpiresAt: now.Add(time.Hour)})
+		return tx.SaveUser(identity.User{Profile: identity.Profile{ID: "user", Active: true}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var list identity.ActivityList
+	if err := json.Unmarshal(rig.request(t, "GET", "/admin/activity/tokens", nil, admin).Body.Bytes(), &list); err != nil || len(list.Records) != 1 {
+		t.Fatalf("tokens: %+v %v", list, err)
+	}
+	for _, enabled := range []bool{false, true} {
+		cfg := config.Default()
+		cfg.OAuth.RefreshTokensEnabled = enabled
+		rig.handler = NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), rig.service, nil, nil, nil)
+		res := rig.request(t, "GET", "/admin/activity/tokens/"+list.Records[0].ID+"/revocation", nil, admin)
+		expectStatus(t, res, 200)
+		if named := strings.Contains(res.Body.String(), `"renewedBy":{`); named != enabled || strings.Contains(res.Body.String(), "sensitive-") {
+			t.Fatalf("refresh tokens on: %v, preview: %s", enabled, res.Body.String())
+		}
+	}
 }
 
 func seedActivityOwner(tx identity.Tx, now time.Time) {

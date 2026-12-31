@@ -265,6 +265,7 @@ func (s *Service) completeInteraction(r *http.Request, principal identity.Princi
 			if err != nil {
 				return err
 			}
+			txn.ConsentGranted = true
 		}
 		txn.Consumed = true
 		tx.SaveAuthzTransaction(txn)
