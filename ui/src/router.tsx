@@ -1,35 +1,40 @@
-import SessionsPage from "./pages/Sessions";
-import { sessionKinds } from "./lib/sessions";
-import InitialAccessTokensPage from "./pages/InitialAccessTokens";
-import AccessPage from "./pages/Access";
-import ActivityPage from "./pages/Activity";
-import AuditLogPage from "./pages/AuditLog";
-import { activityKinds } from "./lib/activity";
-import { createRootRoute, createRoute, createRouter, Outlet, redirect, useSearch } from "@tanstack/react-router";
+import { type AsyncRouteComponent, createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, useSearch } from "@tanstack/react-router";
 import { AdminGuard, AuthGuard } from "./components/AuthGuard";
-import ConfirmAccountPage from "./pages/ConfirmAccount";
-import CreateAccountPage from "./pages/CreateAccount";
-import DashboardPage from "./pages/Dashboard";
-import ForgotPasswordPage from "./pages/ForgotPassword";
-import LoginPage from "./pages/Login";
-import OIDCContinuePage from "./pages/OIDCContinue";
-import { safeRedirect } from "./lib/navigation";
-import NotFoundPage from "./pages/NotFound";
-import ProfilePage from "./pages/Profile";
-import ResetPasswordPage from "./pages/ResetPassword";
-import ServerMetadataPage from "./pages/ServerMetadata";
-import SettingsPage from "./pages/Settings";
-import UsersPage from "./pages/Users";
-
-import { UserSearchProvider } from "./context/UserSearchContext";
-import UserDetailPage from "./pages/UserDetail";
-import UserCreatePage from "./pages/UserCreate";
-
 import { ClientSearchProvider } from "./context/ClientSearchContext";
-import ClientsPage from "./pages/Clients";
-import ClientCreatePage from "./pages/ClientCreate";
-import ClientDetailPage from "./pages/ClientDetail";
+import { UserSearchProvider } from "./context/UserSearchContext";
+import { activityKinds } from "./lib/activity";
 import { clientTabs, type ClientTab } from "./lib/clients";
+import { safeRedirect } from "./lib/navigation";
+import { sessionKinds } from "./lib/sessions";
+import LoginPage from "./pages/Login";
+import NotFoundPage from "./pages/NotFound";
+
+// Pages load when they are first opened, so signing in does not download the
+// console. The sign-in page is in the main file, since most visits start there.
+const AccessPage = lazyRouteComponent(() => import("./pages/Access"));
+const ActivityPage = lazyRouteComponent(() => import("./pages/Activity"));
+const AuditLogPage = lazyRouteComponent(() => import("./pages/AuditLog"));
+const ClientCreatePage = lazyRouteComponent(() => import("./pages/ClientCreate"));
+const ClientDetailPage = lazyRouteComponent(() => import("./pages/ClientDetail"));
+const ClientsPage = lazyRouteComponent(() => import("./pages/Clients"));
+const ConfirmAccountPage = lazyRouteComponent(() => import("./pages/ConfirmAccount"));
+const CreateAccountPage = lazyRouteComponent(() => import("./pages/CreateAccount"));
+const DashboardPage = lazyRouteComponent(() => import("./pages/Dashboard"));
+const ForgotPasswordPage = lazyRouteComponent(() => import("./pages/ForgotPassword"));
+const InitialAccessTokensPage = lazyRouteComponent(() => import("./pages/InitialAccessTokens"));
+const OIDCContinuePage = lazyRouteComponent(() => import("./pages/OIDCContinue"));
+const ProfilePage = lazyRouteComponent(() => import("./pages/Profile"));
+const ResetPasswordPage = lazyRouteComponent(() => import("./pages/ResetPassword"));
+const ServerMetadataPage = lazyRouteComponent(() => import("./pages/ServerMetadata"));
+const SessionsPage = lazyRouteComponent(() => import("./pages/Sessions"));
+const SettingsPage = lazyRouteComponent(() => import("./pages/Settings"));
+const UserCreatePage = lazyRouteComponent(() => import("./pages/UserCreate"));
+const UserDetailPage = lazyRouteComponent(() => import("./pages/UserDetail"));
+const UsersPage = lazyRouteComponent(() => import("./pages/Users"));
+
+/** A page for administrators only. With `preload`, the router fetches the page before it leaves the last one. */
+const adminOnly = (Page: AsyncRouteComponent<unknown>) =>
+  Object.assign(() => <AdminGuard><Page /></AdminGuard>, { preload: Page.preload });
 
 const rootRoute = createRootRoute({ component: Outlet });
 const loginRoute = createRoute({
@@ -76,9 +81,9 @@ const oidcContinueRoute = createRoute({
 const protectedRoute = createRoute({ getParentRoute: () => rootRoute, id: "authenticated", component: AuthGuard, notFoundComponent: NotFoundPage });
 const dashboardRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/", component: DashboardPage });
 const dashboardAlias = createRoute({ getParentRoute: () => protectedRoute, path: "/dashboard", beforeLoad: () => { throw redirect({ to: "/", replace: true }); } });
-const metadataRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/metadata", component: () => <AdminGuard><ServerMetadataPage /></AdminGuard> });
-const auditRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/audit", component: () => <AdminGuard><AuditLogPage /></AdminGuard> });
-const settingsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/settings", component: () => <AdminGuard><SettingsPage /></AdminGuard> });
+const metadataRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/metadata", component: adminOnly(ServerMetadataPage) });
+const auditRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/audit", component: adminOnly(AuditLogPage) });
+const settingsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/settings", component: adminOnly(SettingsPage) });
 const profileRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/profile", component: ProfilePage });
 const usersRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/users", component: () => <AdminGuard><UserSearchProvider><Outlet /></UserSearchProvider></AdminGuard> });
 
@@ -104,16 +109,18 @@ const sessionActivityRoutes = sessionKinds.map((kind) => createRoute({
   getParentRoute: () => activityRoute,
   path: kind,
   validateSearch: (search: Record<string, unknown>): { q?: string; status?: string } => ({ q: text(search.q), status: text(search.status) }),
-  component: function SessionActivity() {
+  component: Object.assign(function SessionActivity() {
     const { q, status } = useSearch({ strict: false });
     return <SessionsPage key={`${kind} ${q} ${status}`} kind={kind} q={q} status={status} admin />;
-  },
+  }, { preload: SessionsPage.preload }),
 }));
-const activityRoutes = activityKinds.map((kind) => createRoute({ getParentRoute: () => activityRoute, path: kind, component: () => <ActivityPage key={kind} kind={kind} /> }));
+const activityRoutes = activityKinds.map((kind) => createRoute({ getParentRoute: () => activityRoute, path: kind, component: Object.assign(() => <ActivityPage key={kind} kind={kind} />, { preload: ActivityPage.preload }) }));
 const initialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", component: InitialAccessTokensPage });
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, ...sessionActivityRoutes, ...activityRoutes, initialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
+  // Pointing at a link fetches its page, so most are ready when clicked.
+  defaultPreload: "intent",
 });
 declare module "@tanstack/react-router" { interface Register { router: typeof router; } }

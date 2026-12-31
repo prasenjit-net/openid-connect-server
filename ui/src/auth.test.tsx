@@ -118,7 +118,7 @@ describe("account screens", () => {
     await waitFor(() => expect(api.users).toHaveBeenLastCalledWith({ q: "regular", role: "", status: "", page: 1 }, expect.any(AbortSignal)));
     expect(api.users).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole("link", { name: "Add user" }));
-    await userEvent.type(screen.getByLabelText("Name", { exact: true }), "New User");
+    await userEvent.type(await screen.findByLabelText("Name", { exact: true }), "New User");
     await userEvent.type(screen.getByLabelText("Email", { exact: true }), "new@example.com");
     await userEvent.type(screen.getByLabelText(/Initial password/), "a long safe password");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));

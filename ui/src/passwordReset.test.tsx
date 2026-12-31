@@ -41,8 +41,10 @@ describe("password reset", () => {
     const request = vi.spyOn(api, "requestPasswordReset").mockResolvedValue({ status: "accepted" });
     setup(withRedirect("/login"));
     await userEvent.click(await screen.findByRole("link", { name: "Forgot password?" }));
-    await userEvent.type(await screen.findByLabelText("Email"), "person@example.com");
-    await userEvent.click(screen.getByRole("button", { name: "Email me a reset link" }));
+    // The sign-in page, which stays until this one has loaded, has an Email field too.
+    const send = await screen.findByRole("button", { name: "Email me a reset link" });
+    await userEvent.type(screen.getByLabelText("Email"), "person@example.com");
+    await userEvent.click(send);
     expect(await screen.findByRole("heading", { name: "Check your email" })).toBeInTheDocument();
     expect(request).toHaveBeenCalledWith("person@example.com", target);
   });

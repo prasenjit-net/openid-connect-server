@@ -1,18 +1,20 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { RouterProvider } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { AuthProvider } from "./context/AuthContext";
 import { ConfigProvider, useConfig } from "./context/ConfigContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
 import { queryClient } from "./lib/queryClient";
-import SetupPage from "./pages/Setup";
 import { router } from "./router";
+
+const SetupPage = lazy(() => import("./pages/Setup"));
 
 function Main() {
   const { setup } = useConfig();
-  if (setup) return <SetupPage status={setup} onDone={() => router.navigate({ to: "/login", search: { redirect: "/" }, replace: true })} />;
+  if (setup) return <Suspense><SetupPage status={setup} onDone={() => router.navigate({ to: "/login", search: { redirect: "/" }, replace: true })} /></Suspense>;
   return <AuthProvider><RouterProvider router={router} /></AuthProvider>;
 }
 

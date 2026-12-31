@@ -237,6 +237,8 @@ Each app and person has a *seal*, an engraved emblem drawn only from its ID (`ui
 
 The server renders the sign-out and sign-in error pages itself, from `internal/oidc/pages`. Its small style sheet repeats the petrol colours, takes the other themes from `ui/public/palettes.css`, and follows the system's light or dark mode.
 
+Pages load on demand: `ui/src/router.tsx` imports each one when it is first opened, except the sign-in page. Built files in `/assets` have names that change with their content, so browsers keep them for a year. If a page left open during an upgrade asks for a file that is gone, it reloads once.
+
 The fonts, Schibsted Grotesk and Spline Sans Mono, are served from `ui/public/fonts`, so pages load nothing from other sites. Both use the SIL Open Font License; the license files are next to them.
 
 Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.

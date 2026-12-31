@@ -60,6 +60,16 @@ func TestSPARefreshPreservesRoute(t *testing.T) {
 		if res.Code != http.StatusOK || res.Body.String() != "console.log('app')" {
 			t.Fatalf("unexpected asset response: %d %q", res.Code, res.Body.String())
 		}
+		if cache := res.Header().Get("Cache-Control"); cache != "public, max-age=31536000, immutable" {
+			t.Fatalf("built files are cached as %q", cache)
+		}
+	})
+	t.Run("files of an old build are missing", func(t *testing.T) {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/assets/old.js", nil))
+		if res.Code != http.StatusNotFound || strings.Contains(res.Header().Get("Cache-Control"), "immutable") {
+			t.Fatalf("unexpected response: %d %v", res.Code, res.Header())
+		}
 	})
 	t.Run("fonts are cached", func(t *testing.T) {
 		res := httptest.NewRecorder()
