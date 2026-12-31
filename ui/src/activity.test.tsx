@@ -55,6 +55,7 @@ describe("admin activity monitoring", () => {
   expect(await screen.findByRole("img", { name: /1200 succeeded and 3 were refused. Most refusals, 3, came in the hour from/ })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "1,200 sign-ins in 24 hours" })).toHaveAttribute("href", "/audit");
   expect(await screen.findByRole("link", { name: /Alice Portal/ })).toHaveAttribute("href", "/activity/access?id=sign-in-1");
+  expect(vi.mocked(api.accessBySignIn).mock.calls[0][0]).toEqual({ subject: "user" }); // no services
   expect(screen.getByText("Nothing right now.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("link", { name: /8 live access tokens/ }));
   expect(await screen.findByLabelText("Search activity")).toBeInTheDocument();
@@ -164,11 +165,28 @@ describe("admin activity monitoring", () => {
   expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeDisabled();
   answer({ ends: [record], appSessions: 0, renewedBy: { ...record, kind: "refresh", id: "refresh-id" } });
   await userEvent.click(await screen.findByRole("button", { name: "Revoke the refresh token instead" }));
-  expect(screen.getByText(/entire refresh-token family/)).toBeInTheDocument();
+  expect(screen.getByText(/ends the app's offline access/)).toBeInTheDocument();
   expect(await screen.findByText("Right now, that ends 1 refresh token.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Confirm revoke" }));
   expect(await screen.findByText("Revocation completed.")).toBeInTheDocument();
   expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["refresh", "refresh-id"]]);
+ });
+ it("shows a service with its API in one entry, and where to stop it", async () => {
+  const service: SignInAccess = { id: "service-1", clientId: "sync", clientName: "Nightly Sync", audience: "https://api.example.test", startedAt: "2026-09-16T12:00:00Z", steps: [step("tokens", "t9", { canRevoke: true, userId: undefined, subjectKind: "client", audience: "https://api.example.test", live: 15 })] };
+  vi.mocked(api.accessBySignIn).mockResolvedValue({ signIns: [service], total: 1, page: 1, pageSize: 10 });
+  setup("/activity/access");
+  expect(await screen.findByRole("heading", { name: "Nightly Sync to https://api.example.test" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Nightly Sync\s*https:\/\/api.example.test/ })).toBeInTheDocument();
+  expect(screen.getByText(/The newest of 15 live tokens/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Revoke access token" }));
+  expect(await screen.findByText(/Nightly Sync can get another one with its own credentials/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "its permissions" })).toHaveAttribute("href", "/clients/sync?tab=permissions");
+ });
+ it("keeps a renewed refresh token on one row", async () => {
+  vi.mocked(api.activity).mockResolvedValue({ records: [{ ...record, kind: "refresh", renewed: 12, renewedAt: "2026-09-16T12:50:00Z" }], total: 1, page: 1, pageSize: 10 });
+  setup("/activity/refresh");
+  expect(await screen.findByText(/^Renewed 12 times, last /)).toBeInTheDocument();
+  expect(within(screen.getByLabelText("Status")).queryByRole("option", { name: "consumed" })).not.toBeInTheDocument();
  });
  it("filters sign-in requests by the ones people refused", async () => {
   setup("/activity/transactions");

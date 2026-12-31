@@ -82,7 +82,7 @@ test("logout and access-token revocation preserve offline access; consumed refre
   await expectError(await request.post("/token", { form: { ...form, refresh_token: next.refresh_token! } }), 400, "invalid_grant");
 });
 
-test("refresh monitoring loads automatically, paginates, hides consumed revoke actions and revokes the active family", async ({ admin, page, browser, request }) => {
+test("refresh monitoring keeps a renewed token on one row, lists its access tokens in pages and revokes them all", async ({ admin, page, browser, request }) => {
   const user = { name: "Refresh Monitoring", email: `monitor-${randomUUID()}@example.test`, password: "monitor refresh test password" };
   await admin.createUser(user);
   const client = await admin.createClient({ client_name: `Refresh Monitor ${RUN_ID}`, redirect_uris: [RELYING_PARTY_REDIRECT_URI], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" });
@@ -96,6 +96,8 @@ test("refresh monitoring loads automatically, paginates, hides consumed revoke a
     const initial = monitor.waitForResponse(r => new URL(r.url()).pathname === "/api/admin/activity/refresh");
     await monitor.goto(`${BASE_URL}/activity/refresh`);
     expect((await initial).status()).toBe(200);
+    // Each of the 12 access tokens is a record of its own.
+    await monitor.goto(`${BASE_URL}/activity/tokens`);
     await monitor.getByLabel("Search activity").fill(client.client_id);
     await monitor.getByRole("button", { name: "Search", exact: true }).click();
     await expect(monitor.getByText("12 records · Page 1 of 2 · 10 per page")).toBeVisible();
@@ -103,13 +105,13 @@ test("refresh monitoring loads automatically, paginates, hides consumed revoke a
     await monitor.getByRole("button", { name: "Next", exact: true }).click();
     await expect(monitor.getByText("12 records · Page 2 of 2 · 10 per page")).toBeVisible();
     await expect(monitor.locator("tbody tr")).toHaveCount(2);
-    await monitor.getByRole("combobox", { name: /^Status/ }).selectOption("consumed");
-    await monitor.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(monitor.getByText("11 records · Page 1 of 2 · 10 per page")).toBeVisible();
-    await expect(monitor.getByRole("button", { name: "Revoke", exact: true })).toHaveCount(0);
+    // The refresh token that was renewed 11 times is one.
+    await monitor.goto(`${BASE_URL}/activity/refresh`);
+    await monitor.getByLabel("Search activity").fill(client.client_id);
     await monitor.getByRole("combobox", { name: /^Status/ }).selectOption("active");
     await monitor.getByRole("button", { name: "Search", exact: true }).click();
     await expect(monitor.getByText("1 records · Page 1 of 1 · 10 per page")).toBeVisible();
+    await expect(monitor.getByText(/^Renewed 11 times, last /)).toBeVisible();
     await monitor.getByText("Record details", { exact: true }).click();
     await expect(monitor.getByText(/Absolute expiry:/)).toBeVisible();
     await expect(monitor.getByText(/Idle expiry:/)).toBeVisible();

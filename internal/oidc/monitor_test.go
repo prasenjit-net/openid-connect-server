@@ -238,13 +238,15 @@ func TestRevocationPreviewNamesTheRefreshTokenThatStays(t *testing.T) {
 	if userInfoStatus(f, tokens.AccessToken) != 401 || userInfoStatus(f, next.AccessToken) != 200 {
 		t.Fatal("a refresh token did not replace the revoked access token")
 	}
-	if list, err = f.idsvc.Activity(t.Context(), f.adminHash, "refresh", identity.ActivityOptions{Status: "active"}); err != nil || len(list.Records) != 1 {
+	// It is still the refresh token that the warning named, now renewed once.
+	refresh := preview.RenewedBy.ID
+	if list, err = f.idsvc.Activity(t.Context(), f.adminHash, "refresh", identity.ActivityOptions{}); err != nil || len(list.Records) != 1 || list.Records[0].ID != refresh || list.Records[0].Renewed != 1 || list.Records[0].RenewedAt == nil {
 		t.Fatalf("refresh tokens: %+v %v", list, err)
 	}
-	if preview, err = f.idsvc.PreviewRevocation(t.Context(), f.adminHash, "refresh", list.Records[0].ID); err != nil || preview.RenewedBy != nil {
+	if preview, err = f.idsvc.PreviewRevocation(t.Context(), f.adminHash, "refresh", refresh); err != nil || preview.RenewedBy != nil {
 		t.Fatalf("preview of the refresh token: %+v %v", preview, err)
 	}
-	if err := f.idsvc.RevokeActivity(t.Context(), f.adminHash, "refresh", list.Records[0].ID); err != nil {
+	if err := f.idsvc.RevokeActivity(t.Context(), f.adminHash, "refresh", refresh); err != nil {
 		t.Fatal(err)
 	}
 	if userInfoStatus(f, next.AccessToken) != 401 {

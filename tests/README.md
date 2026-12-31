@@ -75,7 +75,7 @@ There's no real third-party relying party to redirect to. Most specs use `https:
 | --- | --- |
 | `oauth-lifecycle.spec.ts` | Introspection permission/audience boundaries, public and foreign-client revocation, hints, malformed forms, disabled grants, machine subjects and activity filters, password entitlements, and rejection of protocol tokens at management APIs |
 | `oauth-administration.spec.ts` | Regular-user menu and route guards, admin API authorization/CSRF, persisted OAuth policy controls, OAuth-only client fields, and user resource entitlements |
-| `refresh-token-flow.spec.ts` | Public/confidential rotation, permanent scope narrowing, wrong-client/resource rejection, explicit offline consent, code replay, concurrent refresh, logout, access-vs-family revocation, consent/password invalidation, automatic activity loading, 10-row pagination, and consumed-item revoke restrictions |
+| `refresh-token-flow.spec.ts` | Public/confidential rotation, permanent scope narrowing, wrong-client/resource rejection, explicit offline consent, code replay, concurrent refresh, logout, access-vs-family revocation, consent/password invalidation, automatic activity loading, 10-row pagination, and one row for a refresh token however often it was renewed |
 
 The suite reads `/api/admin/oauth`; it never enables features on the target server.
 Disabled grants are tested for rejection. Positive refresh, password, and resource

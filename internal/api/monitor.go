@@ -50,7 +50,7 @@ func (h *authHandler) accessBySignIn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := h.service.AccessBySignIn(r.Context(), current(r).Session.Hash, r.URL.Query().Get("q"), page)
+	result, err := h.service.AccessBySignIn(r.Context(), current(r).Session.Hash, identity.AccessOptions{Query: r.URL.Query().Get("q"), Subject: r.URL.Query().Get("subject"), Page: page})
 	h.respondActivity(w, result, err)
 }
 

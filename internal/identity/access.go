@@ -14,21 +14,31 @@ import (
 type AccessStep struct {
 	ActivityRecord
 	Device string `json:"device,omitempty"`
-	// Renewed counts the earlier refresh tokens that this one replaced.
-	Renewed int `json:"renewed,omitempty"`
+	// Live counts a service's live tokens, of which this step is the newest.
+	Live int `json:"live,omitempty"`
 }
 
-// SignInAccess is everything retained from one sign-in, or from one token that
-// a client got without a person's sign-in.
+// SignInAccess is everything retained from one sign-in, or from all the tokens
+// that a service got for one API with its own credentials.
 type SignInAccess struct {
-	ID         string       `json:"id"`
-	ClientID   string       `json:"clientId"`
-	ClientName string       `json:"clientName"`
-	UserID     string       `json:"userId,omitempty"`
-	UserName   string       `json:"userName,omitempty"`
-	UserEmail  string       `json:"userEmail,omitempty"`
-	StartedAt  *time.Time   `json:"startedAt"`
-	Steps      []AccessStep `json:"steps"`
+	ID         string `json:"id"`
+	ClientID   string `json:"clientId"`
+	ClientName string `json:"clientName"`
+	UserID     string `json:"userId,omitempty"`
+	UserName   string `json:"userName,omitempty"`
+	UserEmail  string `json:"userEmail,omitempty"`
+	// Audience is the API that a service uses. It is empty for people.
+	Audience string `json:"audience,omitempty"`
+	// StartedAt is when a person signed in, or when a service last got a token.
+	StartedAt *time.Time   `json:"startedAt"`
+	Steps     []AccessStep `json:"steps"`
+}
+
+// AccessOptions narrows AccessBySignIn. Subject is "user" for people, "client"
+// for services, or empty for both.
+type AccessOptions struct {
+	Query, Subject string
+	Page           int
 }
 
 type SignInAccessList struct {
@@ -40,11 +50,14 @@ type SignInAccessList struct {
 
 // AccessBySignIn groups the activity records by the sign-in they came from,
 // newest sign-in first.
-func (s *Service) AccessBySignIn(ctx context.Context, hash, query string, page int) (SignInAccessList, error) {
-	result := SignInAccessList{SignIns: []SignInAccess{}, Page: max(page, 1), PageSize: 10}
+func (s *Service) AccessBySignIn(ctx context.Context, hash string, opts AccessOptions) (SignInAccessList, error) {
+	result := SignInAccessList{SignIns: []SignInAccess{}, Page: max(opts.Page, 1), PageSize: 10}
 	err := s.store.Read(ctx, func(tx ReadTx) error {
 		if _, err := s.principal(tx, hash, true); err != nil {
 			return err
+		}
+		if opts.Subject != "" && opts.Subject != "user" && opts.Subject != "client" {
+			return ValidationError("Subject must be user or client.")
 		}
 		now := s.now()
 		records, err := activityRecords(tx, now, s.oauthResources)
@@ -66,11 +79,14 @@ func (s *Service) AccessBySignIn(ctx context.Context, hash, query string, page i
 		for _, v := range tx.ListSessions() {
 			sessions[v.ID] = v
 		}
-		query = strings.ToLower(strings.TrimSpace(query))
+		query := strings.ToLower(strings.TrimSpace(opts.Query))
 		all := []SignInAccess{}
 		for _, key := range order {
+			if service := groups[key][0].SubjectKind == "client"; opts.Subject != "" && service != (opts.Subject == "client") {
+				continue
+			}
 			access := signInAccess(key, groups[key], consents, sessions, now)
-			if strings.Contains(strings.ToLower(strings.Join([]string{access.ClientID, access.ClientName, access.UserID, access.UserName, access.UserEmail}, "\n")), query) {
+			if strings.Contains(strings.ToLower(strings.Join([]string{access.ClientID, access.ClientName, access.UserID, access.UserName, access.UserEmail, access.Audience}, "\n")), query) {
 				all = append(all, access)
 			}
 		}
@@ -92,6 +108,17 @@ func (s *Service) AccessBySignIn(ctx context.Context, hash, query string, page i
 func signInAccess(key string, records []ActivityRecord, consents map[string]ActivityRecord, sessions map[string]Session, now time.Time) SignInAccess {
 	kinds, session := map[string][]ActivityRecord{}, ""
 	access := SignInAccess{ID: activityID("sign-in", key), Steps: []AccessStep{}}
+	if newest := records[0]; newest.SubjectKind == "client" {
+		access.ClientID, access.ClientName, access.Audience, access.StartedAt = newest.ClientID, newest.ClientName, newest.Audience, newest.CreatedAt
+		step := AccessStep{ActivityRecord: newest}
+		for _, r := range records {
+			if r.Status == "active" {
+				step.Live++
+			}
+		}
+		access.Steps = append(access.Steps, step)
+		return access
+	}
 	for _, r := range records {
 		kinds[r.Kind] = append(kinds[r.Kind], r)
 		access.ClientID, access.ClientName = r.ClientID, r.ClientName
@@ -128,10 +155,8 @@ func signInAccess(key string, records []ActivityRecord, consents map[string]Acti
 			add(r)
 		}
 	}
-	if refresh := kinds["refresh"]; len(refresh) > 0 {
-		latest := max(0, slices.IndexFunc(refresh, func(r ActivityRecord) bool { return r.Status != "consumed" }))
-		add(refresh[latest])
-		access.Steps[len(access.Steps)-1].Renewed = len(refresh) - 1
+	for _, r := range kinds["refresh"] {
+		add(r)
 	}
 	return access
 }

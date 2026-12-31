@@ -28,6 +28,7 @@ func checkSignInAccess(t *testing.T, store Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.ConfigureOAuthResources([]Resource{{Audience: "https://api.example.test", Enabled: true}, {Audience: "https://other.example.test"}})
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	later := now.Add(time.Hour)
 	const admin = "access-admin-session"
@@ -46,7 +47,7 @@ func checkSignInAccess(t *testing.T, store Store) {
 		tx.SaveSession(Session{ID: "access-session", Hash: "access-user-session", UserID: "access-user", Device: "Firefox on Windows", CreatedAt: now, ExpiresAt: later, AuthTime: now})
 		for _, id := range []string{"access-app", "access-other"} {
 			tx.SaveClient(ClientRecord{ID: id, Metadata: metadata, UpdatedAt: now.Add(-time.Minute)})
-			tx.SaveOAuthPolicy(id, OAuthPolicy{Grants: []string{"refresh_token"}, RefreshEnabled: true})
+			tx.SaveOAuthPolicy(id, OAuthPolicy{Grants: []string{"refresh_token", "client_credentials"}, RefreshEnabled: true, Resources: map[string]ResourceScopes{"https://api.example.test": {}}})
 		}
 		return nil
 	}); err != nil {
@@ -79,7 +80,10 @@ func checkSignInAccess(t *testing.T, store Store) {
 		signIn("access-a", "access-app", now.Add(time.Second), true)
 		signIn("access-b", "access-app", now.Add(20*time.Second), false)
 		signIn("access-c", "access-other", now.Add(10*time.Second), true)
-		tx.SaveAccessToken(AccessToken{Hash: "access-service", ClientID: "access-app", GrantType: "client_credentials", SubjectKind: "client", Audience: "https://api.example.test", IssuedAt: now, ExpiresAt: later})
+		for name, audience := range map[string]string{"1": "https://api.example.test", "2": "https://api.example.test", "3": "https://other.example.test"} {
+			at := now.Add(time.Duration(name[0]-'0') * time.Second)
+			tx.SaveAccessToken(AccessToken{Hash: "access-service-" + name, ClientID: "access-app", GrantType: "client_credentials", SubjectKind: "client", Audience: audience, IssuedAt: at, ExpiresAt: later})
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -87,7 +91,7 @@ func checkSignInAccess(t *testing.T, store Store) {
 
 	list := func() []SignInAccess {
 		t.Helper()
-		result, err := service.AccessBySignIn(ctx, admin, " ACCESS-USER@ ", 1)
+		result, err := service.AccessBySignIn(ctx, admin, AccessOptions{Query: " ACCESS-USER@ "})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,6 +119,35 @@ func checkSignInAccess(t *testing.T, store Store) {
 		t.Fatalf("second sign-in took records of another:\n got %s\nwant %s", got, want)
 	}
 
+	// A service has one entry for each API, however many tokens it asks for.
+	services, err := service.AccessBySignIn(ctx, admin, AccessOptions{Query: "access app", Subject: "client"})
+	if err != nil || services.Total != 2 {
+		t.Fatalf("services: %+v %v", services, err)
+	}
+	if other, api := services.SignIns[0], services.SignIns[1]; other.Audience != "https://other.example.test" || api.Audience != "https://api.example.test" || !api.StartedAt.Equal(now.Add(2*time.Second)) || api.UserID != "" ||
+		steps(api) != "tokens active" || api.Steps[0].Live != 2 || steps(other) != "tokens expired" || other.Steps[0].Live != 0 {
+		t.Fatalf("services: %+v", services.SignIns)
+	}
+	if people, err := service.AccessBySignIn(ctx, admin, AccessOptions{Query: "access app", Subject: "user"}); err != nil || people.Total != 3 {
+		t.Fatalf("people: %+v %v", people, err)
+	}
+	if everyone, err := service.AccessBySignIn(ctx, admin, AccessOptions{Query: "access app"}); err != nil || everyone.Total != 5 {
+		t.Fatalf("everyone: %+v %v", everyone, err)
+	}
+	var invalid ValidationError
+	if _, err := service.AccessBySignIn(ctx, admin, AccessOptions{Subject: "robot"}); !errors.As(err, &invalid) {
+		t.Fatalf("accepted an unknown subject: %v", err)
+	}
+
+	// A refresh token that was renewed is still one record.
+	refresh, err := service.Activity(ctx, admin, "refresh", ActivityOptions{Query: "access-user@"})
+	if err != nil || refresh.Total != 2 {
+		t.Fatalf("refresh tokens: %+v %v", refresh, err)
+	}
+	if r := refresh.Records[1]; r.ID != first.Steps[6].ID || r.Status != "active" || r.Renewed != 1 || !r.CreatedAt.Equal(now.Add(time.Second)) || !r.RenewedAt.Equal(now.Add(4*time.Second)) {
+		t.Fatalf("renewed refresh token: %+v", r)
+	}
+
 	uses, err := service.ClientsInUse(ctx, admin)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +166,7 @@ func checkSignInAccess(t *testing.T, store Store) {
 		t.Helper()
 		ids := []string{}
 		if err := store.Read(ctx, func(tx ReadTx) error {
-			records, err := activityRecords(tx, time.Now(), nil)
+			records, err := activityRecords(tx, time.Now(), service.oauthResources)
 			for _, r := range records {
 				if r.Status == "active" {
 					ids = append(ids, r.ID)

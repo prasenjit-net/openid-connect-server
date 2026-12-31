@@ -23,7 +23,7 @@ function AdminOverview() {
   const overview = useQuery({ queryKey: ["activity-overview"], queryFn: ({ signal }) => api.activityOverview(signal), refetchInterval: 15_000 });
   const history = useQuery({ queryKey: ["sign-in-history"], queryFn: ({ signal }) => api.signInHistory(signal), refetchInterval: 60_000 });
   const use = useQuery({ queryKey: ["clients-in-use"], queryFn: ({ signal }) => api.clientsInUse(signal), refetchInterval: 60_000 });
-  const latest = useQuery({ queryKey: ["activity", "access", "", 1], queryFn: ({ signal }) => api.accessBySignIn("", 1, signal), refetchInterval: 15_000 });
+  const latest = useQuery({ queryKey: ["activity", "access", "people"], queryFn: ({ signal }) => api.accessBySignIn({ subject: "user" }, signal), refetchInterval: 15_000 });
   const { data } = overview;
   const signIns = history.data?.succeeded.reduce((sum, count) => sum + count, 0);
   const refused = history.data?.failed.reduce((sum, count) => sum + count, 0);
@@ -58,7 +58,7 @@ function AdminOverview() {
         <ul>{latest.data?.signIns.slice(0, 5).map((signIn) => <li key={signIn.id} className="border-t border-line">
           <Link to="/activity/access" search={{ id: signIn.id }} className="flex items-center gap-3 py-2.5 hover:bg-surface-2">
             <Seal id={signIn.clientId} name={signIn.clientName || signIn.clientId} size={34} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{signIn.userName || signIn.userEmail || (signIn.steps[0]?.subjectKind === "client" ? "Service" : "Not signed in yet")}</span><span className="block truncate text-sm text-ink-muted">{signIn.clientName || signIn.clientId}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{signIn.userName || signIn.userEmail || "Not signed in yet"}</span><span className="block truncate text-sm text-ink-muted">{signIn.clientName || signIn.clientId}</span></span>
             {signIn.startedAt && <span className="text-sm whitespace-nowrap text-ink-muted">{timeAgo(new Date(signIn.startedAt).getTime())}</span>}
           </Link>
         </li>)}</ul>

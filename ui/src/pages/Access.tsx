@@ -10,8 +10,10 @@ import { activityDate, countKinds, stepLabels, timeLeft, type AccessStep, type A
 import { api } from "../lib/api";
 import { timeAgo } from "../lib/format";
 
-const person = (signIn: SignInAccess) => signIn.userName || signIn.userEmail || signIn.userId || (signIn.steps.some((step) => step.subjectKind === "client") ? "Service" : "Not signed in yet");
 const app = (signIn: SignInAccess) => signIn.clientName || signIn.clientId;
+/** Who got access, and to what: a person to an app, or a service to an API. */
+const who = (signIn: SignInAccess) => signIn.audience ? app(signIn) : signIn.userName || signIn.userEmail || signIn.userId || "Not signed in yet";
+const what = (signIn: SignInAccess) => signIn.audience ?? app(signIn);
 
 export default function AccessPage() {
   const [text, setText] = useState("");
@@ -19,7 +21,7 @@ export default function AccessPage() {
   const q = useDebounced(text.trim());
   const { id } = useSearch({ from: "/authenticated/activity/access" });
   const navigate = useNavigate();
-  const query = useQuery({ queryKey: ["activity", "access", q, page], queryFn: ({ signal }) => api.accessBySignIn(q, page, signal), refetchInterval: 15_000, placeholderData: keepPreviousData });
+  const query = useQuery({ queryKey: ["activity", "access", q, page], queryFn: ({ signal }) => api.accessBySignIn({ q, page }, signal), refetchInterval: 15_000, placeholderData: keepPreviousData });
   const { data } = query;
   const current = data?.signIns.find((signIn) => signIn.id === id) ?? data?.signIns[0];
   return <div className="flex flex-col gap-5">
@@ -33,7 +35,7 @@ export default function AccessPage() {
         <ul aria-busy={query.isFetching}>{data?.signIns.map((signIn) => <li key={signIn.id} className="border-b border-line">
           <button type="button" aria-pressed={signIn === current} onClick={() => void navigate({ to: "/activity/access", search: { id: signIn.id }, replace: true })} className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-surface-2 aria-pressed:bg-field">
             <Seal id={signIn.clientId} name={app(signIn)} size={36} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{person(signIn)}</span><span className="block truncate text-sm text-ink-muted">{app(signIn)}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{who(signIn)}</span><span className="block truncate text-sm text-ink-muted">{what(signIn)}</span></span>
             {signIn.startedAt && <span className="text-sm whitespace-nowrap text-ink-muted">{timeAgo(new Date(signIn.startedAt).getTime())}</span>}
           </button>
         </li>)}</ul>
@@ -50,7 +52,7 @@ function detail(step: AccessStep): string {
     case "session": return step.device ?? "";
     case "codes": return step.status === "consumed" ? "Exchanged once" : "";
     case "id-token": return "Signed, so it can’t be recalled";
-    case "tokens": return step.audience === "userinfo" ? "For UserInfo" : step.audience ? `For ${step.audience}` : "";
+    case "tokens": return [step.audience === "userinfo" ? "For UserInfo" : step.audience && `For ${step.audience}`, step.live && step.live > 1 && `The newest of ${step.live} live tokens`].filter(Boolean).join(" · ");
     case "refresh": return step.renewed ? `Renewed ${step.renewed} ${step.renewed === 1 ? "time" : "times"}` : "";
     default: return "";
   }
@@ -79,11 +81,12 @@ function Steps({ signIn, linked }: { signIn: SignInAccess; linked: boolean }) {
   const elsewhere = ends?.filter((record) => !signIn.steps.some((step) => step.id === record.id)) ?? [];
   const here = ends?.filter((record) => !elsewhere.includes(record)) ?? [];
   const error = revoke.error ?? preview.error;
+  const client = <Link to="/clients/$clientId" params={{ clientId: signIn.clientId }} className="hover:underline">{app(signIn)}</Link>;
   return <section aria-labelledby="steps-title" className="min-w-0">
     <h2 ref={title} id="steps-title" className="mb-1 scroll-mt-20 text-xl font-bold tracking-tight [overflow-wrap:anywhere]">
-      {signIn.userId ? <Link to="/users/$userId" params={{ userId: signIn.userId }} className="hover:underline">{person(signIn)}</Link> : person(signIn)}
+      {signIn.userId ? <Link to="/users/$userId" params={{ userId: signIn.userId }} className="hover:underline">{who(signIn)}</Link> : signIn.audience ? client : who(signIn)}
       <span className="font-normal text-ink-muted"> to </span>
-      <Link to="/clients/$clientId" params={{ clientId: signIn.clientId }} className="hover:underline">{app(signIn)}</Link>
+      {signIn.audience ?? client}
     </h2>
     <ol>{signIn.steps.map((step, i) => {
       const live = step.status === "active", ended = doomed.has(step.id);
@@ -116,6 +119,7 @@ function Steps({ signIn, linked }: { signIn: SignInAccess; linked: boolean }) {
             <p>{app(signIn)} still has a refresh token, so it can get a new access token at any time.</p>
             <button type="button" className="btn btn-secondary btn-sm" disabled={revoke.isPending} onClick={() => setChosen(renewedBy)}>End the refresh token instead</button>
           </div>}
+          {signIn.audience && <p>{app(signIn)} can get another one with its own credentials. To stop that, change <Link to="/clients/$clientId" params={{ clientId: signIn.clientId }} search={{ tab: "permissions" }} className="link">its permissions</Link>.</p>}
           {chosen.kind !== "consents" && !renewedBy && signIn.steps.some((step) => step.kind === "consents" && step.status === "active") && <p className="text-ink-muted">The consent stays, so a new sign-in can bring access back.</p>}
         </>}
       </div>
