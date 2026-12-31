@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { api, ApiError, type User } from "./lib/api";
-import { auditParams, retentionText, type AuditEntry } from "./lib/audit";
+import { auditParams, localDay, retentionText, type AuditEntry } from "./lib/audit";
 import { router } from "./router";
 
 vi.mock("./context/ConfigContext", () => ({ useConfig: () => ({ ui: { appName: "Test App", defaultTheme: "auto" }, version: "1", startedAtMs: 0 }) }));
@@ -20,10 +20,11 @@ const entries: AuditEntry[] = [
   { id: "1", at: "2026-12-01T10:00:00Z", action: "future.action", result: "success", actor: { kind: "system", name: "Server" }, target: { kind: "signing_key", id: "key-1" } },
 ];
 const noFilters = { q: "", action: "", result: "", from: "", to: "" };
-function setup(user = admin) {
+function setup(user = admin, search = "") {
   vi.spyOn(api, "session").mockResolvedValue({ user, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
-  const testRouter = createRouter({ routeTree: router.routeTree, history: createMemoryHistory({ initialEntries: ["/audit"] }) });
+  const testRouter = createRouter({ routeTree: router.routeTree, history: createMemoryHistory({ initialEntries: ["/audit" + search] }) });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider><AuthProvider><RouterProvider router={testRouter} /></AuthProvider></ToastProvider></QueryClientProvider>);
+  return testRouter;
 }
 beforeEach(() => {
   vi.spyOn(api, "auditLog").mockImplementation(async (_filters, page) => ({ entries, total: 30, page, pageSize: 25, retentionHours: 8760 }));
@@ -67,6 +68,19 @@ describe("audit log", () => {
     await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     expect(exportLog).toHaveBeenCalledWith(expect.objectContaining(filters), "csv");
     expect(await screen.findByText("Choose a shorter period.")).toBeInTheDocument();
+  });
+  it("takes its filters from the address, to the minute when it says so", async () => {
+    const from = "2026-12-30T13:00:00Z";
+    const { history } = setup(admin, `?action=user.sign_in&result=failure&from=${from}&to=tomorrow`);
+    await waitFor(() => expect(api.auditLog).toHaveBeenLastCalledWith({ ...noFilters, action: "user.sign_in", result: "failure", from }, 1, expect.any(AbortSignal)));
+    expect(await screen.findByLabelText("Action")).toHaveValue("user.sign_in");
+    const field = screen.getByLabelText(/^From \d/); // it adds the time of day
+    expect(field).toHaveValue(localDay(from));
+    expect(auditParams({ ...noFilters, from }).get("from")).toBe("2026-12-30T13:00:00.000Z");
+    fireEvent.change(field, { target: { value: "2026-12-29" } });
+    expect(screen.getByLabelText("From")).toHaveValue("2026-12-29");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(history.location.search).toBe("?action=user.sign_in&result=failure&from=2026-12-29"));
   });
   it("includes the whole of both chosen days", () => {
     const params = auditParams({ ...noFilters, from: "2026-12-30", to: "2026-12-31" });

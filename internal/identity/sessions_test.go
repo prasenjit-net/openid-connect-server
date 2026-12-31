@@ -129,6 +129,94 @@ func TestSessionOwnershipProjectionRotationAndExpiry(t *testing.T) {
 		return nil
 	})
 }
+
+// People see that an administrator ended their session, but not which one.
+func TestSessionActivityNamesWhoEndedASession(t *testing.T) {
+	s, store, admin := sessionTestStore(t)
+	now := time.Now().UTC()
+	open := []string{"current", "by-admin", "by-self", "by-other", "by-store", "by-deleted", "expired"}
+	err := store.Write(t.Context(), func(tx Tx) error {
+		for _, id := range []string{"tomas", "amara"} {
+			if err := tx.SaveUser(User{Profile: Profile{ID: id, Name: strings.ToUpper(id), Email: id + "@example.com", Role: "user", Active: true}}); err != nil {
+				return err
+			}
+		}
+		for _, id := range []string{"till", "wiki"} {
+			tx.SaveClient(ClientRecord{ID: id, UpdatedAt: now})
+		}
+		for _, id := range open {
+			tx.SaveSession(Session{ID: id, Hash: id + "-hash", UserID: "tomas", CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+			tx.SaveAppSession(AppSession{ID: id + "-app", OPSessionID: id, UserID: "tomas", ClientID: "till", CreatedAt: now})
+		}
+		tx.SaveAppSession(AppSession{ID: "consented", OPSessionID: "current", UserID: "tomas", ClientID: "wiki", CreatedAt: now})
+		tx.SaveConsent(Consent{UserID: "tomas", ClientID: "wiki", PolicyRevision: now.UnixNano(), GrantedAt: now})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndSessions(t.Context(), admin.Session.Hash, "op-sessions", "by-admin", true, SessionLogoutRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndSessions(t.Context(), "current-hash", "op-sessions", "by-self", false, SessionLogoutRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeActivity(t.Context(), admin.Session.Hash, "consents", activityID("consents", consentID("tomas", "wiki"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Write(t.Context(), func(tx Tx) error {
+		tx.EndSession("by-other", "amara", "account_switch", now)
+		tx.EndSession("by-store", "user", "sign_out", now)
+		tx.EndSession("by-deleted", "gone", "admin_logout", now)
+		tx.EndSession("expired", "system", "expired", now)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string][2]string{ // what an administrator sees, and what Tomas sees
+		"current":    {},
+		"consented":  {"user " + admin.User.ID + " Admin", "administrator  "},
+		"by-admin":   {"user " + admin.User.ID + " Admin", "administrator  "},
+		"by-self":    {"self  ", "self  "},
+		"by-other":   {"user amara AMARA", ""},
+		"by-store":   {"self  ", "self  "},
+		"by-deleted": {"user  ", "administrator  "},
+		"expired":    {"server  ", "server  "},
+	}
+	for view, hash := range []string{admin.Session.Hash, "current-hash"} {
+		for _, kind := range []string{"op-sessions", "app-sessions", "logout-events"} {
+			seen := 0
+			for page := 1; page <= 2; page++ {
+				list, err := s.SessionActivity(t.Context(), hash, kind, view == 0, ActivityOptions{Page: page, Query: "tomas"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if page > 1 && list.Page != page {
+					break
+				}
+				for _, record := range list.Records {
+					seen++
+					id := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(record.ID, "op-"), "-unsupported"), "-app")
+					got := ""
+					if by := record.EndedBy; by != nil {
+						got = by.Kind + " " + by.ID + " " + by.Name
+					}
+					if got != want[id][view] {
+						t.Errorf("%s %s, seen by administrator=%v: ended by %q, want %q", kind, record.ID, view == 0, got, want[id][view])
+					}
+				}
+				if raw, _ := json.Marshal(list); view == 1 && strings.Contains(string(raw), admin.User.ID) {
+					t.Errorf("%s tells a user which administrator it was", kind)
+				}
+			}
+			if minimum := len(open); seen < minimum {
+				t.Errorf("%s has %d records, want at least %d", kind, seen, minimum)
+			}
+		}
+	}
+}
+
 func TestSecurityDeletionQueuesBeforeRemovingClient(t *testing.T) {
 	_, store, login := sessionTestStore(t)
 	_ = store.Write(t.Context(), func(tx Tx) error {

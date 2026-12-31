@@ -8,6 +8,7 @@ import { useToast } from "../context/ToastContext";
 import { useDebounced } from "../hooks/useDebounced";
 import { activityDate, countKinds, stepLabels, timeLeft, type AccessStep, type ActivityKind, type SignInAccess } from "../lib/activity";
 import { api } from "../lib/api";
+import { browserName } from "../lib/browser";
 import { timeAgo } from "../lib/format";
 
 const app = (signIn: SignInAccess) => signIn.clientName || signIn.clientId;
@@ -49,7 +50,7 @@ export default function AccessPage() {
 function detail(step: AccessStep): string {
   switch (step.kind) {
     case "consents": return step.scopes.join(", ");
-    case "session": return step.device ?? "";
+    case "session": return browserName(step.device);
     case "codes": return step.status === "consumed" ? "Exchanged once" : "";
     case "id-token": return "Signed, so it can’t be recalled";
     case "tokens": return [step.audience === "userinfo" ? "For UserInfo" : step.audience && `For ${step.audience}`, step.live && step.live > 1 && `The newest of ${step.live} live tokens`].filter(Boolean).join(" · ");

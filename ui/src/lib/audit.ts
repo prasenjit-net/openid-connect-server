@@ -31,10 +31,11 @@ export interface AuditEntry {
   actor: AuditParty; target: AuditParty; detail?: string; address?: string; requestId?: string;
 }
 export interface AuditList { entries: AuditEntry[]; total: number; page: number; pageSize: number; retentionHours: number; }
-/** Dates are inclusive calendar days in the browser's time zone. */
+/** Dates are inclusive calendar days in the browser's time zone, or exact times. */
 export interface AuditFilters { q: string; action: string; result: string; from: string; to: string; }
 
 function localMidnight(day: string, offsetDays = 0): string {
+  if (day.includes("T")) return new Date(day).toISOString();
   const [year, month, date] = day.split("-").map(Number);
   return new Date(year, month - 1, date + offsetDays).toISOString();
 }
@@ -47,6 +48,17 @@ export function auditParams(filters: AuditFilters): URLSearchParams {
   if (filters.from) params.set("from", localMidnight(filters.from));
   if (filters.to) params.set("to", localMidnight(filters.to, 1));
   return params;
+}
+
+/** What a date field shows for a day or an exact time. */
+export function localDay(value: string): string {
+  if (!value.includes("T")) return value;
+  const date = new Date(value);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+}
+/** The time of day, if the value is an exact time. */
+export function localTime(value: string): string {
+  return value.includes("T") ? new Date(value).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
 }
 
 export function retentionText(hours: number): string {

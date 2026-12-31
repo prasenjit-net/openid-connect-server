@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { api, ApiError } from "../lib/api";
 import { activityLabels, countKinds, type ActivityKind, type ActivityRecord } from "../lib/activity";
 import ActivityTable from "../components/ActivityTable";
 import { useToast } from "../context/ToastContext";
+import { useFilterDraft } from "../hooks/useFilterDraft";
+import { toSearch } from "../lib/filters";
 
 const consequences: Record<ActivityKind, string> = {
     refresh: "This ends the app's offline access: the refresh token, however often it was renewed, and all access tokens it got.",
@@ -14,8 +16,11 @@ const consequences: Record<ActivityKind, string> = {
     consents: "This revokes consent, pending requests, authorization codes, and access tokens for this user and client. A future sign-in requires consent again.",
 };
 export default function ActivityPage({ kind }: { kind: ActivityKind }) {
-    const [draft, setDraft] = useState({ q: "", status: "", grantType: "", audience: "" });
-    const [filters, setFilters] = useState({ q: "", status: "", grantType: "", audience: "", page: 1 });
+    const { q = "", status = "", grantType = "", audience = "", page = 1 } = useSearch({ strict: false });
+    const inUse = { q, status, grantType, audience }; const filters = { ...inUse, page };
+    const [draft, setDraft] = useFilterDraft(inUse);
+    const navigate = useNavigate();
+    const show = (next: typeof filters) => void navigate({ to: `/activity/${kind}`, search: toSearch(next), resetScroll: false });
     const [selected, setSelected] = useState<ActivityRecord | null>(null);
     const confirmation = useRef<HTMLElement>(null);
     useEffect(() => { if (selected) confirmation.current?.focus(); }, [selected]);
@@ -39,7 +44,7 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
         <p className="text-sm text-ink-muted">Monitor retained {activityLabels[kind].toLowerCase()}. Refreshes every 15 seconds. Expired records are periodically removed; for a lasting record of security events, see the <Link to="/audit" className="text-accent hover:underline">audit log</Link>.</p>
         {kind === "tokens" && <p className="text-sm text-ink-muted">Access tokens can be revoked. Signed ID tokens cannot be recalled; their expiry is shown in record details when available.</p>}
         <section className="card">
-            <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setFilters({ ...draft, page: 1 }); }}>
+            <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); show({ ...draft, page: 1 }); }}>
                 <label className="flex min-w-48 flex-1 flex-col gap-1.5 text-sm font-medium">Search activity<input type="search" className="input" placeholder="Client, user, email, or record ID" maxLength={254} value={draft.q} onChange={e => setDraft({ ...draft, q: e.target.value })} /></label>
                 <label className="flex flex-col gap-1.5 text-sm font-medium">Status<select className="input" value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })}><option value="">All statuses</option>{["active", "revoked", "expired", ...(kind === "transactions" ? ["completed", "refused"] : kind === "codes" ? ["consumed"] : [])].map(s => <option key={s} value={s}>{s}</option>)}</select></label>
                 {(kind === "tokens" || kind === "refresh") && <><label className="flex flex-col gap-1.5 text-sm font-medium">Grant type<select className="input" value={draft.grantType} onChange={e => setDraft({ ...draft, grantType: e.target.value })}><option value="">All grants</option>{["authorization_code", "client_credentials", "password", "refresh_token"].map(g => <option key={g}>{g}</option>)}</select></label><label className="flex min-w-48 flex-col gap-1.5 text-sm font-medium">Audience<input className="input" value={draft.audience} maxLength={2048} placeholder="Exact resource audience" onChange={e => setDraft({ ...draft, audience: e.target.value })} /></label></>}
@@ -49,7 +54,7 @@ export default function ActivityPage({ kind }: { kind: ActivityKind }) {
             {query.isPending && <p role="status">Loading activity…</p>}
             {query.error && <p role="alert" className="mb-4 text-err">{query.error.message}</p>}
             {result && <><ActivityTable records={result.records} busy={query.isFetching || revoke.isPending} onRevoke={record => { revoke.reset(); setSelected(record); }} />
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted"><span>{result.total} records · Page {result.page} of {pages} · 10 per page</span><div className="flex gap-2"><button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page <= 1} onClick={() => setFilters({ ...filters, page: result.page - 1 })}>Previous</button><button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page >= pages} onClick={() => setFilters({ ...filters, page: result.page + 1 })}>Next</button></div></div>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted"><span>{result.total} records · Page {result.page} of {pages} · 10 per page</span><div className="flex gap-2"><button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page <= 1} onClick={() => show({ ...filters, page: result.page - 1 })}>Previous</button><button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page >= pages} onClick={() => show({ ...filters, page: result.page + 1 })}>Next</button></div></div>
             </>}
         </section>
         {selected && <section ref={confirmation} tabIndex={-1} role="dialog" aria-modal="false" aria-labelledby="revoke-title" className="card border border-err">

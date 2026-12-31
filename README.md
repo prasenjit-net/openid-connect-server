@@ -682,9 +682,9 @@ Postman collections that exercise each flow against a running server are in [scr
 
 ### Administrative activity monitoring
 
-In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. **Sign-ins** (`/activity/access`) joins the same records into one line per sign-in, from consent and session to code and tokens. The tokens that a service gets with its own credentials share one line for each API. Choosing a step to revoke first shows everything that would end, including tokens from the person's other sign-ins to the app. The server works this out by making the change and rolling it back, so the preview always matches the revocation. If a refresh token stays that can replace the access token you are ending, the page says so and offers to end the refresh token instead.
+In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. The filters and the page number are in the address, here, on the session pages, and in the audit log, so a link or bookmark opens the same list and Back returns to the previous one. **Sign-ins** (`/activity/access`) joins the same records into one line per sign-in, from consent and session to code and tokens. The tokens that a service gets with its own credentials share one line for each API. Choosing a step to revoke first shows everything that would end, including tokens from the person's other sign-ins to the app. The server works this out by making the change and rolling it back, so the preview always matches the revocation. If a refresh token stays that can replace the access token you are ending, the page says so and offers to end the refresh token instead.
 
-The Overview shows successful and refused sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins of people, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and sign-out notices that failed in the last 24 hours. Regular users receive a personal dashboard and cannot see or request administrative activity.
+The Overview shows successful and failed sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins of people, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and sign-out notices that failed in the last 24 hours. Each count opens the records it counts. Regular users receive a personal dashboard and cannot see or request administrative activity.
 
 Monitoring endpoints use the existing admin browser session boundary:
 
@@ -958,9 +958,12 @@ request may sign the app in again.
 Administrators have **Provider sessions**, **Known app sessions**, and **Logout
 events** under Activity, plus links from user/client details. They can end another
 user's selected/all sessions and retry failed back-channel notifications within
-the retry window. The tables show provider lifecycle separately from delivery
-status, including pending, acknowledged, failed, unconfirmed, and unsupported.
-Details include the last 50 delivery attempts. Last seen means provider-observed
+the retry window. The tables show provider lifecycle separately from how telling
+each app went: confirmed, still trying, failed, asked through the browser without a
+confirmation, or impossible because the app has no logout address. They also show
+which browser it was and who ended a session. People see that an administrator ended
+theirs, but not which one. Details include the full browser text and the last 50
+delivery attempts. Last seen means provider-observed
 activity; app-only logout and app traffic are not observable here.
 
 Ordinary logout invalidates session-bound online tokens and pending authorization

@@ -223,6 +223,11 @@ func checkSignInAccess(t *testing.T, store Store) {
 	}
 	entries := 0
 	if err := store.Read(ctx, func(tx ReadTx) error {
+		for _, d := range tx.ListLogoutDeliveries() {
+			if d.UserID == "access-user" && d.Actor != "access-admin" {
+				t.Errorf("app session %s ended by %q, but the administrator revoked its consent", d.AppSessionID, d.Actor)
+			}
+		}
 		var err error
 		entries, err = tx.CountAuditEntries(AuditFilter{Query: "access-admin"})
 		return err
