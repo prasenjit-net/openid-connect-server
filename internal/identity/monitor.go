@@ -458,6 +458,12 @@ func (s *Service) revokeActivity(ctx context.Context, tx Tx, hash, kind, id stri
 	case "consents":
 		for _, r := range tx.ListConsents() {
 			if activityID(kind, r.ID) == id {
+				// Otherwise SaveConsent ends these, as if the person had done it.
+				for _, a := range tx.ListAppSessions() {
+					if a.UserID == r.UserID && a.ClientID == r.ClientID {
+						tx.EndAppSession(a.ID, p.User.ID, "access_revoked", now)
+					}
+				}
 				r.Revoked = true
 				tx.SaveConsent(r)
 				for _, t := range tx.ListAuthzTransactions() {

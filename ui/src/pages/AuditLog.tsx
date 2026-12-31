@@ -1,13 +1,13 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import Badge from "../components/Badge";
 import { useToast } from "../context/ToastContext";
+import { useFilterDraft } from "../hooks/useFilterDraft";
 import { activityDate } from "../lib/activity";
 import { api } from "../lib/api";
-import { auditActionLabels, retentionText, type AuditEntry, type AuditFilters, type AuditParty } from "../lib/audit";
+import { auditActionLabels, localDay, localTime, retentionText, type AuditEntry, type AuditFilters, type AuditParty } from "../lib/audit";
+import { toSearch } from "../lib/filters";
 
-const noFilters: AuditFilters = { q: "", action: "", result: "", from: "", to: "" };
 const columns = [["Time", "w-[19%]"], ["Event", "w-[27%]"], ["Actor", "w-[19%]"], ["Target", "w-[19%]"], ["IP address", "w-[16%]"]];
 const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
 
@@ -41,12 +41,15 @@ function Row({ entry }: { entry: AuditEntry }) {
 }
 
 export default function AuditLogPage() {
-  const [draft, setDraft] = useState(noFilters);
-  const [filters, setFilters] = useState({ ...noFilters, page: 1 });
+  const { q = "", action = "", result: outcome = "", from = "", to = "", page = 1 } = useSearch({ from: "/authenticated/audit" });
+  const filters: AuditFilters = { q, action, result: outcome, from, to };
+  const [draft, setDraft] = useFilterDraft(filters);
+  const navigate = useNavigate();
+  const show = (next: AuditFilters, page: number) => void navigate({ to: "/audit", search: toSearch({ ...next, page }), resetScroll: false });
   const { push } = useToast();
   const query = useQuery({
-    queryKey: ["audit", filters],
-    queryFn: ({ signal }) => api.auditLog(filters, filters.page, signal),
+    queryKey: ["audit", filters, page],
+    queryFn: ({ signal }) => api.auditLog(filters, page, signal),
     placeholderData: keepPreviousData,
   });
   const exporting = useMutation({
@@ -76,12 +79,12 @@ export default function AuditLogPage() {
         </div>
       </div>
       <section className="card">
-        <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); setFilters({ ...draft, page: 1 }); }}>
+        <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); show(draft, 1); }}>
           <label className={`${labelClass} min-w-48 flex-1`}>Search audit log<input type="search" className="input" placeholder="User, client, IP address, or request ID" maxLength={254} value={draft.q} onChange={change("q")} /></label>
           <label className={labelClass}>Action<select className="input" value={draft.action} onChange={change("action")}><option value="">All actions</option>{Object.entries(auditActionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label className={labelClass}>Result<select className="input" value={draft.result} onChange={change("result")}><option value="">All results</option><option value="success">Success</option><option value="failure">Failed</option></select></label>
-          <label className={labelClass}>From<input type="date" className="input" max={draft.to || undefined} value={draft.from} onChange={change("from")} /></label>
-          <label className={labelClass}>To<input type="date" className="input" min={draft.from || undefined} value={draft.to} onChange={change("to")} /></label>
+          <label className={labelClass}>From {localTime(draft.from)}<input type="date" className="input" max={localDay(draft.to) || undefined} value={localDay(draft.from)} onChange={change("from")} /></label>
+          <label className={labelClass}>To {localTime(draft.to)}<input type="date" className="input" min={localDay(draft.from) || undefined} value={localDay(draft.to)} onChange={change("to")} /></label>
           <button type="submit" className="btn btn-primary" disabled={query.isFetching}>Search</button>
           <button type="button" className="btn btn-secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh</button>
         </form>
@@ -100,8 +103,8 @@ export default function AuditLogPage() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
             <span>{result.total} {result.total === 1 ? "entry" : "entries"} · Page {result.page} of {pages}</span>
             <div className="flex gap-2">
-              <button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page <= 1} onClick={() => setFilters({ ...filters, page: result.page - 1 })}>Previous</button>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page >= pages} onClick={() => setFilters({ ...filters, page: result.page + 1 })}>Next</button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page <= 1} onClick={() => show(filters, result.page - 1)}>Previous</button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching || result.page >= pages} onClick={() => show(filters, result.page + 1)}>Next</button>
             </div>
           </div>
         </>}

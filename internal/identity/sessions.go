@@ -257,18 +257,62 @@ type SessionActivity struct {
 	ExpiresAt        time.Time       `json:"expiresAt"`
 	EndedAt          time.Time       `json:"endedAt"`
 	Reason           string          `json:"reason,omitempty"`
-	Actor            string          `json:"actor,omitempty"`
+	EndedBy          *SessionEnder   `json:"endedBy,omitempty"`
 	Channel          string          `json:"channel,omitempty"`
 	Attempts         int             `json:"attempts,omitempty"`
 	HTTPStatus       int             `json:"httpStatus,omitempty"`
 	AppCount         int             `json:"appCount"`
 	DeliveryStatuses []string        `json:"deliveryStatuses"`
 }
+
+// SessionEnder is who ended a session. Its kind is "self" for the person signed
+// in, "server", "user" for someone else, or "administrator" when the reader may
+// not know which one. Another user who was deleted has no ID or name.
+type SessionEnder struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name,omitempty"`
+}
 type SessionActivityList struct {
 	Records  []SessionActivity `json:"records"`
 	Total    int               `json:"total"`
 	Page     int               `json:"page"`
 	PageSize int               `json:"pageSize"`
+}
+
+// sessionEnders gives the actor that ended each session and app session, which
+// the server notes on their logout records.
+func sessionEnders(tx ReadTx) map[string]string {
+	actors := map[string]string{}
+	for _, d := range tx.ListLogoutDeliveries() {
+		id := d.AppSessionID
+		if id == "" {
+			id = d.OPSessionID
+		}
+		actors[id] = d.Actor
+	}
+	return actors
+}
+
+// endedBy describes the actor that ended a session of userID.
+func endedBy(tx ReadTx, actor, reason, userID string, admin bool) *SessionEnder {
+	switch {
+	case actor == "":
+		return nil
+	case actor == "security" || actor == "system":
+		return &SessionEnder{Kind: "server"}
+	case actor == "user" || actor == userID:
+		return &SessionEnder{Kind: "self"}
+	case !admin && reason == "account_switch": // someone else, who is no administrator
+		return nil
+	case !admin:
+		return &SessionEnder{Kind: "administrator"}
+	}
+	ender := &SessionEnder{Kind: "user"}
+	if u, err := tx.User(actor); err == nil {
+		ender.ID, ender.Name = u.ID, u.Name
+	}
+	return ender
 }
 
 func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin bool, opts ActivityOptions) (SessionActivityList, error) {
@@ -283,6 +327,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 		}
 		rows := []SessionActivity{}
 		now := s.now()
+		enders := sessionEnders(tx)
 		add := func(r SessionActivity) {
 			if !admin && r.UserID != p.User.ID {
 				return
@@ -315,7 +360,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				if v.EndReason == "expired" || (v.EndedAt.IsZero() && !now.Before(v.ExpiresAt)) {
 					status = "expired"
 				}
-				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason}
+				r := SessionActivity{ID: v.ID, Kind: kind, UserID: v.UserID, OPSessionID: v.ID, Status: status, Device: v.Device, CreatedAt: v.CreatedAt, LastSeenAt: v.LastSeenAt, ExpiresAt: v.ExpiresAt, EndedAt: v.EndedAt, Reason: v.EndReason, EndedBy: endedBy(tx, enders[v.ID], v.EndReason, v.UserID, admin)}
 				for _, a := range tx.ListAppSessions() {
 					if a.OPSessionID == v.ID {
 						r.AppCount++
@@ -331,7 +376,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 				} else if !SessionActive(tx, a.OPSessionID, now) {
 					status = "expired"
 				}
-				r := SessionActivity{ID: a.ID, Kind: kind, UserID: a.UserID, ClientID: a.ClientID, OPSessionID: a.OPSessionID, Status: status, CreatedAt: a.CreatedAt, LastSeenAt: a.LastSeenAt, EndedAt: a.EndedAt, Reason: a.EndReason}
+				r := SessionActivity{ID: a.ID, Kind: kind, UserID: a.UserID, ClientID: a.ClientID, OPSessionID: a.OPSessionID, Status: status, CreatedAt: a.CreatedAt, LastSeenAt: a.LastSeenAt, EndedAt: a.EndedAt, Reason: a.EndReason, EndedBy: endedBy(tx, enders[a.ID], a.EndReason, a.UserID, admin)}
 				if op, e := SessionByID(tx, a.OPSessionID); e == nil {
 					r.ExpiresAt = op.ExpiresAt
 				}
@@ -345,7 +390,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 			}
 		case "logout-events":
 			for _, d := range tx.ListLogoutDeliveries() {
-				r := SessionActivity{ID: d.ID, Kind: kind, UserID: d.UserID, ClientID: d.ClientID, OPSessionID: d.OPSessionID, Status: d.Status, CreatedAt: d.CreatedAt, LastSeenAt: d.UpdatedAt, Reason: d.Reason, Actor: d.Actor, Channel: d.Channel, Attempts: d.Attempts}
+				r := SessionActivity{ID: d.ID, Kind: kind, UserID: d.UserID, ClientID: d.ClientID, OPSessionID: d.OPSessionID, Status: d.Status, CreatedAt: d.CreatedAt, LastSeenAt: d.UpdatedAt, Reason: d.Reason, EndedBy: endedBy(tx, d.Actor, d.Reason, d.UserID, admin), Channel: d.Channel, Attempts: d.Attempts}
 				if admin {
 					r.HTTPStatus = d.HTTPStatus
 					r.ErrorCode = d.ErrorCode

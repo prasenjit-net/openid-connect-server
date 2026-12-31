@@ -40,6 +40,11 @@ describe("dynamic registration administration", () => {
   await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirm revocation" }));
   await waitFor(() => expect(revoke).toHaveBeenCalledWith(invitation.id));
  });
+ it("takes the search and page from the address", async () => {
+  setup("/activity/initial-access-tokens?q=42&page=2");
+  expect(await screen.findByLabelText("Search tokens")).toHaveValue("42");
+  expect(vi.mocked(api.registrationTokens).mock.calls).toEqual([["42", 2]]);
+ });
  it("shows newly issued tokens once without retaining them in the query cache", async () => {
   const issue = vi.spyOn(api, "issueRegistrationToken").mockResolvedValue({ credential: invitation, token: "iat_one-time-secret" });
   const cache = setup("/clients");

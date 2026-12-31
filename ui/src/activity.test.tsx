@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./context/AuthContext";
@@ -19,7 +19,7 @@ const overview: ActivityOverview = { generatedAt: "2026-09-16T12:00:00Z", protoc
 const step = (kind: AccessStep["kind"], id: string, more: Partial<AccessStep> = {}): AccessStep => ({ ...record, kind, id, canRevoke: false, ...more });
 const signIn: SignInAccess = {
  id: "sign-in-1", clientId: "portal", clientName: "Portal", userId: "alice", userName: "Alice", startedAt: "2026-09-16T12:00:00Z",
- steps: [step("consents", "c1", { canRevoke: true, expiresAt: null }), step("session", "s1", { device: "Firefox on Windows" }), step("transactions", "r1", { status: "completed" }), step("id-token", "t1-id"), step("tokens", "t1", { canRevoke: true, audience: "userinfo" }), step("refresh", "f1", { canRevoke: true, renewed: 2 })],
+ steps: [step("consents", "c1", { canRevoke: true, expiresAt: null }), step("session", "s1", { device: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0" }), step("transactions", "r1", { status: "completed" }), step("id-token", "t1-id"), step("tokens", "t1", { canRevoke: true, audience: "userinfo" }), step("refresh", "f1", { canRevoke: true, renewed: 2 })],
 };
 function setup(path: string) {
  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -52,14 +52,39 @@ describe("admin activity monitoring", () => {
   setup("/");
   expect(await screen.findByText("5 users")).toBeInTheDocument();
   expect(screen.getByText("3 clients")).toBeInTheDocument();
-  expect(await screen.findByRole("img", { name: /1200 succeeded and 3 were refused. Most refusals, 3, came in the hour from/ })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "1,200 sign-ins in 24 hours" })).toHaveAttribute("href", "/audit");
+  expect(await screen.findByRole("img", { name: /1200 succeeded and 3 failed. Most failures, 3, came in the hour from/ })).toBeInTheDocument();
+  // Each count opens the records that it counts.
+  const from = encodeURIComponent("2026-09-15T13:00:00Z");
+  expect(screen.getByRole("link", { name: "1,200 sign-ins in 24 hours" })).toHaveAttribute("href", `/audit?action=user.sign_in&result=success&from=${from}`);
+  expect(screen.getByRole("link", { name: "3 failed" })).toHaveAttribute("href", `/audit?action=user.sign_in&result=failure&from=${from}`);
+  expect(screen.getByRole("link", { name: /open sessions/ })).toHaveAttribute("href", "/activity/op-sessions?status=active");
   expect(await screen.findByRole("link", { name: /Alice Portal/ })).toHaveAttribute("href", "/activity/access?id=sign-in-1");
   expect(vi.mocked(api.accessBySignIn).mock.calls[0][0]).toEqual({ subject: "user" }); // no services
   expect(screen.getByText("Nothing right now.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("link", { name: /8 live access tokens/ }));
-  expect(await screen.findByLabelText("Search activity")).toBeInTheDocument();
-  expect(api.activity).toHaveBeenCalledWith("tokens", { q: "", status: "", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal));
+  expect(await screen.findByLabelText("Status")).toHaveValue("active");
+  expect(api.activity).toHaveBeenCalledWith("tokens", { q: "", status: "active", grantType: "", audience: "", page: 1 }, expect.any(AbortSignal));
+ });
+ it("keeps the filters of a list in the address, so that Back and shared links show the same records", async () => {
+  const { testRouter: { history } } = setup("/activity/tokens?q=42&grantType=client_credentials&page=2");
+  const asked = (filters: object) => waitFor(() => expect(api.activity).toHaveBeenLastCalledWith("tokens", { q: "", status: "", grantType: "", audience: "", page: 1, ...filters }, expect.any(AbortSignal)));
+  await asked({ q: "42", grantType: "client_credentials", page: 2 });
+  const search = await screen.findByLabelText("Search activity");
+  expect(search).toHaveValue("42");
+  expect(screen.getByLabelText("Grant type")).toHaveValue("client_credentials");
+  await userEvent.clear(search);
+  await userEvent.type(search, "Alice");
+  await userEvent.click(await screen.findByRole("button", { name: "Previous" })); // pages do not send the form
+  await asked({ q: "42", grantType: "client_credentials" });
+  expect(search).toHaveValue("Alice");
+  await userEvent.type(search, "{Enter}");
+  await asked({ q: "Alice", grantType: "client_credentials" });
+  expect(history.location.search).toBe("?q=Alice&grantType=client_credentials");
+  act(() => history.back());
+  await waitFor(() => expect(search).toHaveValue("42"));
+  await userEvent.click(screen.getByRole("link", { name: "Access tokens" }));
+  await asked({});
+  expect(search).toHaveValue("");
  });
  it("filters sessions by the address, and starts again from the menu", async () => {
   const sessions = vi.spyOn(api, "sessionActivity").mockResolvedValue({ records: [], total: 0, page: 1, pageSize: 10 });
