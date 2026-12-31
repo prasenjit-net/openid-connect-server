@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -345,7 +344,7 @@ func (s *Service) SessionActivity(ctx context.Context, hash, kind string, admin 
 			if opts.Status != "" && r.Status != opts.Status {
 				return
 			}
-			if opts.Query != "" && !strings.Contains(strings.ToLower(strings.Join([]string{r.ID, r.UserID, r.UserName, r.ClientID, r.ClientName, r.OPSessionID}, " ")), strings.ToLower(opts.Query)) {
+			if !matchesWords(opts.Query, r.ID, r.UserID, r.UserName, r.ClientID, r.ClientName, r.OPSessionID) {
 				return
 			}
 			rows = append(rows, r)

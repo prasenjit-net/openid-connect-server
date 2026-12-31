@@ -119,7 +119,12 @@ const sessionRoute = createRoute({
 // Every activity page is for administrators: the guard is here, once, so a new page cannot miss it.
 const activityRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/activity", component: () => <AdminGuard><Outlet /></AdminGuard> });
 const activityIndexRoute = createRoute({ getParentRoute: () => activityRoute, path: "/", beforeLoad: () => { throw redirect({ to: "/activity/access", replace: true }); } });
-const accessRoute = createRoute({ getParentRoute: () => activityRoute, path: "access", validateSearch: (search: Record<string, unknown>): { id?: string } => ({ id: text(search.id) }), component: AccessPage });
+const accessRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: "access",
+  validateSearch: (search: Record<string, unknown>): { q?: string; page?: number; subject?: string; show?: string; id?: string } => ({ q: text(search.q), page: listSearch(search).page, subject: text(search.subject), show: text(search.show), id: text(search.id) }),
+  component: AccessPage,
+});
 const sessionActivityRoutes = sessionKinds.map((kind) => createRoute({
   getParentRoute: () => activityRoute,
   path: kind,

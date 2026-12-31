@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { api, ApiError, type User } from "./lib/api";
-import { type AccessStep, type ActivityOverview, type ActivityRecord, type RevocationPreview, type SignInAccess } from "./lib/activity";
+import type { Access, ActivityOverview, ActivityRecord, RevocationPreview } from "./lib/activity";
 import { activityPages } from "./lib/pages";
 import { router } from "./router";
 
@@ -16,11 +16,19 @@ const admin: User = { id: "admin", name: "Admin", email: "admin@example.com", ro
 const record: ActivityRecord = { id: "safe-record-id", kind: "tokens", status: "active", clientId: "portal", clientName: "Portal", userId: "alice", userEmail: "alice@example.com", scopes: ["openid", "profile"], createdAt: "2026-09-16T12:00:00Z", expiresAt: "2026-09-16T13:00:00Z", canRevoke: true };
 const counts = { total: 12, active: 8, revoked: 2, expired: 1, completed: 1, refused: 0, consumed: 0 };
 const overview: ActivityOverview = { generatedAt: "2026-09-16T12:00:00Z", protocolEnabled: true, users: 5, clients: 3, counts: { transactions: counts, codes: counts, tokens: counts, consents: counts, refresh: counts }, recent: [record] };
-const step = (kind: AccessStep["kind"], id: string, more: Partial<AccessStep> = {}): AccessStep => ({ ...record, kind, id, canRevoke: false, ...more });
-const signIn: SignInAccess = {
- id: "sign-in-1", clientId: "portal", clientName: "Portal", userId: "alice", userName: "Alice", startedAt: "2026-09-16T12:00:00Z",
- steps: [step("consents", "c1", { canRevoke: true, expiresAt: null }), step("session", "s1", { device: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0" }), step("transactions", "r1", { status: "completed" }), step("id-token", "t1-id"), step("tokens", "t1", { canRevoke: true, audience: "userinfo" }), step("refresh", "f1", { canRevoke: true, renewed: 2 })],
+const revocable = (kind: ActivityRecord["kind"], id: string, more: Partial<ActivityRecord> = {}): ActivityRecord => ({ ...record, kind, id, ...more });
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const access: Access = {
+ id: "access-1", clientId: "portal", clientName: "Portal", userId: "alice", userName: "Alice", userEmail: "alice@example.com", active: true, lastAt: "2026-09-16T12:00:00Z",
+ approval: revocable("consents", "c1", { expiresAt: null }),
+ session: { id: "s1", device: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0", startedAt: "2026-09-16T12:00:00Z", expiresAt: inDays(0.3) }, sessions: 2,
+ refresh: [revocable("refresh", "f1", { absoluteExpiry: inDays(20), idleExpiry: inDays(7), renewed: 2, renewedAt: "2026-09-16T12:30:00Z" })],
+ tokens: 3, token: revocable("tokens", "t1", { expiresAt: inDays(0.001) }),
 };
+const ended: Access = { ...access, active: false, sessions: 0, session: { ...access.session!, endedAt: "2026-09-16T15:00:00Z", reason: "access_revoked", endedBy: { kind: "user", id: "ines", name: "Ines" } }, approval: { ...access.approval!, status: "revoked" }, refresh: [], tokens: 0, token: undefined };
+const listOf = (...access: Access[]) => ({ access, total: access.length, page: 1, pageSize: 10, refreshEnabled: true });
+/** The details of the chosen access, as "label: text". */
+const facts = () => screen.getAllByRole("term").map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
 function setup(path: string) {
  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
  const testRouter = createRouter({ routeTree: router.routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
@@ -32,8 +40,8 @@ beforeEach(() => {
  vi.spyOn(api, "activity").mockImplementation(async (kind, params) => ({ records: [{ ...record, kind }], total: 11, page: params.page, pageSize: 10 }));
  vi.spyOn(api, "activityOverview").mockResolvedValue(overview);
  vi.spyOn(api, "revokeActivity").mockResolvedValue(undefined);
- vi.spyOn(api, "previewRevocation").mockImplementation(async (kind, id) => ({ ends: [{ ...record, kind, id }], appSessions: 0 }));
- vi.spyOn(api, "accessBySignIn").mockResolvedValue({ signIns: [signIn], total: 1, page: 1, pageSize: 10 });
+ vi.spyOn(api, "previewRevocation").mockImplementation(async (kind, id) => ({ ends: [{ ...record, kind: kind as ActivityRecord["kind"], id }], appSessions: 0 }));
+ vi.spyOn(api, "access").mockResolvedValue(listOf(access));
  vi.spyOn(api, "clientsInUse").mockResolvedValue({ clients: [{ clientId: "portal", clientName: "Portal", tokens: 8, people: 2 }] });
  vi.spyOn(api, "signInHistory").mockResolvedValue({ from: "2026-09-15T13:00:00Z", succeeded: [...Array(23).fill(0), 1200], failed: [3, ...Array(23).fill(0)] });
 });
@@ -44,7 +52,7 @@ describe("admin activity monitoring", () => {
   vi.mocked(api.session).mockResolvedValue({ user: { ...admin, role: "user" }, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600000).toISOString() });
   setup(path);
   expect(await screen.findByRole("heading", { name: "Access denied" })).toBeInTheDocument();
-  for (const call of [request, sessions, tokens, api.activity, api.accessBySignIn, api.activityOverview]) expect(call).not.toHaveBeenCalled();
+  for (const call of [request, sessions, tokens, api.activity, api.access, api.activityOverview]) expect(call).not.toHaveBeenCalled();
   expect(within(screen.getByRole("navigation")).queryByRole("button", { name: "Activity" })).not.toBeInTheDocument();
   expect(within(screen.getByRole("navigation")).getAllByRole("link")).toHaveLength(2);
  });
@@ -58,8 +66,8 @@ describe("admin activity monitoring", () => {
   expect(screen.getByRole("link", { name: "1,200 sign-ins in 24 hours" })).toHaveAttribute("href", `/audit?action=user.sign_in&result=success&from=${from}`);
   expect(screen.getByRole("link", { name: "3 failed" })).toHaveAttribute("href", `/audit?action=user.sign_in&result=failure&from=${from}`);
   expect(screen.getByRole("link", { name: /open sessions/ })).toHaveAttribute("href", "/activity/op-sessions?status=active");
-  expect(await screen.findByRole("link", { name: /Alice Portal/ })).toHaveAttribute("href", "/activity/access?id=sign-in-1");
-  expect(vi.mocked(api.accessBySignIn).mock.calls[0][0]).toEqual({ subject: "user" }); // no services
+  expect(await screen.findByRole("link", { name: /Alice Portal/ })).toHaveAttribute("href", "/activity/access?q=alice%40example.com+Portal&show=all&id=access-1");
+  expect(vi.mocked(api.access).mock.calls[0][0]).toEqual({ subject: "user", show: "all" }); // no services
   expect(screen.getByText("Nothing right now.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("link", { name: /8 live access tokens/ }));
   expect(await screen.findByLabelText("Status")).toHaveValue("active");
@@ -109,51 +117,92 @@ describe("admin activity monitoring", () => {
    `/audit?action=token.reuse&from=${encodeURIComponent("2026-09-15T12:00:00.000Z")}`, "/activity/logout-events?status=failed",
   ]);
  });
- it("follows a sign-in and shows what a revocation ends before doing it", async () => {
-  vi.mocked(api.previewRevocation).mockResolvedValue({ ends: [step("consents", "c1"), step("tokens", "t1"), step("refresh", "f1"), step("tokens", "another-sign-in")] as ActivityRecord[], appSessions: 1 });
-  setup("/activity/access");
+ it("says what a person can reach through an app, how, and until when", async () => {
+  const { testRouter: { history } } = setup("/activity/access");
   expect(await screen.findByRole("heading", { name: "Alice to Portal" })).toBeInTheDocument();
-  expect(screen.getAllByRole("heading", { level: 3 }).map(heading => heading.textContent)).toEqual(["Consent", "Provider session", "Sign-in request", "ID token", "Access token", "Refresh token"]);
-  expect(screen.getByText(/Firefox on Windows/)).toBeInTheDocument();
-  expect(screen.getByText(/Renewed 2 times/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Revoke consent" }));
-  expect(await screen.findByText("Ends 1 consent, 1 access token and 1 refresh token.")).toBeInTheDocument();
-  expect(screen.getByText("Also ends 1 access token from other sign-ins to Portal.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Alice\s*Portal\s*signed in and offline access/ })).toHaveAttribute("aria-pressed", "true");
+  const day = (value?: string | null) => new Date(value!).toLocaleDateString();
+  const [now, signedIn, offline, approval, tokens] = facts();
+  expect(now).toMatch(/^Access now: has access.*unless they sign in again\.$/);
+  expect(now).toContain(day(access.refresh[0].absoluteExpiry)); // the refresh token lasts longest
+  expect(signedIn).toMatch(/^Signed in: Yes, since .* with Firefox on Windows, and in 1 other browser\./);
+  expect(offline).toContain(`Until ${day(inDays(20))}, or ${day(inDays(7))} if the app does not use it before then.`);
+  expect(offline).toContain("Renewed 2 times");
+  expect(approval).toMatch(/^Approved: openid, profile/);
+  expect(tokens).toMatch(/^Live tokens: 3, newest from/);
+  expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", "/activity/tokens?status=active&q=alice%40example.com+Portal");
+  expect(screen.getByRole("link", { name: "View session" })).toHaveAttribute("href", "/activity/op-sessions?q=s1");
+  expect(history.location.search).toBe("");
+ });
+ it("shows everything that ends before ending it, and what is left after", async () => {
+  vi.mocked(api.previewRevocation).mockResolvedValue({ ends: [access.approval!, access.token!, access.refresh[0], revocable("tokens", "t2")], appSessions: 1 });
+  const { testRouter: { history } } = setup("/activity/access");
+  await userEvent.click(await screen.findByRole("button", { name: "End all access" }));
+  expect(await screen.findByText("Ends 1 consent, 2 access tokens and 1 refresh token.")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "What this ends" })).toHaveFocus();
   expect(screen.getByText(/Their session with Portal ends too/)).toBeInTheDocument();
-  expect(screen.getAllByText("will end")).toHaveLength(3);
+  expect(screen.getByText(/asked to approve again/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-  expect(screen.queryByText("will end")).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "What this ends" })).not.toBeInTheDocument();
   expect(api.revokeActivity).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Revoke consent" }));
+  await userEvent.click(screen.getByRole("button", { name: "End all access" }));
+  vi.mocked(api.access).mockResolvedValue({ ...listOf({ ...access, id: "access-2", userName: "Bob" }), selected: ended });
   await userEvent.click(await screen.findByRole("button", { name: "End all 4" }));
   expect(await screen.findByText("Access ended.")).toBeInTheDocument();
-  expect(api.revokeActivity).toHaveBeenCalledWith("consents", "c1");
-  expect(api.accessBySignIn).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["access", "access-1"]]);
+  // Not in the list anymore, but still shown, and not the next person.
+  await waitFor(() => expect(screen.getByText("no access")).toBeInTheDocument());
+  expect(screen.getByRole("heading", { name: "Alice to Portal" })).toBeInTheDocument();
+  expect(facts()[1]).toMatch(/^Signed in: No\. Access withdrawn by Ines on /);
+  expect(facts()[3]).toBe("Approved: Withdrawn. They are asked again next time.");
+  expect(history.location.search).toBe("?id=access-1");
+  expect(screen.queryByRole("button", { name: /^End|Withdraw/ })).not.toBeInTheDocument();
  });
- it("warns that a refresh token replaces an ended access token, and offers to end it instead", async () => {
-  const refresh = step("refresh", "f1") as ActivityRecord;
-  vi.mocked(api.previewRevocation).mockImplementation(async kind => kind === "tokens"
-   ? { ends: [step("tokens", "t1") as ActivityRecord], appSessions: 0, renewedBy: refresh }
-   : { ends: [step("tokens", "t1") as ActivityRecord, refresh], appSessions: 0 });
+ it("ends offline access alone", async () => {
+  vi.mocked(api.previewRevocation).mockResolvedValue({ ends: [access.refresh[0]], appSessions: 0 });
   setup("/activity/access");
-  await userEvent.click(await screen.findByRole("button", { name: "Revoke access token" }));
-  expect(await screen.findByText("Portal still has a refresh token, so it can get a new access token at any time.")).toBeInTheDocument();
-  expect(screen.queryByText(/The consent stays/)).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "End the refresh token instead" }));
-  expect(await screen.findByText("Ends 1 access token and 1 refresh token.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Revoke refresh token" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("group", { name: "What this ends" })).toHaveFocus();
-  expect(screen.getByText(/The consent stays/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "End all 2" }));
+  await userEvent.click(await screen.findByRole("button", { name: "End offline access" }));
+  expect(await screen.findByText("Ends 1 refresh token.")).toBeInTheDocument();
+  expect(screen.getByText("They stay signed in to Portal.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "End it" }));
   expect(await screen.findByText("Access ended.")).toBeInTheDocument();
-  expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["refresh", "f1"]]);
+  expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["offline", "access-1"]]);
  });
- it("cannot end a step that has ended meanwhile", async () => {
+ it("cannot end access that has ended meanwhile", async () => {
   vi.mocked(api.previewRevocation).mockRejectedValue(new ApiError("ACTIVITY_NOT_ACTIVE", 409, "Only active items can be revoked."));
   setup("/activity/access");
-  await userEvent.click(await screen.findByRole("button", { name: "Revoke access token" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Only active items can be revoked.");
+  await userEvent.click(await screen.findByRole("button", { name: "End all access" }));
+  expect(await screen.findByText("Only active items can be revoked.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "End it" })).toBeDisabled();
+ });
+ it("keeps the access you read in view when someone else signs in", async () => {
+  const { cache } = setup("/activity/access");
+  expect(await screen.findByRole("heading", { name: "Alice to Portal" })).toBeInTheDocument();
+  vi.mocked(api.access).mockResolvedValue(listOf({ ...access, id: "access-2", userName: "Bob" }, access));
+  await act(() => cache.invalidateQueries({ queryKey: ["activity"] }));
+  expect(await screen.findByRole("button", { name: /Bob/ })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("heading", { name: "Alice to Portal" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Bob/ }));
+  expect(await screen.findByRole("heading", { name: "Bob to Portal" })).toBeInTheDocument();
+ });
+ it("keeps the filters and the choice in the address", async () => {
+  vi.mocked(api.access).mockResolvedValue({ ...listOf(), total: 21, page: 2 });
+  const { testRouter: { history } } = setup("/activity/access?q=alice&show=approved&page=2&id=gone");
+  const asked = (filters: object) => waitFor(() => expect(api.access).toHaveBeenLastCalledWith({ q: "alice", subject: "", show: "approved", page: 1, id: undefined, ...filters }, expect.any(AbortSignal)));
+  await asked({ page: 2, id: "gone" });
+  expect(await screen.findByText("There is no record of this access anymore.")).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText("Who"), "Services");
+  await asked({ subject: "client" });
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  await asked({ subject: "client", page: 3 });
+  const search = screen.getByLabelText("Search access");
+  await userEvent.clear(search);
+  await userEvent.type(search, "bob");
+  await asked({ q: "bob", subject: "client" });
+  expect(history.location.search).toBe("?q=bob&subject=client&show=approved");
+  act(() => history.back());
+  await asked({ subject: "client" });
+  expect(search).toHaveValue("alice");
  });
  it("filters only on submission and paginates with submitted values", async () => {
   setup("/activity/tokens");
@@ -187,7 +236,7 @@ describe("admin activity monitoring", () => {
  });
  it("offers the refresh token on the access tokens page too, before anything can be confirmed", async () => {
   let answer: (preview: RevocationPreview) => void = () => {};
-  vi.mocked(api.previewRevocation).mockImplementation((kind, id) => kind === "tokens" ? new Promise(resolve => { answer = resolve; }) : Promise.resolve({ ends: [{ ...record, kind, id }], appSessions: 0 }));
+  vi.mocked(api.previewRevocation).mockImplementation((kind, id) => kind === "tokens" ? new Promise(resolve => { answer = resolve; }) : Promise.resolve({ ends: [revocable("refresh", id)], appSessions: 0 }));
   setup("/activity/tokens");
   await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
   expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeDisabled();
@@ -200,13 +249,15 @@ describe("admin activity monitoring", () => {
   expect(vi.mocked(api.revokeActivity).mock.calls).toEqual([["refresh", "refresh-id"]]);
  });
  it("shows a service with its API in one entry, and where to stop it", async () => {
-  const service: SignInAccess = { id: "service-1", clientId: "sync", clientName: "Nightly Sync", audience: "https://api.example.test", startedAt: "2026-09-16T12:00:00Z", steps: [step("tokens", "t9", { canRevoke: true, userId: undefined, subjectKind: "client", audience: "https://api.example.test", live: 15 })] };
-  vi.mocked(api.accessBySignIn).mockResolvedValue({ signIns: [service], total: 1, page: 1, pageSize: 10 });
+  const token = revocable("tokens", "t9", { userId: undefined, subjectKind: "client", audience: "https://api.example.test", scopes: ["read"] });
+  vi.mocked(api.access).mockResolvedValue(listOf({ id: "service-1", clientId: "sync", clientName: "Nightly Sync", audience: "https://api.example.test", active: true, lastAt: "2026-09-16T12:00:00Z", sessions: 0, refresh: [], tokens: 15, token }));
   setup("/activity/access");
   expect(await screen.findByRole("heading", { name: "Nightly Sync to https://api.example.test" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Nightly Sync\s*https:\/\/api.example.test/ })).toBeInTheDocument();
-  expect(screen.getByText(/The newest of 15 live tokens/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Revoke access token" }));
+  expect(screen.getByRole("button", { name: /Nightly Sync\s*https:\/\/api.example.test\s*15 live tokens/ })).toBeInTheDocument();
+  expect(facts()).toHaveLength(2); // nobody signs in, so there is nothing about that
+  expect(facts()[1]).toMatch(/^Live tokens: 15, newest from .*For read\./);
+  expect(screen.getByRole("link", { name: "View tokens" })).toHaveAttribute("href", `/activity/tokens?status=active&q=sync&grantType=client_credentials&audience=${encodeURIComponent("https://api.example.test")}`);
+  await userEvent.click(screen.getByRole("button", { name: "End all access" }));
   expect(await screen.findByText(/Nightly Sync can get another one with its own credentials/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "its permissions" })).toHaveAttribute("href", "/clients/sync?tab=permissions");
  });

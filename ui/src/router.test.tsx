@@ -82,7 +82,7 @@ describe("routes for admins", () => {
     const menu = await screen.findByRole("button", { name: "Activity" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(menu);
-    expect(navLabels().slice(3, 13)).toEqual(["Sign-ins", "Provider sessions", "Known app sessions", "Logout events", "Transactions", "Authorization codes", "Access tokens", "Consents", "Refresh tokens", "Initial access tokens"]);
+    expect(navLabels().slice(3, 13)).toEqual(["Access", "Provider sessions", "Known app sessions", "Logout events", "Transactions", "Authorization codes", "Access tokens", "Consents", "Refresh tokens", "Initial access tokens"]);
     await userEvent.click(screen.getByRole("link", { name: "Consents" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Consents" })).toBeInTheDocument();
     expect(testRouter.state.location.pathname).toBe("/activity/consents");
@@ -118,9 +118,9 @@ describe("routes for admins", () => {
     expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("sends /activity to the sign-ins", async () => {
+  it("sends /activity to the access page", async () => {
     const testRouter = renderRoute("/activity");
-    expect(await screen.findByRole("heading", { level: 1, name: "Sign-ins" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Access" })).toBeInTheDocument();
     expect(testRouter.state.location.pathname).toBe("/activity/access");
   });
 

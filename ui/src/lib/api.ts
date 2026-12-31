@@ -2,7 +2,7 @@ import type { SessionKind, SessionList, LogoutResult } from "./sessions";
 import type { OAuthSettings, OAuthPolicy, OAuthAccess } from "./oauth";
 import type { InitialToken, InitialTokenList, RegistrationSettings } from "./registration";
 import type { PaletteId } from "./palettes";
-import type { ActivityKind, ActivityList, ActivityOverview, ClientUse, RevocationPreview, SignInAccessList, SignInHistory } from "./activity";
+import type { AccessList, AccessPart, ActivityKind, ActivityList, ActivityOverview, ClientUse, RevocationPreview, SignInHistory } from "./activity";
 import { auditParams, type AuditFilters, type AuditList } from "./audit";
 import type { ClientMetadata, ClientList, ClientResult, OIDCClient } from "./clients";
 import type { TransactionView } from "./oidc";
@@ -152,14 +152,14 @@ export const api = {
     return { blob: await res.blob(), filename };
   },
   activityOverview: (signal?: AbortSignal) => request<ActivityOverview>("/api/admin/activity/overview", { signal }),
-  /** Subject "user" leaves out services, which get tokens without a person. */
-  accessBySignIn: ({ q = "", subject = "", page = 1 }: { q?: string; subject?: "" | "user" | "client"; page?: number }, signal?: AbortSignal) => request<SignInAccessList>(`/api/admin/activity/access?${new URLSearchParams({ q, subject, page: String(page) })}`, { signal }),
+  /** Subject is "user" for people or "client" for services. Show is "approved" for people with only an approval, or "all" for ended access too. */
+  access: ({ q = "", subject = "", show = "", id = "", page = 1 }: { q?: string; subject?: string; show?: string; id?: string; page?: number }, signal?: AbortSignal) => request<AccessList>(`/api/admin/activity/access?${new URLSearchParams({ q, subject, show, id, page: String(page) })}`, { signal }),
   clientsInUse: (signal?: AbortSignal) => request<{ clients: ClientUse[] }>("/api/admin/activity/clients", { signal }),
   signInHistory: (signal?: AbortSignal) => request<SignInHistory>("/api/admin/activity/sign-ins", { signal }),
-  previewRevocation: (kind: ActivityKind, id: string, signal?: AbortSignal) => request<RevocationPreview>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revocation`, { signal }),
+  previewRevocation: (kind: ActivityKind | AccessPart, id: string, signal?: AbortSignal) => request<RevocationPreview>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revocation`, { signal }),
   /** The app behind a sign-in request, before anyone has signed in. */
   pendingApp: (tx: string) => request<{ clientId: string; clientName: string }>(`/api/public/authorization/${encodeURIComponent(tx)}`),
-  revokeActivity: (kind: ActivityKind, id: string) => request<void>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revoke`, { method: "POST", body: "{}" }),
+  revokeActivity: (kind: ActivityKind | AccessPart, id: string) => request<void>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revoke`, { method: "POST", body: "{}" }),
   clients: (params: { q: string; page: number }, signal?: AbortSignal) => request<ClientList>(`/api/admin/clients?${new URLSearchParams({ q: params.q, page: String(params.page) })}`, { signal }),
   client: (id: string) => request<OIDCClient>(`/api/admin/clients/${encodeURIComponent(id)}`),
   createClient: (input: ClientMetadata) => request<ClientResult>("/api/admin/clients", { method: "POST", body: JSON.stringify(input) }),

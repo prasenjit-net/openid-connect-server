@@ -4,23 +4,13 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
 
-// AccessStep is one record in the life of a sign-in. Besides the kinds that
-// can be revoked, it can be a "session" or an "id-token".
-type AccessStep struct {
-	ActivityRecord
-	Device string `json:"device,omitempty"`
-	// Live counts a service's live tokens, of which this step is the newest.
-	Live int `json:"live,omitempty"`
-}
-
-// SignInAccess is everything retained from one sign-in, or from all the tokens
-// that a service got for one API with its own credentials.
-type SignInAccess struct {
+// Access is what an app can do for one person, or what a service can do at one
+// API, as far as this server knows.
+type Access struct {
 	ID         string `json:"id"`
 	ClientID   string `json:"clientId"`
 	ClientName string `json:"clientName"`
@@ -29,136 +19,315 @@ type SignInAccess struct {
 	UserEmail  string `json:"userEmail,omitempty"`
 	// Audience is the API that a service uses. It is empty for people.
 	Audience string `json:"audience,omitempty"`
-	// StartedAt is when a person signed in, or when a service last got a token.
-	StartedAt *time.Time   `json:"startedAt"`
-	Steps     []AccessStep `json:"steps"`
+	// Active says whether there is any access now.
+	Active bool `json:"active"`
+	// LastAt is when the person last signed in to the app or approved it, or
+	// when the service last got a token.
+	LastAt *time.Time `json:"lastAt"`
+	// Approval is the person's consent, even if it no longer counts.
+	Approval *ActivityRecord `json:"approval,omitempty"`
+	// Session is the newest browser session with the app that is still open,
+	// or else the one that ended last. Sessions counts the open ones.
+	Session  *AccessSession `json:"session,omitempty"`
+	Sessions int            `json:"sessions"`
+	// Refresh holds the live refresh tokens, the longest-lasting first. They
+	// are the app's offline access, which outlives the session.
+	Refresh []ActivityRecord `json:"refresh"`
+	// Tokens counts the live access tokens, of which Token is the newest.
+	Tokens int             `json:"tokens"`
+	Token  *ActivityRecord `json:"token,omitempty"`
 }
 
-// AccessOptions narrows AccessBySignIn. Subject is "user" for people, "client"
-// for services, or empty for both.
+// AccessSession is a person's session with an app, in one browser. ID is that
+// of the browser's provider session, which also sets when it expires.
+type AccessSession struct {
+	ID        string        `json:"id"`
+	Device    string        `json:"device,omitempty"`
+	StartedAt time.Time     `json:"startedAt"`
+	ExpiresAt *time.Time    `json:"expiresAt,omitempty"`
+	EndedAt   *time.Time    `json:"endedAt,omitempty"`
+	Reason    string        `json:"reason,omitempty"`
+	EndedBy   *SessionEnder `json:"endedBy,omitempty"`
+}
+
+// AccessOptions narrows AccessList. Subject is "user" for people, "client" for
+// services, or empty for both. Show is empty for access that exists now,
+// "approved" for people who have only an approval left, or "all". ID selects an
+// entry. Refresh tokens give no access while RefreshDisabled.
 type AccessOptions struct {
-	Query, Subject string
-	Page           int
+	Query, Subject, Show, ID string
+	RefreshDisabled          bool
+	Page                     int
 }
 
-type SignInAccessList struct {
-	SignIns  []SignInAccess `json:"signIns"`
-	Total    int            `json:"total"`
-	Page     int            `json:"page"`
-	PageSize int            `json:"pageSize"`
+// AccessPage lists one page. Selected is the entry with the ID that was asked
+// for, also when the list leaves it out, such as after its access has ended.
+type AccessPage struct {
+	Access   []Access `json:"access"`
+	Selected *Access  `json:"selected,omitempty"`
+	Total    int      `json:"total"`
+	Page     int      `json:"page"`
+	PageSize int      `json:"pageSize"`
 }
 
-// AccessBySignIn groups the activity records by the sign-in they came from,
-// newest sign-in first.
-func (s *Service) AccessBySignIn(ctx context.Context, hash string, opts AccessOptions) (SignInAccessList, error) {
-	result := SignInAccessList{SignIns: []SignInAccess{}, Page: max(opts.Page, 1), PageSize: 10}
+// AccessList says who and what has access, the latest sign-in first.
+func (s *Service) AccessList(ctx context.Context, hash string, opts AccessOptions) (AccessPage, error) {
+	result := AccessPage{Access: []Access{}, Page: max(opts.Page, 1), PageSize: 10}
 	err := s.store.Read(ctx, func(tx ReadTx) error {
 		if _, err := s.principal(tx, hash, true); err != nil {
 			return err
 		}
-		if opts.Subject != "" && opts.Subject != "user" && opts.Subject != "client" {
+		if !slices.Contains([]string{"", "user", "client"}, opts.Subject) {
 			return ValidationError("Subject must be user or client.")
 		}
-		now := s.now()
-		records, err := activityRecords(tx, now, s.oauthResources)
+		if !slices.Contains([]string{"", "approved", "all"}, opts.Show) {
+			return ValidationError("Show must be approved or all.")
+		}
+		all, err := s.accesses(tx, s.now(), opts.RefreshDisabled)
 		if err != nil {
 			return err
 		}
-		consents, groups, order := map[string]ActivityRecord{}, map[string][]ActivityRecord{}, []string{}
-		for _, r := range records {
-			if r.Kind == "consents" {
-				consents[consentID(r.UserID, r.ClientID)] = r
-				continue
-			}
-			if groups[r.signIn] == nil {
-				order = append(order, r.signIn)
-			}
-			groups[r.signIn] = append(groups[r.signIn], r)
+		if i := slices.IndexFunc(all, func(a Access) bool { return a.ID == opts.ID }); i >= 0 {
+			selected := all[i]
+			result.Selected = &selected
 		}
-		sessions := map[string]Session{}
-		for _, v := range tx.ListSessions() {
-			sessions[v.ID] = v
-		}
-		query := strings.ToLower(strings.TrimSpace(opts.Query))
-		all := []SignInAccess{}
-		for _, key := range order {
-			if service := groups[key][0].SubjectKind == "client"; opts.Subject != "" && service != (opts.Subject == "client") {
-				continue
+		all = slices.DeleteFunc(all, func(a Access) bool {
+			switch {
+			case opts.Subject != "" && (a.Audience != "") != (opts.Subject == "client"),
+				opts.Show == "" && !a.Active,
+				opts.Show == "approved" && (a.Active || !a.approved()):
+				return true
 			}
-			access := signInAccess(key, groups[key], consents, sessions, now)
-			if strings.Contains(strings.ToLower(strings.Join([]string{access.ClientID, access.ClientName, access.UserID, access.UserName, access.UserEmail, access.Audience}, "\n")), query) {
-				all = append(all, access)
-			}
-		}
-		sort.SliceStable(all, func(i, j int) bool {
-			a, b := all[i].StartedAt, all[j].StartedAt
-			return a != nil && (b == nil || a.After(*b))
+			return !matchesWords(opts.Query, a.ClientID, a.ClientName, a.UserID, a.UserName, a.UserEmail, a.Audience)
 		})
 		result.Total = len(all)
 		result.Page = min(result.Page, max(1, (len(all)+9)/10))
 		start := (result.Page - 1) * 10
-		result.SignIns = all[start:min(start+10, len(all))]
+		result.Access = all[start:min(start+10, len(all))]
 		return nil
 	})
 	return result, err
 }
 
-// signInAccess orders the records of one sign-in, given newest first, from
-// consent to tokens. Tokens that a newer one replaced are left out.
-func signInAccess(key string, records []ActivityRecord, consents map[string]ActivityRecord, sessions map[string]Session, now time.Time) SignInAccess {
-	kinds, session := map[string][]ActivityRecord{}, ""
-	access := SignInAccess{ID: activityID("sign-in", key), Steps: []AccessStep{}}
-	if newest := records[0]; newest.SubjectKind == "client" {
-		access.ClientID, access.ClientName, access.Audience, access.StartedAt = newest.ClientID, newest.ClientName, newest.Audience, newest.CreatedAt
-		step := AccessStep{ActivityRecord: newest}
-		for _, r := range records {
+func (a Access) approved() bool { return a.Approval != nil && a.Approval.Status == "active" }
+
+// matchesWords reports whether every word of a search is in one of the fields.
+func matchesWords(query string, fields ...string) bool {
+	text := strings.ToLower(strings.Join(fields, "\n"))
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+// accesses joins approvals, app sessions and tokens into one entry for each
+// person and app, or service and API, the latest sign-in first.
+func (s *Service) accesses(tx ReadTx, now time.Time, refreshDisabled bool) ([]Access, error) {
+	records, err := activityRecords(tx, now, s.oauthResources)
+	if err != nil {
+		return nil, err
+	}
+	entries := map[string]*Access{}
+	entry := func(r ActivityRecord) *Access {
+		key := "user|" + consentID(r.UserID, r.ClientID)
+		if r.SubjectKind == "client" {
+			key = "client|" + r.ClientID + "|" + r.Audience
+		} else {
+			r.Audience = "" // of a token, and not of the access
+		}
+		if entries[key] == nil {
+			entries[key] = &Access{ID: activityID("access", key), ClientID: r.ClientID, ClientName: r.ClientName, UserID: r.UserID, UserName: r.UserName, UserEmail: r.UserEmail, Audience: r.Audience, Refresh: []ActivityRecord{}}
+		}
+		return entries[key]
+	}
+	for _, r := range records { // newest first
+		switch r.Kind {
+		case "consents":
+			a := entry(r)
+			a.Approval = &r
+			a.signedIn(r.CreatedAt)
+		case "refresh":
+			a := entry(r)
+			a.signedIn(r.CreatedAt)
 			if r.Status == "active" {
-				step.Live++
+				a.Refresh = append(a.Refresh, r)
+			}
+		case "tokens":
+			a := entry(r)
+			if r.GrantType != "refresh_token" {
+				a.signedIn(r.CreatedAt)
+			}
+			if r.Status == "active" {
+				if a.Tokens++; a.Token == nil {
+					a.Token = &r
+				}
 			}
 		}
-		access.Steps = append(access.Steps, step)
-		return access
 	}
-	for _, r := range records {
-		kinds[r.Kind] = append(kinds[r.Kind], r)
-		access.ClientID, access.ClientName = r.ClientID, r.ClientName
-		if r.UserID != "" { // a pending request has nobody yet
-			access.UserID, access.UserName, access.UserEmail = r.UserID, r.UserName, r.UserEmail
+	addAppSessions(tx, now, entry)
+	out := make([]Access, 0, len(entries))
+	for _, a := range entries {
+		slices.SortStableFunc(a.Refresh, func(x, y ActivityRecord) int { return y.AbsoluteExpiry.Compare(*x.AbsoluteExpiry) })
+		a.Active = a.Sessions > 0 || a.Tokens > 0 || len(a.Refresh) > 0 && !refreshDisabled
+		out = append(out, *a)
+	}
+	slices.SortFunc(out, func(x, y Access) int {
+		if order := y.lastAt().Compare(x.lastAt()); order != 0 {
+			return order
 		}
-		if r.session != "" {
-			session = r.session
+		return strings.Compare(x.ID, y.ID)
+	})
+	return out, nil
+}
+
+// addAppSessions adds the sessions that people have or had with apps. They are
+// the only trace of someone who is signed in without a live token.
+func addAppSessions(tx ReadTx, now time.Time, entry func(ActivityRecord) *Access) {
+	users, clients, sessions := map[string]User{}, map[string]ClientRecord{}, map[string]Session{}
+	for _, u := range tx.Users() {
+		users[u.ID] = u
+	}
+	for _, c := range tx.Clients() {
+		clients[c.ID] = c
+	}
+	for _, v := range tx.ListSessions() {
+		sessions[v.ID] = v
+	}
+	enders := sessionEnders(tx)
+	for _, app := range tx.ListAppSessions() {
+		browser, user := sessions[app.OPSessionID], users[app.UserID]
+		a := entry(ActivityRecord{ClientID: app.ClientID, ClientName: clients[app.ClientID].Metadata.text("client_name"), UserID: app.UserID, UserName: user.Name, UserEmail: user.Email})
+		session := AccessSession{ID: app.OPSessionID, Device: browser.Device, StartedAt: app.CreatedAt, ExpiresAt: activityTime(browser.ExpiresAt), EndedAt: activityTime(app.EndedAt), Reason: app.EndReason, EndedBy: endedBy(tx, enders[app.ID], app.EndReason, app.UserID, true)}
+		if session.EndedAt == nil && !now.Before(browser.ExpiresAt) { // over, but not yet recorded as such
+			session.EndedAt, session.Reason = session.ExpiresAt, "expired"
 		}
-		if r.CreatedAt != nil {
-			access.StartedAt = r.CreatedAt // ends at the oldest
+		if session.EndedAt == nil {
+			a.Sessions++
+		}
+		if a.Session == nil || session.after(*a.Session) {
+			a.Session = &session
+		}
+		a.signedIn(&app.CreatedAt)
+		a.signedIn(activityTime(app.LastSeenAt))
+	}
+}
+
+// after puts open sessions before ended ones, and the latest first.
+func (s AccessSession) after(other AccessSession) bool {
+	switch {
+	case s.EndedAt == nil && other.EndedAt == nil:
+		return s.StartedAt.After(other.StartedAt)
+	case s.EndedAt == nil || other.EndedAt == nil:
+		return s.EndedAt == nil
+	}
+	return s.EndedAt.After(*other.EndedAt)
+}
+
+func (a *Access) signedIn(at *time.Time) {
+	if at != nil && at.After(a.lastAt()) {
+		a.LastAt = at
+	}
+}
+func (a Access) lastAt() time.Time {
+	if a.LastAt == nil {
+		return time.Time{}
+	}
+	return *a.LastAt
+}
+
+// endAccess ends all of an Access, or with the kind "offline" only its refresh
+// tokens and the access tokens they got.
+func (s *Service) endAccess(ctx context.Context, tx Tx, admin Principal, kind, id string, now time.Time) error {
+	list, err := s.accesses(tx, now, false)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(a Access) bool { return a.ID == id })
+	if i < 0 {
+		return ErrNotFound
+	}
+	a := list[i]
+	actor, client := AuditUser(admin.User), auditClientByID(tx, a.ClientID)
+	switch {
+	case kind == "offline" && len(a.Refresh) == 0, !a.Active && !a.approved():
+		return ErrActivityNotActive
+	case kind == "offline":
+		s.audit(ctx, tx, actor, AuditTokenRevoke, client, "offline access of "+AuditUserByID(tx, a.UserID).Name)
+		for _, r := range a.Refresh {
+			tx.RevokeRefreshFamily(r.FamilyID)
+		}
+	case a.Audience != "":
+		s.audit(ctx, tx, actor, AuditTokenRevoke, client, "all access tokens for "+a.Audience)
+		for _, t := range tx.ListAccessTokens() {
+			if t.ClientID == a.ClientID && t.SubjectKind == "client" && t.Audience == a.Audience && activityStatus(t.Revoked, false, t.ExpiresAt, now, "") == "active" {
+				tx.RevokeAccessToken(t.Hash)
+			}
+		}
+	default:
+		action := AuditTokenRevoke
+		if a.approved() {
+			action = AuditConsentRevoke
+		}
+		s.audit(ctx, tx, actor, action, client, "all access of "+AuditUserByID(tx, a.UserID).Name)
+		return endClientAccess(tx, admin.User.ID, a.UserID, a.ClientID, now)
+	}
+	return nil
+}
+
+// endClientAccess takes back a person's approval of an app and ends all that
+// the app has for them. What was already used keeps its status.
+func endClientAccess(tx Tx, actorID, userID, clientID string, now time.Time) error {
+	// Before the approval, because taking that back would end these as if the
+	// person had done it.
+	for _, a := range tx.ListAppSessions() {
+		if a.UserID == userID && a.ClientID == clientID {
+			tx.EndAppSession(a.ID, actorID, "access_revoked", now)
 		}
 	}
-	add := func(r ActivityRecord) { access.Steps = append(access.Steps, AccessStep{ActivityRecord: r}) }
-	if consent, ok := consents[consentID(access.UserID, access.ClientID)]; ok && session != "" {
-		add(consent)
+	switch consent, err := tx.Consent(userID, clientID); {
+	case err == nil && !consent.Revoked:
+		consent.Revoked = true
+		tx.SaveConsent(consent)
+	case err != nil && !errors.Is(err, ErrNotFound):
+		return err
 	}
-	if v, ok := sessions[session]; ok {
-		status := activityStatus(false, !v.EndedAt.IsZero(), v.ExpiresAt, now, "ended")
-		add(ActivityRecord{ID: v.ID, Kind: "session", Status: status, CreatedAt: activityTime(v.CreatedAt), ExpiresAt: activityTime(v.ExpiresAt)})
-		access.Steps[len(access.Steps)-1].Device = v.Device
-	}
-	for _, r := range slices.Concat(kinds["transactions"], kinds["codes"]) {
-		add(r)
-	}
-	for _, r := range kinds["tokens"] {
-		if r.IDTokenExpiresAt != nil {
-			add(ActivityRecord{ID: r.ID + "-id", Kind: "id-token", Status: activityStatus(false, false, *r.IDTokenExpiresAt, now, ""), CreatedAt: r.CreatedAt, ExpiresAt: r.IDTokenExpiresAt})
-			break
+	for _, f := range tx.ListRefreshFamilies() {
+		if f.UserID == userID && f.ClientID == clientID && !f.Revoked {
+			tx.RevokeRefreshFamily(f.ID)
 		}
 	}
-	for i, r := range kinds["tokens"] {
-		if i == 0 || r.Status == "active" {
-			add(r)
+	for _, t := range tx.ListAuthzTransactions() {
+		if t.UserID == userID && t.ClientID == clientID && activityStatus(t.Revoked, t.Consumed, t.ExpiresAt, now, "completed") == "active" {
+			t.Revoked = true
+			tx.SaveAuthzTransaction(t)
 		}
 	}
-	for _, r := range kinds["refresh"] {
-		add(r)
+	for _, c := range tx.ListAuthorizationCodes() {
+		if c.UserID == userID && c.ClientID == clientID {
+			revokeUnusedCode(tx, c, now)
+		}
 	}
-	return access
+	for _, t := range tx.ListAccessTokens() {
+		if t.UserID == userID && t.ClientID == clientID && activityStatus(t.Revoked, false, t.ExpiresAt, now, "") == "active" {
+			tx.RevokeAccessToken(t.Hash)
+		}
+	}
+	return nil
+}
+
+func revokeUnusedCode(tx Tx, c AuthorizationCode, now time.Time) {
+	if activityStatus(c.Revoked, c.Consumed, c.ExpiresAt, now, "consumed") != "active" {
+		return
+	}
+	c.Revoked = true
+	tx.SaveAuthorizationCode(c)
+	for _, t := range tx.ListAccessTokens() {
+		if t.CodeHash == c.Hash && activityStatus(t.Revoked, false, t.ExpiresAt, now, "") == "active" {
+			tx.RevokeAccessToken(t.Hash)
+		}
+	}
 }
 
 // RevocationPreview says what revoking a record would end, itself included.
