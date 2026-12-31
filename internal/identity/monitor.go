@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -32,6 +33,10 @@ type ActivityRecord struct {
 	ExpiresAt        *time.Time `json:"expiresAt"`
 	IDTokenExpiresAt *time.Time `json:"idTokenExpiresAt,omitempty"`
 	CanRevoke        bool       `json:"canRevoke"`
+	// Renewed counts how often a refresh token has been replaced by its
+	// successor, the last time at RenewedAt.
+	Renewed   int        `json:"renewed,omitempty"`
+	RenewedAt *time.Time `json:"renewedAt,omitempty"`
 	// signIn groups the records that began with the same sign-in, and session
 	// is its provider session. Both stay on the server.
 	signIn, session string
@@ -170,23 +175,38 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		row.SubjectKind = r.SubjectKind
 		row.FamilyID = r.FamilyID
 		row.session = r.OPSessionID
-		if row.signIn = "token|" + r.Hash; r.CodeHash != "" {
+		switch {
+		case r.CodeHash != "":
 			row.signIn = signIn(r.CodeHash)
+		case r.SubjectKind == "client": // a service asks for tokens all day
+			row.signIn = "service|" + r.ClientID + "|" + r.Audience
+		default:
+			row.signIn = "token|" + r.Hash
 		}
 	}
+	// Each use of a refresh token replaces it, so what lasts is its family.
+	families := map[string][]RefreshToken{}
 	for _, r := range tx.ListRefreshTokens() {
-		f, err := tx.RefreshFamily(r.FamilyID)
-		if errors.Is(err, ErrNotFound) {
+		families[r.FamilyID] = append(families[r.FamilyID], r)
+	}
+	for _, f := range tx.ListRefreshFamilies() {
+		if len(families[f.ID]) == 0 {
 			continue
 		}
-		if err != nil {
-			return nil, err
-		}
+		latest := slices.MaxFunc(families[f.ID], func(a, b RefreshToken) int {
+			switch {
+			case a.Consumed == b.Consumed:
+				return a.IssuedAt.Compare(b.IssuedAt)
+			case a.Consumed:
+				return -1
+			}
+			return 1
+		})
 		expiry := f.AbsoluteExpiry
 		if f.IdleExpiry.Before(expiry) {
 			expiry = f.IdleExpiry
 		}
-		status := activityStatus(f.Revoked, r.Consumed, expiry, now, "consumed")
+		status := activityStatus(f.Revoked, false, expiry, now, "")
 		active, err := RefreshFamilyActive(tx, f, now)
 		if err != nil {
 			return nil, err
@@ -194,7 +214,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		if status == "active" && !active {
 			status = "expired"
 		}
-		appendRecord("refresh", r.Hash, f.ClientID, f.UserID, status, r.Scopes, r.IssuedAt, expiry, status == "active", time.Time{})
+		appendRecord("refresh", f.ID, f.ClientID, f.UserID, status, latest.Scopes, f.CreatedAt, expiry, status == "active", time.Time{})
 		row := &out[len(out)-1]
 		row.GrantType = "refresh_token"
 		row.Audience = f.Audience
@@ -203,6 +223,9 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		row.signIn, row.session = signIn(f.CodeHash), f.OPSessionID
 		row.AbsoluteExpiry = activityTime(f.AbsoluteExpiry)
 		row.IdleExpiry = activityTime(f.IdleExpiry)
+		if row.Renewed = len(families[f.ID]) - 1; row.Renewed > 0 {
+			row.RenewedAt = activityTime(latest.IssuedAt)
+		}
 	}
 	for _, r := range tx.ListConsents() {
 		status := "active"
@@ -399,9 +422,9 @@ func (s *Service) revokeActivity(ctx context.Context, tx Tx, hash, kind, id stri
 	}
 	switch kind {
 	case "refresh":
-		for _, r := range tx.ListRefreshTokens() {
-			if activityID(kind, r.Hash) == id {
-				tx.RevokeRefreshFamily(r.FamilyID)
+		for _, f := range tx.ListRefreshFamilies() {
+			if activityID(kind, f.ID) == id {
+				tx.RevokeRefreshFamily(f.ID)
 				return nil
 			}
 		}

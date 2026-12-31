@@ -682,14 +682,14 @@ Postman collections that exercise each flow against a running server are in [scr
 
 ### Administrative activity monitoring
 
-In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. **Sign-ins** (`/activity/access`) joins the same records into one line per sign-in, from consent and session to code and tokens. Choosing a step to revoke first shows everything that would end, including tokens from the person's other sign-ins to the app. The server works this out by making the change and rolling it back, so the preview always matches the revocation. If a refresh token stays that can replace the access token you are ending, the page says so and offers to end the refresh token instead.
+In the admin sidebar, the **Activity** menu folds and unfolds, and has a page for each kind of record. The browser remembers whether it is folded. With the sidebar reduced to icons, the menu opens beside it. All its pages, under `/activity/`, are for administrators only: the app and the API both check. Administrators can open `/activity/transactions`, `/activity/codes`, `/activity/tokens`, `/activity/refresh`, and `/activity/consents`. Each page shows retained records with user/client labels, scopes, lifecycle status, creation/expiry times, explicit search and status filters, 10-record pagination, manual refresh, and automatic refresh every 15 seconds. **Sign-ins** (`/activity/access`) joins the same records into one line per sign-in, from consent and session to code and tokens. The tokens that a service gets with its own credentials share one line for each API. Choosing a step to revoke first shows everything that would end, including tokens from the person's other sign-ins to the app. The server works this out by making the change and rolling it back, so the preview always matches the revocation. If a refresh token stays that can replace the access token you are ending, the page says so and offers to end the refresh token instead.
 
-The Overview shows successful and refused sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and sign-out notices that failed in the last 24 hours. Regular users receive a personal dashboard and cannot see or request administrative activity.
+The Overview shows successful and refused sign-ins for each of the last 24 hours (from the audit log), open sessions, live access tokens per client, the latest sign-ins of people, and what needs an administrator: a signing key that expires within 30 days, clients that cannot sign anyone in, and sign-out notices that failed in the last 24 hours. Regular users receive a personal dashboard and cannot see or request administrative activity.
 
 Monitoring endpoints use the existing admin browser session boundary:
 
 - `GET /api/admin/activity/overview`
-- `GET /api/admin/activity/access?q=...&page=1`: records grouped by sign-in
+- `GET /api/admin/activity/access?q=...&subject=user|client&page=1`: records grouped by sign-in; `user` leaves out services, and `client` leaves out people
 - `GET /api/admin/activity/clients`: live access tokens and approvals per client, for clients that have any
 - `GET /api/admin/activity/sign-ins`: hourly counts for the last 24 hours
 - `GET /api/admin/activity/{kind}/{id}/revocation`: what revoking a record would end, without ending it, and in `renewedBy` the refresh token that could replace an access token
@@ -867,8 +867,10 @@ revocation invalidate them. Disabling global refresh blocks exchange but does no
 revoke stored families; administrators can revoke them in **Activity → Refresh
 tokens** to prevent reuse after re-enabling. Activity loads page 1 automatically,
 uses 10 rows per page, and displays safe IDs, family, subject, grant, audience,
-absolute/idle expiry, and lifecycle status. Consumed/expired items cannot be
-revoked from the admin UI; the protocol revocation endpoint remains idempotent.
+absolute/idle expiry, and lifecycle status. A refresh token keeps one row however
+often it is renewed, with the number of renewals and the time of the last one.
+Expired items cannot be revoked from the admin UI; the protocol revocation
+endpoint remains idempotent.
 
 ### Legacy password grant
 

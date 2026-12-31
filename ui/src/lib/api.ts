@@ -152,7 +152,8 @@ export const api = {
     return { blob: await res.blob(), filename };
   },
   activityOverview: (signal?: AbortSignal) => request<ActivityOverview>("/api/admin/activity/overview", { signal }),
-  accessBySignIn: (q: string, page: number, signal?: AbortSignal) => request<SignInAccessList>(`/api/admin/activity/access?${new URLSearchParams({ q, page: String(page) })}`, { signal }),
+  /** Subject "user" leaves out services, which get tokens without a person. */
+  accessBySignIn: ({ q = "", subject = "", page = 1 }: { q?: string; subject?: "" | "user" | "client"; page?: number }, signal?: AbortSignal) => request<SignInAccessList>(`/api/admin/activity/access?${new URLSearchParams({ q, subject, page: String(page) })}`, { signal }),
   clientsInUse: (signal?: AbortSignal) => request<{ clients: ClientUse[] }>("/api/admin/activity/clients", { signal }),
   signInHistory: (signal?: AbortSignal) => request<SignInHistory>("/api/admin/activity/sign-ins", { signal }),
   previewRevocation: (kind: ActivityKind, id: string, signal?: AbortSignal) => request<RevocationPreview>(`/api/admin/activity/${kind}/${encodeURIComponent(id)}/revocation`, { signal }),

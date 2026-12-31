@@ -6,14 +6,18 @@ export interface ActivityRecord {
  id: string; kind: ActivityKind; status: string; clientId: string; clientName: string;
  userId?: string; userName?: string; userEmail?: string; scopes: string[];
  createdAt: string | null; expiresAt: string | null; idTokenExpiresAt?: string; canRevoke: boolean;
+ /** How often a refresh token was replaced by a newer one, and when last. */
+ renewed?: number; renewedAt?: string;
 }
 export interface ActivityList { records: ActivityRecord[]; total: number; page: number; pageSize: number; }
 export interface ActivityCounts { total: number; active: number; revoked: number; expired: number; completed: number; refused: number; consumed: number; }
 export interface ActivityOverview { sessions?: Record<string, number>; generatedAt: string; protocolEnabled: boolean; users: number; clients: number; counts: Record<ActivityKind, ActivityCounts>; recent: ActivityRecord[]; signingKeyExpiresAt?: string; brokenClients?: { id: string; name: string }[]; failedLogouts?: number; }
 export function activityDate(value?: string | null) { return value ? new Date(value).toLocaleString() : "—"; }
 
-export interface AccessStep extends Omit<ActivityRecord, "kind"> { kind: ActivityKind | "session" | "id-token"; device?: string; renewed?: number }
-export interface SignInAccess { id: string; clientId: string; clientName: string; userId?: string; userName?: string; userEmail?: string; startedAt: string | null; steps: AccessStep[] }
+/** `live` counts a service's live tokens, of which the step is the newest. */
+export interface AccessStep extends Omit<ActivityRecord, "kind"> { kind: ActivityKind | "session" | "id-token"; device?: string; live?: number }
+/** `audience` is the API that a service uses, and absent for people. */
+export interface SignInAccess { id: string; clientId: string; clientName: string; userId?: string; userName?: string; userEmail?: string; audience?: string; startedAt: string | null; steps: AccessStep[] }
 export interface SignInAccessList { signIns: SignInAccess[]; total: number; page: number; pageSize: number }
 /** `renewedBy` is a refresh token that stays and can replace the access token that ends. */
 export interface RevocationPreview { ends: ActivityRecord[]; appSessions: number; renewedBy?: ActivityRecord }

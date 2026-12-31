@@ -98,6 +98,8 @@ func TestActivityAdminBoundaryPaginationAndRedaction(t *testing.T) {
 	}
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens/missing/revocation", nil, admin), 404)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?page=x", nil, admin), 400)
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?subject=robot", nil, admin), 400)
+	expectStatus(t, rig.request(t, "GET", "/admin/activity/access?subject=user", nil, admin), 200)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?page=-1", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/tokens?status=bad", nil, admin), 400)
 	expectStatus(t, rig.request(t, "GET", "/admin/activity/missing", nil, admin), 404)
