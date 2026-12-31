@@ -446,6 +446,25 @@ Custom attributes are a separate `custom_attributes` JSON object supporting scal
 
 Regular users access only their own profile through `/api/user/profile`; the server derives the target from the session and rejects identity, role, status, and verification fields. All `/api/admin/users` endpoints require admin authorization. Admins retain all self-service capabilities. The Users navigation entry and management routes are hidden/guarded for regular users.
 
+### Content Security Policy
+
+The server sends an enforced Content Security Policy with the web app, the
+sign-in error page, and the `form_post` and sign-out pages. The app may load only
+its own scripts, styles, images and API, and other sites cannot frame it. The
+inline theme script in `ui/index.html` is allowed by a hash calculated at startup,
+so you can edit it without updating the policy.
+
+Keep these limits in mind when you change the UI or your reverse proxy:
+
+- Images from other sites, such as profile pictures and client logos, are blocked.
+  The UI does not currently display them.
+- Scripts that a proxy or browser add-on injects into the page may be blocked.
+- The policy does not restrict where forms are sent, because `form_post` responses
+  go to each application's own redirect URI.
+
+The Vite development server does not send the policy. Use `make run` to check UI
+changes against it.
+
 ## Client management
 
 Administrators manage OpenID Connect clients at `/clients`, `/clients/new`, and `/clients/$clientId`. Search runs only on submission, matches client name or ID, and returns 10 clients per page. Detail/create navigation preserves the search draft, results, and current page. Creating a client replaces the create history entry with detail, so browser Back returns to search. Regular users cannot see the Clients menu or access its pages/APIs.
