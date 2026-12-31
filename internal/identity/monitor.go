@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,18 @@ type ActivityRecord struct {
 	// successor, the last time at RenewedAt.
 	Renewed   int        `json:"renewed,omitempty"`
 	RenewedAt *time.Time `json:"renewedAt,omitempty"`
+	// SessionID is the browser session that the record belongs to.
+	SessionID string `json:"sessionId,omitempty"`
+	// CameFrom are the records that made this one possible, as far as they are
+	// still there. LedTo counts the records that have this one in theirs.
+	CameFrom []ActivityLink `json:"cameFrom,omitempty"`
+	LedTo    int            `json:"ledTo,omitempty"`
+}
+
+// ActivityLink points to another activity record.
+type ActivityLink struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 type ActivityOptions struct {
 	Query, Status, GrantType, Audience string
@@ -125,15 +138,22 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 	for _, c := range tx.Clients() {
 		clients[c.ID] = c
 	}
-	approved := map[string]bool{}
+	approved, requests := map[string]bool{}, map[string]string{} // by request, and by code
 	codes := tx.ListAuthorizationCodes()
 	for _, r := range codes {
 		approved[r.TransactionID] = true
+		requests[r.Hash] = r.TransactionID
 	}
 	appendRecord := func(kind, key, clientID, userID, status string, scopes []string, created, expires time.Time, canRevoke bool, idExpiry time.Time) {
 		user := users[userID]
 		client := clients[clientID]
 		out = append(out, ActivityRecord{ID: activityID(kind, key), Kind: kind, Status: status, ClientID: clientID, ClientName: client.Metadata.text("client_name"), UserID: userID, UserName: user.Name, UserEmail: user.Email, Scopes: append([]string{}, scopes...), CreatedAt: activityTime(created), ExpiresAt: activityTime(expires), IDTokenExpiresAt: activityTime(idExpiry), CanRevoke: canRevoke})
+	}
+	// addOrigins links the last record to those before it, first the oldest.
+	addOrigins := func(session, request, code, family, consent string) {
+		row := &out[len(out)-1]
+		row.SessionID = session
+		row.CameFrom = []ActivityLink{{"transactions", activityID("transactions", request)}, {"codes", activityID("codes", code)}, {"refresh", activityID("refresh", family)}, {"consents", activityID("consents", consent)}}
 	}
 	for _, r := range tx.ListAuthzTransactions() {
 		answer := "completed"
@@ -143,10 +163,12 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		}
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, answer)
 		appendRecord("transactions", r.ID, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
+		out[len(out)-1].SessionID = r.OPSessionID
 	}
 	for _, r := range codes {
 		status := activityStatus(r.Revoked, r.Consumed, r.ExpiresAt, now, "consumed")
 		appendRecord("codes", r.Hash, r.ClientID, r.UserID, status, r.Scopes, r.CreatedAt, r.ExpiresAt, status == "active", time.Time{})
+		addOrigins(r.OPSessionID, r.TransactionID, "", "", consentID(r.UserID, r.ClientID))
 	}
 	for _, r := range tx.ListAccessTokens() {
 		status := activityStatus(r.Revoked, false, r.ExpiresAt, now, "")
@@ -158,6 +180,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 			status = "expired"
 		}
 		appendRecord("tokens", r.Hash, r.ClientID, r.UserID, status, r.Scopes, r.IssuedAt, r.ExpiresAt, status == "active", r.IDTokenExpiresAt)
+		addOrigins(r.OPSessionID, requests[r.CodeHash], r.CodeHash, r.FamilyID, consentID(r.UserID, r.ClientID))
 		row := &out[len(out)-1]
 		row.GrantType = r.GrantType
 		row.Audience = r.Audience
@@ -195,6 +218,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 			status = "expired"
 		}
 		appendRecord("refresh", f.ID, f.ClientID, f.UserID, status, latest.Scopes, f.CreatedAt, expiry, status == "active", time.Time{})
+		addOrigins(f.OPSessionID, requests[f.CodeHash], f.CodeHash, "", consentID(f.UserID, f.ClientID))
 		row := &out[len(out)-1]
 		row.GrantType = "refresh_token"
 		row.Audience = f.Audience
@@ -215,6 +239,7 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 		}
 		appendRecord("consents", r.ID, r.ClientID, r.UserID, status, r.Scopes, r.GrantedAt, time.Time{}, status == "active", time.Time{})
 	}
+	linkRecords(out)
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i].CreatedAt, out[j].CreatedAt
 		if a == nil && b != nil {
@@ -230,6 +255,38 @@ func activityRecords(tx ReadTx, now time.Time, resources []Resource) ([]Activity
 	})
 	return out, nil
 }
+
+// linkRecords drops the origins that are not there, or not anymore, and counts
+// for each record what it led to.
+func linkRecords(records []ActivityRecord) {
+	known, ledTo := map[string]bool{}, map[string]int{}
+	for _, r := range records {
+		known[r.ID] = true
+	}
+	for i := range records {
+		r := &records[i]
+		r.CameFrom = slices.DeleteFunc(r.CameFrom, func(l ActivityLink) bool { return !known[l.ID] })
+		for _, l := range r.CameFrom {
+			ledTo[l.ID]++
+		}
+	}
+	for i := range records {
+		records[i].LedTo = ledTo[records[i].ID]
+	}
+}
+
+// matches reports whether every word of a search is in the record. The ID of a
+// record also finds what it led to, and that of a session all its records.
+func (r ActivityRecord) matches(query string) bool {
+	fields := []string{r.ID, r.ClientID, r.ClientName, r.UserID, r.UserName, r.UserEmail, r.GrantType, r.Audience, r.FamilyID, r.SessionID}
+	for _, l := range r.CameFrom {
+		fields = append(fields, l.ID)
+	}
+	return matchesWords(query, fields...)
+}
+
+// Activity lists the records of one kind, or of all kinds if it is empty, the
+// newest first. One that was searched for by its ID comes before what it led to.
 func (s *Service) Activity(ctx context.Context, hash, kind string, opts ActivityOptions) (ActivityList, error) {
 	result := ActivityList{Records: []ActivityRecord{}, Page: opts.Page, PageSize: 10}
 	if result.Page < 1 {
@@ -239,7 +296,7 @@ func (s *Service) Activity(ctx context.Context, hash, kind string, opts Activity
 		if _, err := s.principal(tx, hash, true); err != nil {
 			return err
 		}
-		if !validActivityKind(kind) {
+		if kind != "" && !validActivityKind(kind) {
 			return ErrNotFound
 		}
 		switch opts.Status {
@@ -256,13 +313,18 @@ func (s *Service) Activity(ctx context.Context, hash, kind string, opts Activity
 			if (opts.GrantType != "" && r.GrantType != opts.GrantType) || (opts.Audience != "" && r.Audience != opts.Audience) {
 				continue
 			}
-			if r.Kind != kind || (opts.Status != "" && r.Status != opts.Status) {
+			if (kind != "" && r.Kind != kind) || (opts.Status != "" && r.Status != opts.Status) {
 				continue
 			}
-			if !matchesWords(opts.Query, r.ID, r.ClientID, r.ClientName, r.UserID, r.UserName, r.UserEmail, r.GrantType, r.Audience, r.FamilyID) {
+			if !r.matches(opts.Query) {
 				continue
 			}
 			rows = append(rows, r)
+		}
+		// A search by ID is for that record, however much it led to since.
+		if i := slices.IndexFunc(rows, func(r ActivityRecord) bool { return r.ID == strings.TrimSpace(opts.Query) }); i > 0 {
+			asked := rows[i]
+			rows = slices.Insert(slices.Delete(rows, i, i+1), 0, asked)
 		}
 		result.Total = len(rows)
 		pages := (len(rows) + 9) / 10

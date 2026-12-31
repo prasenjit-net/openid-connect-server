@@ -15,11 +15,20 @@ func (h *authHandler) activity(w http.ResponseWriter, r *http.Request) {
 		h.sessionActivity(w, r)
 		return
 	}
+	h.listActivity(w, r, chi.URLParam(r, "kind"))
+}
+
+// activityRecords lists all kinds of records, or the one in the query.
+func (h *authHandler) activityRecords(w http.ResponseWriter, r *http.Request) {
+	h.listActivity(w, r, r.URL.Query().Get("kind"))
+}
+
+func (h *authHandler) listActivity(w http.ResponseWriter, r *http.Request, kind string) {
 	page, ok := searchPage(w, r)
 	if !ok {
 		return
 	}
-	result, err := h.service.Activity(r.Context(), current(r).Session.Hash, chi.URLParam(r, "kind"), identity.ActivityOptions{Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), GrantType: r.URL.Query().Get("grantType"), Audience: r.URL.Query().Get("audience"), Page: page})
+	result, err := h.service.Activity(r.Context(), current(r).Session.Hash, kind, identity.ActivityOptions{Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), GrantType: r.URL.Query().Get("grantType"), Audience: r.URL.Query().Get("audience"), Page: page})
 	if err != nil {
 		h.failure(w, err)
 		return

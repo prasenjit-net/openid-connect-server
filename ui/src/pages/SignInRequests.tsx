@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import Badge from "../components/Badge";
+import Detail from "../components/Detail";
 import Pager from "../components/Pager";
 import Seal from "../components/Seal";
 import { useToast } from "../context/ToastContext";
@@ -68,16 +69,15 @@ function Request({ request, onCancel }: { request: SignInRequest; onCancel: () =
     <details className="mt-1 text-sm text-ink-muted sm:ml-14">
       <summary className="w-fit cursor-pointer py-1">Details</summary>
       <dl>
-        <Detail label="Asked for" value={request.scopes.join(", ")} />
-        {demands && <Detail label="Demanded" value={demands} />}
-        {request.approvedAt && <Detail label="Answered" value={activityDate(request.approvedAt)} />}
-        <Detail label="Returns to" value={request.redirectUri} />
+        <Detail label="Asked for">{request.scopes.join(", ")}</Detail>
+        {demands && <Detail label="Demanded">{demands}</Detail>}
+        {request.approvedAt && <Detail label="Answered">{activityDate(request.approvedAt)}</Detail>}
+        <Detail label="Returns to">{request.redirectUri}</Detail>
+        <Detail label="Records"><Link to="/activity/records" search={{ q: request.id }} className="link">The request and what it led to</Link></Detail>
       </dl>
     </details>
   </li>;
 }
-
-const Detail = ({ label, value }: { label: string; value: string }) => <div className="grid gap-x-6 border-t border-line py-2 sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="font-semibold">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>;
 
 function CancelDialog({ request, onClose }: { request: SignInRequest; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);

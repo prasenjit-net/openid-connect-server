@@ -93,31 +93,30 @@ test("refresh monitoring keeps a renewed token on one row, lists its access toke
   const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
   try {
     const monitor = await context.newPage();
-    const initial = monitor.waitForResponse(r => new URL(r.url()).pathname === "/api/admin/activity/refresh");
-    await monitor.goto(`${BASE_URL}/activity/refresh`);
+    const initial = monitor.waitForResponse(r => new URL(r.url()).pathname === "/api/admin/activity/records");
+    // Each of the 12 access tokens is a record of its own. This was their address before all records shared a page.
+    await monitor.goto(`${BASE_URL}/activity/tokens?q=${encodeURIComponent(client.client_id)}`);
     expect((await initial).status()).toBe(200);
-    // Each of the 12 access tokens is a record of its own.
-    await monitor.goto(`${BASE_URL}/activity/tokens`);
-    await monitor.getByLabel("Search activity").fill(client.client_id);
-    await monitor.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(monitor.getByText("12 records · Page 1 of 2 · 10 per page")).toBeVisible();
+    expect(new URL(monitor.url()).pathname).toBe("/activity/records");
+    await expect(monitor.getByText("12 records · Page 1 of 2")).toBeVisible();
     await expect(monitor.locator("tbody tr")).toHaveCount(10);
     await monitor.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(monitor.getByText("12 records · Page 2 of 2 · 10 per page")).toBeVisible();
+    await expect(monitor.getByText("12 records · Page 2 of 2")).toBeVisible();
     await expect(monitor.locator("tbody tr")).toHaveCount(2);
-    // The refresh token that was renewed 11 times is one.
-    await monitor.goto(`${BASE_URL}/activity/refresh`);
-    await monitor.getByLabel("Search activity").fill(client.client_id);
-    await monitor.getByRole("combobox", { name: /^Status/ }).selectOption("active");
-    await monitor.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(monitor.getByText("1 records · Page 1 of 1 · 10 per page")).toBeVisible();
+    // The refresh token that was renewed 11 times is one, and leads to all of them.
+    await monitor.getByRole("combobox", { name: "Kind" }).selectOption("Refresh tokens");
+    await monitor.getByRole("combobox", { name: "Status" }).selectOption("active");
+    await expect(monitor.getByText("1 record · Page 1 of 1")).toBeVisible();
     await expect(monitor.getByText(/^Renewed 11 times, last /)).toBeVisible();
-    await monitor.getByText("Record details", { exact: true }).click();
-    await expect(monitor.getByText(/Absolute expiry:/)).toBeVisible();
-    await expect(monitor.getByText(/Idle expiry:/)).toBeVisible();
+    await monitor.getByRole("button", { name: "Refresh token", exact: true }).click();
+    await expect(monitor.getByRole("term").filter({ hasText: "Expires at the latest" })).toBeVisible();
+    await expect(monitor.getByRole("link", { name: "Authorization code", exact: true })).toBeVisible();
+    await monitor.getByRole("link", { name: "12 records" }).click();
+    await expect(monitor.getByText("13 records · Page 1 of 2")).toBeVisible();
+    await monitor.goBack();
     await monitor.getByRole("button", { name: "Revoke", exact: true }).click();
     await monitor.getByRole("button", { name: "Confirm revoke", exact: true }).click();
-    await expect(monitor.getByText("No activity records match.")).toBeVisible();
+    await expect(monitor.getByText("No records match.")).toBeVisible();
     expect((await userInfo(request, latest.access_token)).status()).toBe(401);
     await expectError(await request.post("/token", { form: { ...clientAuth(client), grant_type: "refresh_token", refresh_token: latest.refresh_token! } }), 400, "invalid_grant");
   } finally { await context.close(); }

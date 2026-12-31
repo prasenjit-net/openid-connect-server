@@ -47,6 +47,13 @@ test.describe("sign-in requests in the console", () => {
       const exchange = await request.post(`${BASE_URL}/token`, { form: { grant_type: "authorization_code", client_id: client.client_id, code: currentQueryParam(page, "code")!, redirect_uri: RELYING_PARTY_REDIRECT_URI, code_verifier: verifier } });
       expect(exchange.status(), await exchange.text()).toBe(200);
       await expectNewest("signed in", `${clientName} got openid and profile. They declined email.`);
+      // The request led to a code and the code to a token, which the person's consent allowed.
+      await newest.getByText("Details").click();
+      await newest.getByRole("link", { name: "The request and what it led to" }).click();
+      for (const kind of ["Sign-in request", "Authorization code", "Access token"]) await expect(console.getByRole("button", { name: kind, exact: true })).toBeVisible();
+      await expect(console.getByRole("button", { name: "Sign-in request", exact: true, expanded: true })).toBeVisible();
+      await console.getByRole("button", { name: "Access token", exact: true }).click();
+      await expect(console.getByRole("definition").first()).toHaveText("Sign-in requestAuthorization codeConsent");
 
       await authorize("consent");
       await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();

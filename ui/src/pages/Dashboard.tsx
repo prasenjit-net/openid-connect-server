@@ -38,7 +38,7 @@ function AdminOverview() {
         <Figure link={linkOptions({ to: "/audit", search: { action: "user.sign_in", result: "success", from: history.data?.from } })} value={signIns} label="sign-ins in 24 hours" />
         <Figure link={linkOptions({ to: "/audit", search: { action: "user.sign_in", result: "failure", from: history.data?.from } })} value={failures} label="failed" />
         <Figure link={linkOptions({ to: "/activity/sessions", search: { status: "active" } })} value={data && (data.sessions?.["op-sessions"] ?? 0)} label="open sessions" />
-        <Figure link={linkOptions({ to: "/activity/tokens", search: { status: "active" } })} value={data?.counts.tokens?.active} label="live access tokens" />
+        <Figure link={linkOptions({ to: "/activity/records", search: { kind: "tokens", status: "active" } })} value={data?.counts.tokens?.active} label="live access tokens" />
       </div>
     </section>
     {data && <NeedsYou overview={data} />}

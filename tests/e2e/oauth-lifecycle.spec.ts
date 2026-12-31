@@ -81,17 +81,17 @@ test("machine tokens enforce resource/scope policy, inspection audiences, monito
   const context = await browser.newContext({ storageState: ADMIN_STORAGE_STATE_PATH });
   try {
     const page = await context.newPage();
-    await page.goto(`${BASE_URL}/activity/tokens`);
-    await page.getByLabel("Search activity").fill(client.client_id);
-    await page.getByRole("combobox", { name: /^Grant type/ }).selectOption("client_credentials");
+    await page.goto(`${BASE_URL}/activity/records`);
+    await page.getByLabel("Search records").fill(client.client_id);
+    await page.getByRole("combobox", { name: "Kind" }).selectOption("Access tokens");
+    await page.getByRole("combobox", { name: "Grant type" }).selectOption("client_credentials");
     await page.getByRole("textbox", { name: "Audience", exact: true }).fill(resource.audience);
-    await page.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(page.getByText("1 records · Page 1 of 1 · 10 per page")).toBeVisible();
+    await expect(page.getByText("1 record · Page 1 of 1")).toBeVisible();
     await expect(page.getByText("Machine client", { exact: true })).toBeVisible();
     await expect(page.getByText("Awaiting sign-in", { exact: true })).toHaveCount(0);
-    await page.getByText("Record details", { exact: true }).click();
-    await expect(page.getByText(`Audience: ${resource.audience}`, { exact: true })).toBeVisible();
-    await expect(page.getByText("Grant: client_credentials", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Access token", exact: true }).click();
+    await expect(page.getByRole("definition").filter({ hasText: resource.audience })).toBeVisible();
+    await expect(page.getByRole("definition").filter({ hasText: "client_credentials" })).toBeVisible();
     expect(await page.locator("body").innerText()).not.toContain(tokens.access_token);
   } finally { await context.close(); }
 

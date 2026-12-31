@@ -4,7 +4,7 @@ import type { SessionEnder } from "./sessions";
 
 export const activityKinds = ["transactions", "codes", "tokens", "consents", "refresh"] as const;
 export type ActivityKind = typeof activityKinds[number];
-export const activityLabels: Record<ActivityKind, string> = { transactions: "Transactions", codes: "Authorization codes", tokens: "Access tokens", consents: "Consents", refresh: "Refresh tokens" };
+export const activityLabels: Record<ActivityKind, string> = { transactions: "Sign-in requests", codes: "Authorization codes", tokens: "Access tokens", consents: "Consents", refresh: "Refresh tokens" };
 export interface ActivityRecord {
  grantType?: string; audience?: string; subjectKind?: string; familyId?: string; absoluteExpiry?: string; idleExpiry?: string;
  id: string; kind: ActivityKind; status: string; clientId: string; clientName: string;
@@ -12,6 +12,10 @@ export interface ActivityRecord {
  createdAt: string | null; expiresAt: string | null; idTokenExpiresAt?: string; canRevoke: boolean;
  /** How often a refresh token was replaced by a newer one, and when last. */
  renewed?: number; renewedAt?: string;
+ /** The browser session it belongs to. */
+ sessionId?: string;
+ /** The records that made this one possible and are still there, and the number of those that have this one in theirs. */
+ cameFrom?: { kind: ActivityKind; id: string }[]; ledTo?: number;
 }
 export interface ActivityList { records: ActivityRecord[]; total: number; page: number; pageSize: number; }
 export interface ActivityCounts { total: number; active: number; revoked: number; expired: number; completed: number; refused: number; consumed: number; }
@@ -41,7 +45,7 @@ export interface ClientUse { clientId: string; clientName: string; tokens: numbe
 /** Counts for 24 clock hours, the first beginning at `from`. */
 export interface SignInHistory { from: string; succeeded: number[]; failed: number[] }
 
-const recordNames: Record<ActivityKind, string> = { consents: "consent", transactions: "sign-in request", codes: "authorization code", tokens: "access token", refresh: "refresh token" };
+export const recordNames: Record<ActivityKind, string> = { consents: "consent", transactions: "sign-in request", codes: "authorization code", tokens: "access token", refresh: "refresh token" };
 
 /** Loads everything that shows access and sessions again, after a change that can end them. */
 export const refreshActivity = (cache: QueryClient) => Promise.all([["activity"], ["activity-overview"], ["clients-in-use"], ["session-activity"]].map((queryKey) => cache.invalidateQueries({ queryKey })));

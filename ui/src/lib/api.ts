@@ -140,7 +140,8 @@ export const api = {
  revokeRegistrationToken: (id: string) => request<void>(`/api/admin/registration-tokens/${encodeURIComponent(id)}/revoke`, {method: "POST", body: "{}"}),
  issueClientRegistrationToken: (id: string) => request<{token: string}>(`/api/admin/clients/${encodeURIComponent(id)}/registration-token`, {method: "POST", body: "{}"}),
  revokeClientRegistrationToken: (id: string) => request<void>(`/api/admin/clients/${encodeURIComponent(id)}/registration-token`, {method: "DELETE"}),
-  activity: (kind: ActivityKind, params: { q: string; status: string; grantType?: string; audience?: string; page: number }, signal?: AbortSignal) => request<ActivityList>(`/api/admin/activity/${kind}?${new URLSearchParams({ ...params, page: String(params.page) })}`, { signal }),
+  /** Records of every kind, or of one. A search for the ID of a record also finds what it led to. */
+  records: ({ page, ...filters }: { kind: ActivityKind | ""; q: string; status: string; grantType: string; audience: string; page: number }, signal?: AbortSignal) => request<ActivityList>(`/api/admin/activity/records?${new URLSearchParams({ ...filters, page: String(page) })}`, { signal }),
   auditLog: (filters: AuditFilters, page: number, signal?: AbortSignal) => {
     const params = auditParams(filters);
     params.set("page", String(page));

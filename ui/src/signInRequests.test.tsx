@@ -76,7 +76,9 @@ it("shows what the app asked for in the details", async () => {
     ["Demanded", "a new sign-in, a sign-in at most 300 seconds old, approval again"],
     ["Answered", new Date("2026-01-01T08:00:35Z").toLocaleString()],
     ["Returns to", "https://ledgerline.example.test/callback"],
+    ["Records", "The request and what it led to"],
   ]);
+  expect(screen.getByRole("link", { name: "The request and what it led to" })).toHaveAttribute("href", "/activity/records?q=request-0");
 });
 
 it("asks before it cancels a request, and cancels the code once there is one", async () => {
