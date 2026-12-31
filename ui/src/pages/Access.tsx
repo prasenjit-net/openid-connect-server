@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import ActivityNavigation from "../components/ActivityNavigation";
 import Badge from "../components/Badge";
 import Pager from "../components/Pager";
 import Seal from "../components/Seal";
@@ -24,7 +23,6 @@ export default function AccessPage() {
   const { data } = query;
   const current = data?.signIns.find((signIn) => signIn.id === id) ?? data?.signIns[0];
   return <div className="flex flex-col gap-5">
-    <ActivityNavigation current="access" />
     <p className="max-w-prose text-ink-muted">Follow one sign-in from consent to token. Choose a step to see what ending it would take down.</p>
     {query.error && <p role="alert" className="text-err">{query.error.message}</p>}
     <div className="grid items-start gap-x-10 gap-y-7 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
@@ -101,7 +99,7 @@ function Steps({ signIn, linked }: { signIn: SignInAccess; linked: boolean }) {
           </div>
           {live && step.expiresAt && <span className="text-sm text-ink-muted tabular-nums">{timeLeft(step.expiresAt)}</span>}
           <Badge tone={ended || step.status === "revoked" ? "err" : live ? "ok" : "neutral"}>{ended ? "will end" : step.status}</Badge>
-          {step.kind === "session" && <a className="btn btn-secondary btn-sm" href={`/activity/op-sessions?q=${encodeURIComponent(step.id)}`}>View session</a>}
+          {step.kind === "session" && <Link className="btn btn-secondary btn-sm" to="/activity/op-sessions" search={{ q: step.id }}>View session</Link>}
           {step.canRevoke && <button type="button" className="btn btn-secondary btn-sm" aria-label={`${ending[step.kind] ?? "Revoke"} ${stepLabels[step.kind].toLowerCase()}`} aria-pressed={chosen?.id === step.id} disabled={revoke.isPending} onClick={() => { revoke.reset(); setChosen(step); }}>{ending[step.kind] ?? "Revoke"}</button>}
         </div>
       </li>;

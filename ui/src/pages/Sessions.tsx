@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { sessionKinds, sessionLabels, type SessionKind, type SessionRecord } from "../lib/sessions";
-import ActivityNavigation from "../components/ActivityNavigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useAuth } from "../context/AuthContext";
 
 const stamp = (value: string) => !value || value.startsWith("0001-") ? "—" : new Date(value).toLocaleString();
-export default function SessionsPage({kind: initialKind = "op-sessions", admin = false}: {kind?: SessionKind; admin?: boolean}) {
+export default function SessionsPage({kind: initialKind = "op-sessions", admin = false, q = "", status = ""}: {kind?: SessionKind; admin?: boolean; q?: string; status?: string}) {
  const [kind, setKind] = useState(initialKind);
- const [filters, setFilters] = useState({q: new URLSearchParams(window.location.search).get("q") ?? "", status: new URLSearchParams(window.location.search).get("status") ?? "", page: 1});
+ const [filters, setFilters] = useState({q, status, page: 1});
  const [selected, setSelected] = useState<{record?: SessionRecord; scope?: string; revoke?: boolean; userId?: string} | null>(null);
  const [password, setPassword] = useState(""); const [offline, setOffline] = useState(false);
- const dialog = useRef<HTMLDialogElement>(null); const cache = useQueryClient(); const auth = useAuth();
+ const dialog = useRef<HTMLDialogElement>(null); const cache = useQueryClient(); const auth = useAuth(); const navigate = useNavigate();
  const [message, setMessage] = useState("");
  const query = useQuery({queryKey: ["session-activity", admin, kind, filters], queryFn: ({signal}) => api.sessionActivity(kind, admin, filters, signal), refetchInterval: selected ? false : 15_000});
  useEffect(() => { if (selected) dialog.current?.showModal(); else dialog.current?.close(); }, [selected]);
@@ -30,8 +30,7 @@ export default function SessionsPage({kind: initialKind = "op-sessions", admin =
  const select = (value: NonNullable<typeof selected>) => {mutation.reset();setPassword("");setOffline(false);setSelected(value);};
  const rows = query.data?.records ?? [];
  return <div className="flex flex-col gap-4">
-  {admin ? <ActivityNavigation current={kind}/> : <><h2 className="text-xl font-semibold">Manage your sessions</h2><nav className="flex flex-wrap gap-2" aria-label="Your session categories">{sessionKinds.map(value => <button key={value} className={`btn ${kind === value ? "btn-primary" : "btn-secondary"}`} onClick={() => {setKind(value);setFilters({...filters,page:1});}}>{sessionLabels[value]}</button>)}</nav></>}
-  <h2 className="text-lg font-semibold">{sessionLabels[kind]}</h2>
+  {!admin && <><h2 className="text-xl font-semibold">Manage your sessions</h2><nav className="flex flex-wrap gap-2" aria-label="Your session categories">{sessionKinds.map(value => <button key={value} className={`btn ${kind === value ? "btn-primary" : "btn-secondary"}`} onClick={() => {setKind(value);setFilters({...filters,page:1});}}>{sessionLabels[value]}</button>)}</nav><h2 className="text-lg font-semibold">{sessionLabels[kind]}</h2></>}
   <p className="text-sm text-ink-muted">These are sessions known to the provider. App-only logout and activity inside an app are not observable here. Last seen means the last provider interaction. Ended records are retained for 30 days.</p>
   {!admin && kind === "op-sessions" && <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" onClick={() => select({scope:"other"})}>Sign out other sessions</button><button className="btn btn-secondary" onClick={() => select({scope:"all"})}>Sign out all sessions</button></div>}
   {message && <p role="status">{message}</p>}
@@ -47,7 +46,7 @@ export default function SessionsPage({kind: initialKind = "op-sessions", admin =
     <td className="p-2"><strong>{row.clientName || row.clientId || row.userName || "Provider session"}</strong>{row.current && <span className="ml-2">Current session</span>}<p className="text-ink-muted">{row.device || row.userName}</p><details><summary>Details</summary><dl><dt>ID</dt><dd className="break-all">{row.id}</dd><dt>Provider session</dt><dd className="break-all">{row.opSessionId}</dd><dt>Created</dt><dd>{stamp(row.createdAt)}</dd><dt>Expiry</dt><dd>{stamp(row.expiresAt)}</dd><dt>Ended</dt><dd>{stamp(row.endedAt)}</dd>{row.reason && <><dt>Reason</dt><dd>{row.reason}</dd></>}{row.actor && <><dt>Actor</dt><dd>{row.actor}</dd></>}{row.channel && <><dt>Channel / attempts</dt><dd>{row.channel} / {row.attempts ?? 0}{row.httpStatus ? ` (HTTP ${row.httpStatus})` : ""}</dd></>}{row.errorCode && <><dt>Last delivery error</dt><dd>{row.errorCode}</dd><dt>Next attempt</dt><dd>{stamp(row.nextAttempt ?? "")}</dd></>}{row.history?.map((attempt,index) => <div key={index}><dt>Attempt {index+1}</dt><dd>{stamp(attempt.at)} · {attempt.httpStatus || attempt.errorCode || "pending"}</dd></div>)}</dl></details></td>
     <td className="p-2">{row.status}{row.deliveryStatuses.map(status => <p key={status} className="text-ink-muted">{status}</p>)}</td>
     <td className="p-2">{stamp(row.lastSeenAt)}{kind === "op-sessions" && <p>{row.appCount} known app associations</p>}</td>
-    <td className="p-2"><div className="flex flex-col gap-2">{kind !== "logout-events" && row.status === "active" && <button className="btn btn-secondary" onClick={() => select({record:row})}>Sign out</button>}{admin && kind === "logout-events" && row.channel === "backchannel" && row.status === "failed" && <button className="btn btn-secondary" onClick={() => select({record:row})}>Retry notification</button>}{!admin && kind === "app-sessions" && <button className="btn btn-secondary" onClick={() => select({record:row,revoke:true})}>Revoke app access</button>}{admin && kind === "op-sessions" && <button className="btn btn-secondary" onClick={() => select({userId:row.userId})}>Sign out user sessions</button>}{kind === "op-sessions" && <button className="btn btn-secondary" onClick={() => {if(admin){window.location.assign(`/activity/app-sessions?q=${encodeURIComponent(row.id)}`);return;}setKind("app-sessions");setFilters({q:row.id,status:"",page:1});}}>View apps</button>}</div></td>
+    <td className="p-2"><div className="flex flex-col gap-2">{kind !== "logout-events" && row.status === "active" && <button className="btn btn-secondary" onClick={() => select({record:row})}>Sign out</button>}{admin && kind === "logout-events" && row.channel === "backchannel" && row.status === "failed" && <button className="btn btn-secondary" onClick={() => select({record:row})}>Retry notification</button>}{!admin && kind === "app-sessions" && <button className="btn btn-secondary" onClick={() => select({record:row,revoke:true})}>Revoke app access</button>}{admin && kind === "op-sessions" && <button className="btn btn-secondary" onClick={() => select({userId:row.userId})}>Sign out user sessions</button>}{kind === "op-sessions" && <button className="btn btn-secondary" onClick={() => {if(admin){void navigate({to:"/activity/app-sessions",search:{q:row.id}});return;}setKind("app-sessions");setFilters({q:row.id,status:"",page:1});}}>View apps</button>}</div></td>
    </tr>)}</tbody></table></div>}
    <div className="flex items-center gap-3 mt-4"><button className="btn btn-secondary" disabled={(query.data?.page ?? 1) <= 1} onClick={() => setFilters({...filters,page:Math.max(1,filters.page-1)})}>Previous</button><span>Page {query.data?.page ?? 1} · {query.data?.total ?? 0} records</span><button className="btn btn-secondary" disabled={(query.data?.page ?? 1)*10 >= (query.data?.total ?? 0)} onClick={() => setFilters({...filters,page:filters.page+1})}>Next</button></div>
   </section>

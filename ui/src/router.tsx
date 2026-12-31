@@ -5,7 +5,7 @@ import AccessPage from "./pages/Access";
 import ActivityPage from "./pages/Activity";
 import AuditLogPage from "./pages/AuditLog";
 import { activityKinds } from "./lib/activity";
-import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Outlet, redirect, useSearch } from "@tanstack/react-router";
 import { AdminGuard, AuthGuard } from "./components/AuthGuard";
 import ConfirmAccountPage from "./pages/ConfirmAccount";
 import CreateAccountPage from "./pages/CreateAccount";
@@ -92,16 +92,28 @@ const clientCreateRoute = createRoute({ getParentRoute: () => clientsRoute, path
 const clientRegistrationRoute = createRoute({ getParentRoute: () => clientsRoute, path: "registration", beforeLoad: () => { throw redirect({ to: "/activity/initial-access-tokens", replace: true }); } });
 const clientDetailRoute = createRoute({ getParentRoute: () => clientsRoute, path: "$clientId", validateSearch: (search: Record<string, unknown>): { tab?: ClientTab } => ({ tab: clientTabs.find((tab) => tab === search.tab) }), component: ClientDetailPage });
 
-const initialTokensRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/activity/initial-access-tokens", component: () => <AdminGuard><InitialAccessTokensPage /></AdminGuard> });
-
 const sessionRoute = createRoute({getParentRoute: () => protectedRoute, path: "/sessions", component: SessionsPage});
-const sessionActivityRoutes = sessionKinds.map(kind => createRoute({getParentRoute: () => protectedRoute, path: `/activity/${kind}`, component: () => <AdminGuard><SessionsPage key={kind} kind={kind} admin /></AdminGuard>}));
 
-const accessRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/activity/access", validateSearch: (search: Record<string, unknown>): { id?: string } => ({ id: typeof search.id === "string" ? search.id : undefined }), component: () => <AdminGuard><AccessPage /></AdminGuard> });
-const activityRoutes = activityKinds.map(kind => createRoute({ getParentRoute: () => protectedRoute, path: `/activity/${kind}`, component: () => <AdminGuard><ActivityPage key={kind} kind={kind} /></AdminGuard> }));
+// Every activity page is for administrators: the guard is here, once, so a new page cannot miss it.
+// A number is a search such as ?q=42, which the router has already parsed.
+const text = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+const activityRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/activity", component: () => <AdminGuard><Outlet /></AdminGuard> });
+const activityIndexRoute = createRoute({ getParentRoute: () => activityRoute, path: "/", beforeLoad: () => { throw redirect({ to: "/activity/access", replace: true }); } });
+const accessRoute = createRoute({ getParentRoute: () => activityRoute, path: "access", validateSearch: (search: Record<string, unknown>): { id?: string } => ({ id: text(search.id) }), component: AccessPage });
+const sessionActivityRoutes = sessionKinds.map((kind) => createRoute({
+  getParentRoute: () => activityRoute,
+  path: kind,
+  validateSearch: (search: Record<string, unknown>): { q?: string; status?: string } => ({ q: text(search.q), status: text(search.status) }),
+  component: function SessionActivity() {
+    const { q, status } = useSearch({ strict: false });
+    return <SessionsPage key={`${kind} ${q} ${status}`} kind={kind} q={q} status={status} admin />;
+  },
+}));
+const activityRoutes = activityKinds.map((kind) => createRoute({ getParentRoute: () => activityRoute, path: kind, component: () => <ActivityPage key={kind} kind={kind} /> }));
+const initialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", component: InitialAccessTokensPage });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, accessRoute, ...sessionActivityRoutes, ...activityRoutes, initialTokensRoute, dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, ...sessionActivityRoutes, ...activityRoutes, initialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
 });
 declare module "@tanstack/react-router" { interface Register { router: typeof router; } }

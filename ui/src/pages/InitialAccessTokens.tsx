@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { api } from "../lib/api";
 import type { InitialToken } from "../lib/registration";
-import ActivityNavigation from "../components/ActivityNavigation";
 
 export default function InitialAccessTokensPage() {
     const [draft, setDraft] = useState("");
@@ -32,11 +31,10 @@ export default function InitialAccessTokensPage() {
     };
     const active = (item: InitialToken) => item.status === "active" && new Date(item.expiresAt).getTime() > Date.now();
     return <div className="flex min-w-0 flex-col gap-4">
-        <ActivityNavigation current="initial-access-tokens" />
         <p className="text-sm text-ink-muted">Monitor initial access tokens, remaining registrations, and expiry. Refreshes every 15 seconds. Issue new tokens from the client list.</p>
         <Link to="/clients" className="self-start text-sm text-accent hover:underline">Go to clients</Link>
         {error && <p role="alert" className="rounded-lg bg-err-soft p-3 text-sm text-err">{error.message}</p>}
-        <section className="card"><h2 className="mb-3 font-semibold">Initial access tokens</h2>
+        <section className="card">
             <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); search(); }}><label className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">Search tokens<input className="input" type="search" maxLength={254} value={draft} onChange={e => setDraft(e.target.value)} placeholder="Label, token ID, or status" /></label><button type="submit" className="btn btn-secondary" disabled={busy}>Search</button><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void query.refetch()}>Refresh</button></form>
             {query.isPending && <p role="status" className="mt-3 text-sm">Loading initial access tokens…</p>}
             {result && <><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-surface-2"><tr>{["Label", "Status", "Remaining uses", "Expires", "Action"].map(x => <th key={x} className="p-3 font-medium">{x}</th>)}</tr></thead><tbody>
