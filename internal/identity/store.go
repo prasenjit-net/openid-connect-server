@@ -105,6 +105,9 @@ type ReadTx interface {
 	PasswordReset(hash string) (PasswordReset, error)
 	PendingRegistration(hash string) (PendingRegistration, error)
 	CountAuditEntries(AuditFilter) (int, error)
+	// CountAuditByHour counts matches by whole hours since filter.From, which
+	// must be set. Hours without a match are absent.
+	CountAuditByHour(AuditFilter) (map[int]int, error)
 	// AuditEntries returns matches, newest first.
 	AuditEntries(filter AuditFilter, offset, limit int) ([]AuditEntry, error)
 }

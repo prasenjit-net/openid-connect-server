@@ -6,6 +6,7 @@ import (
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 func (h *authHandler) activity(w http.ResponseWriter, r *http.Request) {
@@ -14,17 +15,8 @@ func (h *authHandler) activity(w http.ResponseWriter, r *http.Request) {
 		h.sessionActivity(w, r)
 		return
 	}
-	page := 1
-	if raw := r.URL.Query().Get("page"); raw != "" {
-		var err error
-		page, err = strconv.Atoi(raw)
-		if err != nil || page < 1 {
-			respondError(w, 400, "VALIDATION_ERROR", "Page must be a positive integer.")
-			return
-		}
-	}
-	if len(r.URL.Query().Get("q")) > 254 {
-		respondError(w, 400, "VALIDATION_ERROR", "Search is too long.")
+	page, ok := searchPage(w, r)
+	if !ok {
 		return
 	}
 	result, err := h.service.Activity(r.Context(), current(r).Session.Hash, chi.URLParam(r, "kind"), identity.ActivityOptions{Query: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), GrantType: r.URL.Query().Get("grantType"), Audience: r.URL.Query().Get("audience"), Page: page})
@@ -40,10 +32,69 @@ func (h *authHandler) overview(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
-	respondJSON(w, 200, struct {
+	body := struct {
 		identity.ActivityOverview
-		ProtocolEnabled bool `json:"protocolEnabled"`
-	}{result, h.cfg.OIDC.Enabled})
+		ProtocolEnabled     bool       `json:"protocolEnabled"`
+		SigningKeyExpiresAt *time.Time `json:"signingKeyExpiresAt,omitempty"`
+	}{ActivityOverview: result, ProtocolEnabled: h.cfg.OIDC.Enabled}
+	if h.oidc != nil {
+		if expiry := h.oidc.Keys.ActiveExpiry(); !expiry.IsZero() {
+			body.SigningKeyExpiresAt = &expiry
+		}
+	}
+	respondJSON(w, 200, body)
+}
+
+func (h *authHandler) accessBySignIn(w http.ResponseWriter, r *http.Request) {
+	page, ok := searchPage(w, r)
+	if !ok {
+		return
+	}
+	result, err := h.service.AccessBySignIn(r.Context(), current(r).Session.Hash, r.URL.Query().Get("q"), page)
+	h.respondActivity(w, result, err)
+}
+
+func (h *authHandler) clientsInUse(w http.ResponseWriter, r *http.Request) {
+	result, err := h.service.ClientsInUse(r.Context(), current(r).Session.Hash)
+	h.respondActivity(w, map[string]any{"clients": result}, err)
+}
+
+func (h *authHandler) signInHistory(w http.ResponseWriter, r *http.Request) {
+	result, err := h.service.SignInHistory(r.Context(), current(r).Session.Hash)
+	h.respondActivity(w, result, err)
+}
+
+func (h *authHandler) previewRevocation(w http.ResponseWriter, r *http.Request) {
+	result, err := h.service.PreviewRevocation(r.Context(), current(r).Session.Hash, chi.URLParam(r, "kind"), chi.URLParam(r, "id"))
+	h.respondActivity(w, result, err)
+}
+
+func (h *authHandler) respondActivity(w http.ResponseWriter, result any, err error) {
+	switch {
+	case errors.Is(err, identity.ErrActivityNotActive):
+		respondError(w, http.StatusConflict, "ACTIVITY_NOT_ACTIVE", err.Error())
+	case err != nil:
+		h.failure(w, err)
+	default:
+		respondJSON(w, http.StatusOK, result)
+	}
+}
+
+// searchPage reads the page of a search, or responds and returns false.
+func searchPage(w http.ResponseWriter, r *http.Request) (int, bool) {
+	page := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		var err error
+		if page, err = strconv.Atoi(raw); err != nil || page < 1 {
+			respondError(w, 400, "VALIDATION_ERROR", "Page must be a positive integer.")
+			return 0, false
+		}
+	}
+	if len(r.URL.Query().Get("q")) > 254 {
+		respondError(w, 400, "VALIDATION_ERROR", "Search is too long.")
+		return 0, false
+	}
+	return page, true
 }
 func (h *authHandler) revokeActivity(w http.ResponseWriter, r *http.Request) {
 	var in struct{}

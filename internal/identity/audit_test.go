@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -100,6 +101,24 @@ func checkAuditLog(t *testing.T, store Store) {
 		if entries, total = read(test.filter, 0, 10); details(entries) != test.want || total != len(entries) {
 			t.Errorf("%s: want %q, got %q (total %d)", name, test.want, details(entries), total)
 		}
+	}
+	if err := store.Read(ctx, func(tx ReadTx) error {
+		for name, test := range map[string]struct {
+			filter AuditFilter
+			want   map[int]int
+		}{
+			"one hour":     {AuditFilter{From: base}, map[int]int{0: 3}},
+			"hour borders": {AuditFilter{From: base.Add(2*time.Minute - 5*time.Hour)}, map[int]int{4: 1, 5: 2}},
+			"filtered":     {AuditFilter{From: base, Action: AuditSignIn, Result: AuditFailure}, map[int]int{0: 1}},
+			"none":         {AuditFilter{From: base.Add(time.Hour)}, map[int]int{}},
+		} {
+			if got, err := tx.CountAuditByHour(test.filter); err != nil || !maps.Equal(got, test.want) {
+				t.Errorf("%s: want %v, got %v (%v)", name, test.want, got, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	// Ordinary cleanup must leave the log alone.
 	if err := write(func(tx Tx) error {

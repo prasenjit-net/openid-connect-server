@@ -13,6 +13,7 @@ import (
 type mongoOperations struct {
 	findOne        func(coll *mongo.Collection, filter any, opts ...options.Lister[options.FindOneOptions]) *mongo.SingleResult
 	find           func(coll *mongo.Collection, filter any, opts ...options.Lister[options.FindOptions]) (*mongoCursor, error)
+	aggregate      func(coll *mongo.Collection, pipeline any) (*mongoCursor, error)
 	replaceOne     func(coll *mongo.Collection, filter, replacement any, opts ...options.Lister[options.ReplaceOptions]) (*mongo.UpdateResult, error)
 	updateOne      func(coll *mongo.Collection, filter, update any, opts ...options.Lister[options.UpdateOneOptions]) (*mongo.UpdateResult, error)
 	updateMany     func(coll *mongo.Collection, filter, update any, opts ...options.Lister[options.UpdateManyOptions]) (*mongo.UpdateResult, error)
@@ -28,16 +29,21 @@ type mongoCursor struct {
 }
 
 func bindMongoOperations(ctx context.Context) mongoOperations {
+	cursor := func(cur *mongo.Cursor, err error) (*mongoCursor, error) {
+		if err != nil {
+			return nil, err
+		}
+		return &mongoCursor{Cursor: cur, next: func() bool { return cur.Next(ctx) }, close: func() error { return cur.Close(ctx) }}, nil
+	}
 	return mongoOperations{
 		findOne: func(coll *mongo.Collection, filter any, opts ...options.Lister[options.FindOneOptions]) *mongo.SingleResult {
 			return coll.FindOne(ctx, filter, opts...)
 		},
 		find: func(coll *mongo.Collection, filter any, opts ...options.Lister[options.FindOptions]) (*mongoCursor, error) {
-			cur, err := coll.Find(ctx, filter, opts...)
-			if err != nil {
-				return nil, err
-			}
-			return &mongoCursor{Cursor: cur, next: func() bool { return cur.Next(ctx) }, close: func() error { return cur.Close(ctx) }}, nil
+			return cursor(coll.Find(ctx, filter, opts...))
+		},
+		aggregate: func(coll *mongo.Collection, pipeline any) (*mongoCursor, error) {
+			return cursor(coll.Aggregate(ctx, pipeline))
 		},
 		replaceOne: func(coll *mongo.Collection, filter, replacement any, opts ...options.Lister[options.ReplaceOptions]) (*mongo.UpdateResult, error) {
 			return coll.ReplaceOne(ctx, filter, replacement, opts...)

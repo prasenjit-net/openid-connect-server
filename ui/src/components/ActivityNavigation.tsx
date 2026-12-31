@@ -1,14 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import {
   IconActivity, IconClock, IconFileText, IconKey, IconLayers,
-  IconMonitor, IconServer, IconShield, IconExternal,
+  IconMonitor, IconServer, IconShield, IconExternal, IconUser,
 } from "../icons";
 import { sessionKinds, sessionLabels, type SessionKind } from "../lib/sessions";
 import { activityKinds, activityLabels, type ActivityKind } from "../lib/activity";
 
-type ActivityCategory = ActivityKind | SessionKind | "initial-access-tokens";
+type ActivityCategory = "access" | ActivityKind | SessionKind | "initial-access-tokens";
 
 const categoryIcons = {
+  access: IconUser,
   "op-sessions": IconServer,
   "app-sessions": IconMonitor,
   "logout-events": IconExternal,
@@ -21,6 +22,7 @@ const categoryIcons = {
 };
 
 const categories: { kind: ActivityCategory; label: string }[] = [
+  { kind: "access", label: "By sign-in" },
   ...sessionKinds.map(kind => ({ kind, label: sessionLabels[kind] })),
   ...activityKinds.map(kind => ({ kind, label: activityLabels[kind] })),
   { kind: "initial-access-tokens", label: "Initial access tokens" },

@@ -24,6 +24,7 @@ beforeEach(() => {
  vi.spyOn(api,"session").mockResolvedValue({ user: admin, csrfToken: "csrf", expiresAt: new Date(Date.now()+3600000).toISOString() });
  vi.spyOn(api,"clients").mockResolvedValue({ clients: [client], total: 1, page: 1, pageSize: 10 });
  vi.spyOn(api,"client").mockResolvedValue(client);
+ vi.spyOn(api,"clientsInUse").mockResolvedValue({ clients:[{ clientId:"portal-id",clientName:"Portal",tokens:7,people:3 }] });
  vi.spyOn(api,"openidMetadata").mockResolvedValue({ issuer:"https://id.example",token_endpoint:"https://id.example/token" });
 });
 describe("client management", () => {
@@ -41,6 +42,7 @@ describe("client management", () => {
   expect(await screen.findByText("No clients yet. Add the first one.")).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Search clients"),"Portal");
   await screen.findByRole("link",{ name:"Portal" });
+  expect(await screen.findByRole("row",{ name:/Portal .* 3 7 Ready/ })).toBeInTheDocument();
   expect(api.clients).toHaveBeenCalledTimes(2);
   await userEvent.click(screen.getByRole("button",{ name:"Next" }));
   expect(api.clients).toHaveBeenLastCalledWith({ q:"Portal",page:2 },expect.any(AbortSignal));

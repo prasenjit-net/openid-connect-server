@@ -229,3 +229,29 @@ func TestBearerAccessTokenCannotUnlockAdminAPI(t *testing.T) {
 		t.Fatalf("a bearer access token must never unlock /api/admin; got %d: %s", adminRec.Code, adminRec.Body.String())
 	}
 }
+
+func TestPendingAppIsOnlyNamedToTheBrowserThatAsked(t *testing.T) {
+	rig, session, txnID, binding, clientID, _ := newOIDCRig(t)
+	nobody := browserSession{}
+	path := "/public/authorization/" + txnID
+	res := rig.request(t, "GET", path, nil, nobody, binding)
+	expectStatus(t, res, 200)
+	var app oidc.PendingApp
+	if err := json.Unmarshal(res.Body.Bytes(), &app); err != nil {
+		t.Fatal(err)
+	}
+	if app != (oidc.PendingApp{ClientID: clientID, ClientName: "Example RP"}) {
+		t.Fatalf("wrong app: %+v", app)
+	}
+	unknown := rig.request(t, "GET", "/public/authorization/unknown", nil, nobody, binding)
+	expectStatus(t, unknown, 404)
+	for name, other := range map[string]string{"no cookie": "", "another browser": "another"} {
+		res := rig.request(t, "GET", path, nil, nobody, other)
+		expectStatus(t, res, 404)
+		if res.Body.String() != unknown.Body.String() {
+			t.Fatalf("%s: the answer shows that the request exists", name)
+		}
+	}
+	expectStatus(t, rig.request(t, "POST", "/user/authorization/"+txnID+"/decision", map[string]any{"approve": false}, session, binding), 200)
+	expectStatus(t, rig.request(t, "GET", path, nil, nobody, binding), 404)
+}

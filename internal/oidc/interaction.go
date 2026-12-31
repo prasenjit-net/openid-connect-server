@@ -155,6 +155,38 @@ func (s *Service) hasValidConsent(ctx context.Context, userID string, client ide
 	return consentCovers(consent, client, requestedScopes), nil
 }
 
+// PendingApp is the app that a sign-in request came from.
+type PendingApp struct {
+	ClientID   string `json:"clientId"`
+	ClientName string `json:"clientName"`
+}
+
+// PendingApp resolves a sign-in request for the browser that began it, and
+// answers every other caller, and every request that has ended, the same way.
+func (s *Service) PendingApp(r *http.Request, id string) (PendingApp, error) {
+	var app PendingApp
+	binding, ok := s.currentBinding(r)
+	if !ok {
+		return app, identity.ErrNotFound
+	}
+	err := s.Store.Read(r.Context(), func(tx identity.ReadTx) error {
+		txn, err := tx.AuthzTransaction(id)
+		if err != nil {
+			return err
+		}
+		if txn.Revoked || txn.Consumed || !s.Now().Before(txn.ExpiresAt) || !bindingMatches(txn, binding) {
+			return identity.ErrNotFound
+		}
+		client, err := tx.Client(txn.ClientID)
+		if err != nil {
+			return err
+		}
+		app = PendingApp{ClientID: client.ID, ClientName: client.DisplayName()}
+		return nil
+	})
+	return app, err
+}
+
 // Status and Decide share one atomic completion boundary. No code or consent can
 // escape a failed write, and competing continuations cannot both consume a request.
 func (s *Service) Status(r *http.Request, principal identity.Principal, id string) TransactionView {

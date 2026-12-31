@@ -6,6 +6,17 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// pendingApp names the app behind a sign-in request before anyone has signed
+// in. Only the browser that began the request can ask.
+func (h *authHandler) pendingApp(w http.ResponseWriter, r *http.Request) {
+	app, err := h.oidc.PendingApp(r, chi.URLParam(r, "id"))
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, app)
+}
+
 // authorizationStatus resolves a pending /authorize transaction for the
 // signed-in browser: whether it can complete immediately, needs a consent
 // decision, or has failed. It reuses the standard authenticated-GET

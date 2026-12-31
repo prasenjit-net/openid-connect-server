@@ -1,27 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useLocation, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import AuthLayout from "../components/AuthLayout";
 import ConsentScreen from "../components/ConsentScreen";
 import ProtocolErrorScreen from "../components/ProtocolErrorScreen";
 import { useAuth } from "../context/AuthContext";
+import { usePendingApp } from "../hooks/usePendingApp";
 import { api } from "../lib/api";
 import { navigateExternal } from "../lib/navigation";
 
 export default function OIDCContinuePage() {
   const auth = useAuth();
-  const location = useLocation();
   const navigate = useNavigate();
   const search = useSearch({ from: "/oidc/continue" });
+  // Not the current address: that is already the sign-in page while this page goes away.
+  const here = `/oidc/continue?tx=${encodeURIComponent(search.tx)}`;
+  const { app } = usePendingApp(here);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!auth.loading && !auth.error && !auth.user) {
-      void navigate({ to: "/login", search: { redirect: location.href }, replace: true });
+      void navigate({ to: "/login", search: { redirect: here }, replace: true });
     }
-  }, [auth.loading, auth.error, auth.user, location.href, navigate]);
+  }, [auth.loading, auth.error, auth.user, here, navigate]);
 
   const query = useQuery({
     queryKey: ["oidc-authorization", search.tx],
@@ -54,14 +57,14 @@ export default function OIDCContinuePage() {
     }
   };
 
-  if (auth.loading || !auth.user || query.isPending) return <Waiting label="Loading" />;
+  if (auth.loading || !auth.user || query.isPending) return <Waiting label="Loading" app={app} />;
   if (query.isError) return <ProtocolErrorScreen message={query.error instanceof Error ? query.error.message : "Unable to load this sign-in request."} />;
   const { data } = query;
   if (data.status === "error") return <ProtocolErrorScreen message={data.message || "This sign-in request is no longer valid."} />;
-  if (data.status === "complete") return <Waiting label="Redirecting" />;
+  if (data.status === "complete") return <Waiting label="Redirecting" app={app} />;
   return <ConsentScreen app={{ id: data.clientId ?? "", name: data.clientName || "This application" }} user={auth.user} returnTo={data.returnTo} selfRegistered={data.selfRegistered} scopes={data.scopes ?? []} busy={busy} leaving={leaving} error={error} onDecide={(approve, scopes) => void decide(approve, scopes)} />;
 }
 
-function Waiting({ label }: { label: string }) {
-  return <AuthLayout cover={{ lead: "Sign in with" }}><div className="spinner mx-auto" role="status" aria-label={label} /></AuthLayout>;
+function Waiting({ label, app }: { label: string; app?: { id: string; name: string } }) {
+  return <AuthLayout cover={app ? { lead: "Signing in to", app } : { lead: "Sign in with" }}><div className="spinner mx-auto" role="status" aria-label={label} /></AuthLayout>;
 }
