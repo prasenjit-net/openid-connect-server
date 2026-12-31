@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenID Connect Server redesign</title>
+<meta name="claude:search" content="Clickable mock-up of a redesigned identity server: sign-in, consent, first-run setup, sign-out and error pages plus the full admin console. Switch screens from the strip at the top, follow a sign-in, preview a revocation, edit a client and change the theme inks. Petrol and salmon security-print look with engraved rosette seals. Also known as an OIDC admin UI prototype or login page mock.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..900&family=Spline+Sans+Mono:wght@400..600&display=swap">
+<style>
+/* Tokens. Everything below uses these names, so they can move to ui/src/styles/index.css as they are. */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#0e181a);--ink:light-dark(#0b2327,#e7f0ef);--ink2:light-dark(#4a6165,#a3b7b9);
+--line:light-dark(#dae3e2,#26393d);--line2:light-dark(#8fa4a6,#577176);
+--field:light-dark(#fdebe4,#17272a);--hover:light-dark(#f2f6f5,#142124);
+--cover:light-dark(#07383f,#06262b);--cover-hi:light-dark(#0f4c55,#0f3b42);--on-cover:#f3faf9;--on-cover2:#a9c6c8;
+--brand:light-dark(#0a5560,#8bdad4);--on-brand:light-dark(#fff,#04201f);
+--la:#ff9d85;--lb:#86d3ce;--mark:light-dark(#d6512f,#ff9d85);
+--ok:light-dark(#0b6b5a,#7fd6bd);--warn:light-dark(#8a5200,#f0c274);--bad:light-dark(#b3173a,#ff94a4);
+--ok-f:light-dark(#dff2ec,#14332e);--warn-f:light-dark(#fbeccb,#362a14);--bad-f:light-dark(#fce3e6,#3a1a21);
+--sans:"Schibsted Grotesk",system-ui,sans-serif;--mono:"Spline Sans Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-ink=cobalt]{--field:light-dark(#fff3cf,#171d30);--cover:light-dark(#16267f,#0e1748);--cover-hi:light-dark(#24379c,#1d2a68);--on-cover2:#bcc6f2;--brand:light-dark(#2138ad,#a9b8ff);--on-brand:light-dark(#fff,#0b1445);--la:#ffd45c;--lb:#9db4ff;--mark:light-dark(#c47a00,#ffd45c)}
+:root[data-ink=oxblood]{--field:light-dark(#fbe6ea,#26191d);--cover:light-dark(#4d1024,#330a18);--cover-hi:light-dark(#681b35,#4e1628);--on-cover2:#e3b9c3;--brand:light-dark(#7a1b38,#ffb0bf);--on-brand:light-dark(#fff,#3a0716);--la:#ffb3a7;--lb:#e9c9ff;--mark:light-dark(#cf6526,#ffd9a0)}
+:root[data-ink=graphite]{--field:light-dark(#eceeed,#1d2223);--cover:light-dark(#1c2324,#1b2122);--cover-hi:light-dark(#303a3b,#2d3637);--on-cover2:#b4bdbd;--brand:light-dark(#1c2324,#e3e9e8);--on-brand:light-dark(#fff,#111616);--la:#f4f1ea;--lb:#93a5a5;--mark:light-dark(#c4512f,#ff9d85)}
+
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip}
+h1,h2,h3,p,ul,ol,dl,dd,figure,fieldset{margin:0;padding:0;border:0}ul,ol{list-style:none}
+h1{font-size:clamp(28px,3.4vw,40px);line-height:1.08;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:20px;line-height:1.25;font-weight:750;letter-spacing:-.01em}h3{font-size:16px;font-weight:700}
+small,.sm{font-size:14px}.dim{color:var(--ink2)}
+a{color:var(--brand);text-underline-offset:3px}b{font-weight:700}
+code,.mono{font-family:var(--mono);font-size:.875em;overflow-wrap:anywhere}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px;border-radius:6px}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border:1.5px solid var(--line2);border-radius:10px;background:none;font-weight:650;cursor:pointer;text-decoration:none;color:var(--ink);white-space:nowrap}
+.btn:hover{background:var(--hover)}.btn:disabled{opacity:.55;cursor:default}
+.btn.go{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}.btn.go:hover:not(:disabled){filter:brightness(1.12)}
+.btn.bad{color:var(--bad);border-color:var(--bad)}.btn.bad.go{background:var(--bad);color:light-dark(#fff,#2d0810)}
+.btn.s{min-height:38px;padding:0 13px;font-size:14px}.ib{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:10px;background:none;cursor:pointer;color:inherit;flex:none}.ib:hover{background:var(--hover)}
+.link{background:none;border:0;padding:0;color:var(--brand);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+label.f{display:grid;gap:6px;font-weight:650;font-size:15px}label.f small{font-weight:400;color:var(--ink2)}
+.in{width:100%;min-height:46px;padding:0 13px;border:1.5px solid var(--line2);border-radius:10px;background:var(--bg);font-size:16px}
+textarea.in{padding:10px 13px}.in:focus{outline:3px solid var(--mark);outline-offset:0;border-color:transparent}
+.pw{position:relative}.pw .in{padding-right:52px}.pw .ib{position:absolute;right:1px;top:1px}
+input.sw{appearance:none;flex:none;width:46px;height:28px;margin:0;border-radius:14px;background:var(--line2);position:relative;cursor:pointer;transition:background .15s}
+input.sw::after{content:"";position:absolute;inset:3px auto 3px 3px;width:22px;border-radius:50%;background:#fff;transition:translate .15s}
+input.sw:checked{background:light-dark(var(--brand),#2f8d87)}input.sw:checked::after{translate:18px}input.sw:disabled{opacity:.6;cursor:default}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:11px;background:var(--hover);border:1px solid var(--line)}
+.seg button{min-height:38px;padding:0 13px;border:0;border-radius:8px;background:none;font-size:14px;font-weight:600;color:var(--ink2);cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0003}
+.tag{display:inline-block;padding:2px 9px;border-radius:7px;font-size:13px;font-weight:650;background:var(--hover);color:var(--ink2);white-space:nowrap}
+.tag.ok{background:var(--ok-f);color:var(--ok)}.tag.warn{background:var(--warn-f);color:var(--warn)}.tag.bad{background:var(--bad-f);color:var(--bad)}
+.msg{padding:12px 14px;border-radius:10px;font-size:15px;background:var(--hover)}.msg.bad{background:var(--bad-f);color:var(--bad)}.msg.warn{background:var(--warn-f);color:var(--warn)}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sp{margin-left:auto}.stackv{display:grid;gap:16px}
+.seal{flex:none;display:block}.who{display:flex;align-items:center;gap:12px}.who>span{display:grid;line-height:1.3}
+.braid{height:14px;min-width:14px;background:linear-gradient(90deg,var(--mark),var(--brand));-webkit-mask:var(--bx) repeat-x 0 50%/30px 14px;mask:var(--bx) repeat-x 0 50%/30px 14px}
+
+/* Mock-up strip: not part of the product */
+.strip{position:sticky;top:0;z-index:60;height:52px;display:flex;align-items:center;gap:6px;padding:0 12px;background:#151a1b;color:#e9eeed;font-size:14px}
+.strip b{padding-right:6px}.strip b,.strip button{white-space:nowrap}.strip button,.strip select{min-height:36px;padding:0 11px;border:0;border-radius:8px;background:none;color:#c3cdcc;cursor:pointer;font-weight:600;font-size:14px}
+.strip button:hover{color:#fff}.strip button[aria-pressed=true]{background:#fff;color:#151a1b}.strip select{display:none;background:#2b3334;color:#fff}
+.strip .note{margin-left:auto;border:1.5px solid #5d6b6c;color:#fff}
+.states{height:50px;display:flex;gap:4px;align-items:center;padding:8px 12px;background:#242c2d;color:#c3cdcc;font-size:14px;overflow-x:auto}
+.states button{flex:none;min-height:34px;padding:0 11px;border:1px solid #55646500;border-radius:8px;background:none;color:#dfe6e5;font-size:14px;cursor:pointer}.states button[aria-pressed=true]{border-color:#9fb0b1}
+.notes{position:fixed;z-index:70;right:12px;top:62px;width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 80px);overflow:auto;padding:20px;border-radius:14px;background:#151a1b;color:#e9eeed;box-shadow:0 18px 50px #0007;font-size:15px}
+.notes li{padding:12px 0;border-top:1px solid #39464799}.notes h2{margin-bottom:10px}.notes .tag{margin-bottom:5px;background:#d9f2ec;color:#0b5346}.notes .tag.api{background:#ffe1d8;color:#8b2f16}
+
+/* Public pages */
+.auth{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);min-height:calc(100dvh - 52px)}
+.cover{position:relative;overflow:hidden;background:var(--cover);color:var(--on-cover);display:flex;align-items:flex-end}
+.cover canvas{position:absolute;inset:0;width:100%;height:100%;transition:rotate .9s cubic-bezier(.3,.8,.2,1)}
+.cover div{position:relative;padding:32px clamp(20px,3vw,44px);width:100%}.cover p{color:var(--on-cover2)}.cover strong{display:block;font-size:clamp(28px,3.2vw,42px);line-height:1.05;font-weight:800;letter-spacing:-.02em;margin:2px 0 8px}
+.states+.auth{min-height:calc(100dvh - 102px)}
+.pane{display:grid;place-items:center;padding:36px clamp(18px,5vw,72px)}.pane>div{width:100%;max-width:440px;display:grid;gap:20px}
+.org{display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:4px}
+.scopes{border-top:1px solid var(--line)}.scopes label,.scopes li{display:flex;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);cursor:pointer}.scopes span{flex:1;display:grid;line-height:1.35}.scopes small{color:var(--ink2);overflow-wrap:anywhere}
+.duo{display:flex;align-items:center;gap:8px}.duo .braid{flex:1;max-width:120px}.duo.run .braid{animation:run .8s linear infinite}@keyframes run{to{-webkit-mask-position:30px 50%;mask-position:30px 50%}}
+.steps{display:flex;gap:6px;font-size:14px;color:var(--ink2)}.steps li{flex:1;padding-top:8px;border-top:4px solid var(--line)}.steps .on{border-color:var(--brand);color:var(--ink);font-weight:650}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%;background:var(--brand)}
+
+/* Console */
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:calc(100dvh - 52px)}
+.side{position:sticky;top:52px;height:calc(100dvh - 52px);display:flex;flex-direction:column;background:var(--cover);color:var(--on-cover);overflow:hidden}
+.side canvas{position:absolute;left:0;bottom:0;width:100%;height:300px;opacity:.5;pointer-events:none}
+.side .org{padding:16px 18px 12px;margin:0}.side nav{padding:4px 10px;display:grid;gap:2px;position:relative;overflow-y:auto}
+.side a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;color:var(--on-cover2);text-decoration:none;font-weight:600;font-size:15px}
+.side a:hover{color:#fff}.side a[aria-current]{background:var(--cover-hi);color:#fff}.side a[aria-current] svg{color:var(--la)}
+.top{position:sticky;top:52px;z-index:20;display:flex;align-items:center;gap:8px;height:60px;padding:0 clamp(16px,2.6vw,36px);background:var(--bg);border-bottom:1px solid var(--line)}
+.find{display:flex;align-items:center;gap:10px;flex:1;max-width:440px;min-height:42px;padding:0 13px;border:0;border-radius:10px;background:var(--hover);color:var(--ink2);cursor:pointer;text-align:left}.find kbd{margin-left:auto;font:600 13px var(--sans);color:var(--ink2)}
+.menu{display:none}
+.main{padding:clamp(20px,2.6vw,36px);max-width:1280px;display:grid;gap:clamp(22px,2.6vw,34px);align-content:start}
+.head{display:flex;gap:16px;align-items:end;flex-wrap:wrap}.head>div:first-child{flex:1 1 320px}.head p{margin-top:8px;color:var(--ink2);max-width:64ch}
+.bleed{margin-inline:calc(-1*clamp(20px,2.6vw,36px));padding:clamp(20px,2.6vw,32px) clamp(20px,2.6vw,36px);background:var(--field)}
+.bleed.first{margin-top:calc(-1*clamp(20px,2.6vw,36px))}
+
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:clamp(20px,3vw,44px);margin-top:22px}
+.chart{width:100%;height:270px;display:block}.chart text{font:13px var(--sans);fill:var(--ink2)}.chart .an{fill:var(--ink);font-weight:650}
+.figs{display:grid;gap:16px;align-content:space-between}.figs b{display:block;font-size:38px;line-height:1;font-weight:800;letter-spacing:-.03em}.figs a{color:inherit;text-decoration:none}.figs a:hover b{color:var(--mark)}
+.todo li{display:flex;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}.todo li>div{flex:1 1 240px}.todo .i{color:var(--mark)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,3.4vw,52px)}
+.bars li{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr) 3ch;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.bars b{text-align:right;font-variant-numeric:tabular-nums}.bars a{color:inherit;text-decoration:none;font-weight:600}
+.feed a{display:flex;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}.feed a:hover b{text-decoration:underline}.feed span{flex:1;line-height:1.35}.feed small{color:var(--ink2);display:block}
+
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-size:14px;font-weight:600;color:var(--ink2);padding:0 12px 9px 0}td{padding:11px 12px 11px 0;border-top:1px solid var(--line);vertical-align:middle}
+tbody tr.go{cursor:pointer}tbody tr.go:hover{background:var(--hover)}td .who a{color:var(--ink);font-weight:700;text-decoration:none}td .who a:hover{text-decoration:underline}
+.n{font-variant-numeric:tabular-nums}.bar{display:flex;align-items:center;gap:10px}.bar .braid{flex:none}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.tools .in{flex:1 1 220px;max-width:380px}
+
+.idh{display:flex;gap:clamp(16px,2.4vw,30px);align-items:center;flex-wrap:wrap}.idh>div{flex:1 1 280px;display:grid;gap:8px}
+.copy{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:light-dark(#0b23270d,#ffffff14);font-family:var(--mono);font-size:14px;cursor:pointer;max-width:100%}.copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.copy .i{width:16px;height:16px}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line)}.tabs button{flex:none;min-height:46px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:none;font-weight:650;color:var(--ink2);cursor:pointer}.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--mark)}
+.kv{display:grid}.kv>div{display:grid;grid-template-columns:minmax(120px,210px) minmax(0,1fr) auto;gap:4px 16px;align-items:center;min-height:52px;padding:8px 0;border-top:1px solid var(--line)}.kv dt{color:var(--ink2);font-size:15px}.two .kv>div{grid-template-columns:minmax(90px,132px) minmax(0,1fr) auto}.pane .kv>div{grid-template-columns:minmax(0,1fr);gap:2px}.kv .mono{font-size:14px}
+pre{margin:0;padding:16px;border-radius:12px;background:var(--cover);color:var(--on-cover);font:14px/1.6 var(--mono);overflow-x:auto}
+.set{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:12px 40px;padding:24px 0;border-top:1px solid var(--line)}.set>div:first-child p{color:var(--ink2);font-size:15px;margin-top:4px}
+details.adv{border-top:1px solid var(--line)}details.adv summary{min-height:54px;display:flex;align-items:center;gap:12px;cursor:pointer;font-weight:650}details.adv summary small{color:var(--ink2);font-weight:400;margin-left:auto;text-align:right}
+.save{position:sticky;bottom:12px;z-index:15;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 18px;border-radius:14px;background:var(--cover);color:var(--on-cover);box-shadow:0 12px 34px #0005}.save p{flex:1 1 280px}.save .btn{border-color:var(--on-cover2);color:#fff}.save .btn:hover{background:var(--cover-hi)}.save .go{background:var(--la);border-color:var(--la);color:#1c1311}.save .go:hover{background:var(--la)!important}
+.kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.kinds button{display:grid;gap:8px;align-content:start;text-align:left;padding:18px;border:1.5px solid var(--line2);border-radius:14px;background:none;cursor:pointer}.kinds button[aria-pressed=true]{background:var(--field);border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}.kinds small{color:var(--ink2)}
+
+.trace{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(20px,3vw,44px)}
+.chains button{display:flex;gap:12px;width:100%;align-items:center;text-align:left;padding:12px;border:0;border-radius:12px;background:none;cursor:pointer}.chains button:hover{background:var(--hover)}.chains button[aria-pressed=true]{background:var(--field)}.chains span{flex:1;line-height:1.35}.chains small{display:block;color:var(--ink2)}
+.line li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px}.line li>i{position:relative;display:block}
+.line li>i::before{content:"";position:absolute;left:14px;top:0;bottom:0;width:16px;background:linear-gradient(var(--mark),var(--brand));-webkit-mask:var(--by) repeat-y 50% 0/16px 30px;mask:var(--by) repeat-y 50% 0/16px 30px}
+.line li:first-child>i::before{top:26px}.line li:last-child>i::before{bottom:calc(100% - 34px)}
+.line li.off>i::before,.line li.end>i::before{-webkit-mask:none;mask:none;left:21px;width:2px;background:repeating-linear-gradient(var(--line2) 0 5px,#0000 5px 10px)}.line li.end>i::before{background:repeating-linear-gradient(var(--bad) 0 5px,#0000 5px 10px)}
+.line li>i::after{content:"";position:absolute;left:12px;top:18px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:5px solid var(--brand)}.line li.off>i::after{border-color:var(--line2);border-width:3px}.line li.end>i::after{border-color:var(--bad)}
+.line li>div{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;padding:13px 0;border-bottom:1px solid var(--line)}.line li>div>div{flex:1 1 220px}.line small{color:var(--ink2);display:block}.line li.end h3{text-decoration:line-through;text-decoration-color:var(--bad)}
+.life{width:120px}.life .meter{margin-top:4px}
+
+.day{font-weight:750;padding:18px 0 8px}.log li{display:grid;grid-template-columns:62px 34px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.log time{color:var(--ink2);font-size:14px;font-variant-numeric:tabular-nums}.log small{color:var(--ink2);display:block}.log .bad{color:var(--bad)}
+.dev{display:flex;gap:14px;align-items:center;padding:16px 0;border-top:1px solid var(--line);flex-wrap:wrap}.dev>div{flex:1 1 230px}.dev .duo{flex:0 1 auto}.dev .braid{width:44px;flex:none}
+
+.pass{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}.pass dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 24px;margin-top:18px}.pass dt{color:var(--ink2);font-size:14px}.pass dd{font-weight:650;overflow-wrap:anywhere}
+.mrz{grid-column:1/-1;font:600 clamp(13px,1.65vw,19px)/1.5 var(--mono);letter-spacing:.08em;overflow:hidden;white-space:nowrap;border-top:1px solid var(--line2);padding-top:14px}
+.inks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.inks button{padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--hover);cursor:pointer;text-align:left;font-weight:650}.inks button[aria-pressed=true]{outline:3px solid var(--mark);outline-offset:3px}.inks i{display:grid;place-items:center;height:104px;overflow:hidden}.inks span{display:block;padding:11px 14px}
+
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px));background:var(--bg);color:var(--ink);box-shadow:0 24px 80px #0008}dialog::backdrop{background:#04161999}
+#pal{margin-top:12vh}#pal .in{border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:60px;padding:0 20px;font-size:18px;outline:0}#pal ul{padding:8px;max-height:52vh;overflow:auto}#pal li button{display:flex;gap:12px;align-items:center;width:100%;min-height:48px;padding:0 12px;border:0;border-radius:10px;background:none;text-align:left;cursor:pointer}#pal li.on button,#pal li button:hover{background:var(--field)}#pal small{margin-left:auto;color:var(--ink2)}
+.toast{position:fixed;z-index:80;left:50%;bottom:24px;translate:-50% 0;padding:13px 20px;border-radius:12px;background:#151a1b;color:#fff;font-weight:600;box-shadow:0 10px 30px #0006;max-width:calc(100vw - 32px)}.toast:empty{display:none}
+.toast.show{animation:up .25s}@keyframes up{from{translate:-50% 16px;opacity:0}}
+
+@media(max-width:1040px){.app{grid-template-columns:68px minmax(0,1fr)}.side a span,.side .org span{display:none}.side .org{padding:14px 0;justify-content:center}.side a{justify-content:center;padding:0}.dash{grid-template-columns:minmax(0,1fr)}.figs{grid-template-columns:repeat(4,minmax(0,1fr))}.figs b{font-size:30px}.kinds,.inks{grid-template-columns:repeat(2,minmax(0,1fr))}.trace{grid-template-columns:minmax(0,1fr)}.pass dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){td .braid{display:none}td .who{min-width:max-content}td .who a,td .who small{white-space:nowrap}td,th{padding-right:8px}.strip button:not(.note){display:none}.strip select{display:block}.two,.set{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){
+.auth{grid-template-columns:minmax(0,1fr);grid-template-rows:190px 1fr}.pane{place-items:start center;padding-top:26px}.cover div{padding:18px;max-width:62%}
+.app{display:block}.side{position:fixed;z-index:40;left:0;width:248px;translate:-100% 0;transition:translate .2s}.side.open{translate:0;box-shadow:0 0 0 100vmax #04161999}.side a span,.side .org span{display:inline}.side .org{padding:16px 18px;justify-content:start}.side a{justify-content:start;padding:0 12px}.menu{display:grid}
+.find kbd{display:none}.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.log li{grid-template-columns:52px minmax(0,1fr)}.log .seal,.log li>.tag{display:none}.kv>div{grid-template-columns:minmax(0,1fr) auto}.kv dt{grid-column:1/-1}.life{width:100%}.pass{grid-template-columns:minmax(0,1fr)}
+.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8em}.stack td:first-child{padding-left:0}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--ink2)}.stack td:first-child::before{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="strip" id="strip"></header>
+<div id="root"></div>
+<dialog id="pal" aria-label="Find anything"><input class="in" id="pal-q" type="search" placeholder="Find a client, person, page or endpoint" autocomplete="off"><ul id="pal-r"></ul></dialog>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const root=document.documentElement;
+
+/* ---------- Icons ---------- */
+const P={home:'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',app:'M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM16 13v6M13 16h6',users:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.5 2.6-6 6-6s6 2.500 6 6M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500c1.900.9 3 2.900 3 5.500',trace:'M6 6h9a3.500 3.500 0 0 1 0 7H9a3 3 0 0 0 0 6h9M6 6h.01M18 19h.01',device:'M4 5h16v11H4zM9 20h6M12 16v4',log:'M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3',server:'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',ink:'M12 3c4 4.500 6 7.500 6 10.500A6 6 0 0 1 6 13.500C6 10.500 8 7.500 12 3z',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',sun:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M5 19l1.500-1.500M17.500 6.500L19 5',moon:'M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z',menu:'M4 7h16M4 12h16M4 17h16',alert:'M12 4l9 16H3zM12 10v4M12 17h.01',key:'M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 11h9M18 11v4',eye:'M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',plus:'M12 5v14M5 12h14',web:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',code:'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',phone:'M7 3h10v18H7zM11 18h2',cog:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4'};
+const I=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const logo=(s=34)=>`<svg width="${s}" height="${s}" viewBox="0 0 64 64" aria-hidden="true"><path d="M49.500 27.700A18 18 0 1 1 36.400 14.500" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="44.700" cy="19.300" r="4.500" fill="var(--la)"/><circle cx="32" cy="28" r="5.500" fill="currentColor"/><path d="M30 30.500h4l2.500 9.500h-9z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+
+/* ---------- Seals: one engraved rosette per ID, always the same for the same ID ---------- */
+const rng=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return()=>{h=h+0x6D2B79F5|0;let t=Math.imul(h^h>>>15,1|h);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+const FILL=['#0a5f6b','#c24a2c','#7b2c5e','#9a6200','#2a48b5','#54691a','#8c2038','#33565e'];
+const figure=id=>{const r=rng(id),n=5+Math.floor(r()*8),pick=a=>a[Math.floor(r()*a.length)];return{n,fill:pick(FILL),turn:r()*6.28,rings:[{b:.76,a:.15+r()*.05,p:n*pick([1,2,3]),q:n},{b:.5,a:.13+r()*.05,p:n*pick([1,2]),q:n*pick([1,2])},{b:.27,a:.07+r()*.04,p:n,q:n}]}};
+const radius=(g,t,ph)=>g.b+g.a*Math.sin(g.p*t+ph)*(.62+.38*Math.cos(g.q*t));
+const shape=(f,R)=>{let d='';for(let k=0;k<=120;k++){const t=k/120*2*Math.PI,r=R*(.95+.05*Math.cos(f.n*t));d+=(k?'L':'M')+(r*Math.cos(t)).toFixed(1)+' '+(r*Math.sin(t)).toFixed(1)}return d+'Z'};
+const memo={};
+const seal=(id,letter,size=36,round=0)=>memo[[id,letter,size,round]]??=(()=>{const f=figure(id),big=size>70,L=big?9:4,N=big?300:132,rings=big?f.rings:f.rings.slice(0,1);let d='';
+ for(const g of rings)for(let i=0;i<L;i++){for(let k=0;k<=N;k++){const t=k/N*2*Math.PI,r=46*radius(g,t,i/L*2*Math.PI);d+=(k?'L':'M')+(r*Math.cos(t+f.turn)).toFixed(1)+' '+(r*Math.sin(t+f.turn)).toFixed(1)}}
+ return `<svg class="seal" width="${size}" height="${size}" viewBox="-50 -50 100 100" aria-hidden="true">${round?`<circle r="49" fill="${f.fill}"/>`:`<path d="${shape(f,49)}" fill="${f.fill}"/>`}<path d="${d}" fill="none" stroke="#fff" stroke-opacity="${big?.75:.6}" stroke-width="${big?.55:1.7}"/><circle r="${big?17:25}" fill="${f.fill}"/><text y="${big?8:12}" text-anchor="middle" fill="#fff" font-family="var(--sans)" font-weight="800" font-size="${big?23:letter.length>1?26:34}">${letter}</text></svg>`})();
+
+/* The same figure at full size on the cover. */
+function engrave(cv,id,letter,o={}){const w=cv.clientWidth,h=cv.clientHeight,x=cv.getContext('2d'),dpr=Math.min(devicePixelRatio||1,2);if(!w||!h)return;cv.width=w*dpr;cv.height=h*dpr;x.scale(dpr,dpr);
+ const css=getComputedStyle(cv),col=n=>css.getPropertyValue(n).trim(),wide=w>h*1.35,f=figure(id),R=o.R??(wide?h*.92:Math.max(w*.54,h*.36)),cx=o.cx??(wide?w*.93:w*.5),cy=o.cy??(wide?h*.5:Math.min(h*.41,R+24));
+ const g=x.createLinearGradient(cx-R,cy-R,cx+R,cy+R);g.addColorStop(.1,col('--la'));g.addColorStop(.9,col('--lb'));x.strokeStyle=g;x.lineWidth=R>200?.9:.7;
+ const L=R>200?20:12,gap=o.broken?.42:0,N=Math.round(260+R*1.3);
+ f.rings.forEach((q,j)=>{for(let i=0;i<L;i++){x.beginPath();for(let k=0;k<=N;k++){const t=gap+k/N*(2*Math.PI-2*gap),r=R*radius(q,t,i/L*2*Math.PI),a=t-.7+j*(o.broken?.5:0);x.lineTo(cx+r*Math.cos(a),cy+r*Math.sin(a))}x.stroke()}});
+ if(o.bare)return;const s=R*.16;x.fillStyle=g;
+ if(letter){x.font=`800 ${s*1.7}px "Schibsted Grotesk",sans-serif`;x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(letter,cx,cy+s*.08)}
+ else{x.fillStyle='#fff';x.beginPath();x.arc(cx,cy-s*.35,s*.42,0,7);x.fill();x.beginPath();x.moveTo(cx-s*.16,cy-s*.2);x.lineTo(cx+s*.16,cy-s*.2);x.lineTo(cx+s*.42,cy+s*.75);x.lineTo(cx-s*.42,cy+s*.75);x.fill()}}
+
+/* Braided line, used wherever something is live. */
+const tile=v=>{let s='';for(let i=0;i<3;i++){let d='';for(let k=0;k<=30;k++){const y=7+5.4*Math.sin((k/30+i/3)*2*Math.PI);d+=(k?'L':'M')+(v?`${(y+1).toFixed(1)} ${k}`:`${k} ${y.toFixed(1)}`)}s+=`<path d='${d}' fill='none' stroke='#000' stroke-width='1.7'/>`}return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${v?'16 30':'30 14'}'>${s}</svg>`).replace(/'/g,'%27')}")`};
+root.style.setProperty('--bx',tile(0));root.style.setProperty('--by',tile(1));
+
+/* ---------- Sample data ---------- */
+const ORG='Example Identity',ISS='https://id.example.com';
+const CL=[
+{id:'ledgerline-7Hq2',name:'Ledgerline',type:'Web app',host:'app.ledgerline.example',reg:'Added by an admin',tok:44,ref:41,ppl:88,ok:1,auth:'client_secret_basic',uri:['https://app.ledgerline.example/callback']},
+{id:'harbour-wiki-3Kd9',name:'Harbour Wiki',type:'Web app',host:'wiki.harbour.example',reg:'Added by an admin',tok:24,ref:22,ppl:61,ok:1,auth:'client_secret_post',uri:['https://wiki.harbour.example/oidc/return']},
+{id:'till-9Vw4',name:'Till',type:'Mobile or desktop',host:'com.example.till:',reg:'Added by an admin',tok:19,ref:18,ppl:6,ok:1,auth:'none',uri:['com.example.till:/signed-in']},
+{id:'studio-booking-6Rt1',name:'Studio Booking',type:'Web app',host:'studio-booking.example',reg:'Registered itself',tok:16,ref:15,ppl:12,ok:1,auth:'client_secret_basic',uri:['https://studio-booking.example/cb']},
+{id:'parcel-tracker-2Nc8',name:'Parcel Tracker',type:'Browser app',host:'parcels.example',reg:'Added by an admin',tok:6,ref:0,ppl:45,ok:1,auth:'none',uri:['https://parcels.example/']},
+{id:'nightly-sync-5Bz3',name:'Nightly Sync',type:'Service',host:'',reg:'Added by an admin',tok:3,ref:0,ppl:0,ok:1,auth:'client_secret_basic',uri:[]},
+{id:'fieldnotes-8Mj6',name:'Fieldnotes',type:'Web app',host:'fieldnotes.example',reg:'Registered itself',tok:0,ref:0,ppl:0,ok:0,auth:'private_key_jwt',uri:['https://fieldnotes.example/auth'],why:'token endpoint authentication method "private_key_jwt" is not yet implemented'}];
+const US=[
+['ines','Ines Carvalho','admin',1,1,'2 min ago'],['tomas','Tomas Lindqvist','user',1,1,'2 min ago'],['amara','Amara Obi','user',1,1,'11 min ago'],['yuki','Yuki Tanabe','user',1,1,'1 min ago'],['dev','Dev Malhotra','admin',1,1,'3 hours ago'],['elif','Elif Demir','user',1,1,'26 min ago'],['jonas','Jonas Weber','user',1,0,'Yesterday'],['rosa','Rosa Quintero','user',0,1,'14 Nov'],['kofi','Kofi Mensah','user',1,1,'Monday'],['hana','Hana Novak','user',1,1,'22 Dec']
+].map(([id,name,role,on,ver,seen])=>({id,name,role,on,ver,seen,email:id+'@example.com',sub:[...Array(4)].map((_,i)=>Math.floor(rng(id+i)()*65536).toString(16).padStart(4,'0')).join('')}));
+const cl=id=>CL.find(c=>c.id.startsWith(id)),us=id=>US.find(u=>u.id===id);
+const cs=(c,s)=>seal(c.id,c.name[0],s),usl=(u,s)=>seal(u.sub,u.name.split(' ').map(w=>w[0]).join(''),s,1);
+const N=(k,t,st,at,d,life)=>({k,t,st,at,d,life});
+const CH=[
+{id:'a',u:'tomas',c:'ledgerline',at:'14:12',n:[N('consent','Consent','active','3 Dec, 09:20','openid, profile, email, offline_access'),N('session','Provider session','active','Today, 09:02','Firefox on Windows',[35,'2 h 48 min left']),N('request','Sign-in request','completed','14:12:03'),N('code','Authorization code','used','14:12:04','Exchanged once, 1 second after it was issued'),N('idt','ID token','active','14:12:05','Signed, so it can’t be recalled',[60,'3 min left']),N('token','Access token','active','14:12:05','For UserInfo',[80,'8 min left']),N('refresh','Refresh token','active','14:12:05','Ends after 7 days unused, or on 29 January',[99,'7 days left'])]},
+{id:'b',u:'yuki',c:'studio-booking',at:'14:13',n:[N('session','Provider session','active','14:13:20','Safari on iPhone',[99,'8 h left']),N('request','Sign-in request','waiting','14:13:02','Waiting for Yuki to approve',[88,'9 min left'])]},
+{id:'c',u:'amara',c:'harbour-wiki',at:'14:09',n:[N('consent','Consent','active','18 Nov, 11:41','openid, profile'),N('session','Provider session','active','Today, 08:30','Chrome on macOS',[28,'2 h 16 min left']),N('request','Sign-in request','completed','14:09:10'),N('code','Authorization code','used','14:09:11','Exchanged once'),N('idt','ID token','active','14:09:11','Signed, so it can’t be recalled',[5,'11 s left']),N('token','Access token','active','14:09:11','For UserInfo',[52,'5 min left'])]},
+{id:'d',c:'nightly-sync',at:'14:06',n:[N('token','Access token','active','14:06:40','Client credentials for https://api.example.com, scope read',[27,'3 min left'])]},
+{id:'e',u:'elif',c:'till',at:'13:48',n:[N('consent','Consent','active','2 Dec, 16:05','openid, offline_access'),N('request','Sign-in request','completed','13:20:31'),N('code','Authorization code','used','13:20:32'),N('refresh','Refresh token','revoked','13:48:07','Used twice, so the server ended the whole family itself'),N('token','Access token','revoked','13:48:07','Issued from that refresh token')]}];
+const OKH=[74,81,66,52,38,31,22,14,9,6,4,3,5,12,38,92,131,118,104,87,71,64,79,70],NOH=[3,2,4,1,2,1,0,1,0,1,0,0,41,0,1,4,6,3,2,3,1,2,2,3];
+const sum=a=>a.reduce((x,y)=>x+y,0),fmt=n=>n.toLocaleString('en-GB');
+const LOG=[['Today',[['14:12','tomas','Signed in','to Ledgerline','','203.0.113.24','sign'],['13:48','elif','Token revoked','Till reused a refresh token, so the server ended the family','auto','','access'],['11:30','ines','Client permissions changed','Harbour Wiki','','198.51.100.8','client'],['09:02','tomas','Signed in','','','203.0.113.24','sign'],['03:02','','41 failed sign-ins','over 17 minutes, against 6 accounts','fail','192.0.2.77','sign']]],
+['Yesterday',[['17:44','dev','Role changed','Dev Malhotra, user to admin','','198.51.100.8','user'],['17:43','ines','Password reset link sent','to Jonas Weber','','198.51.100.8','user'],['16:10','ines','Client secret rotated','Ledgerline','','198.51.100.8','client'],['10:21','rosa','Failed sign-in','Account is disabled','fail','203.0.113.90','sign']]]];
+const INK={petrol:['Petrol and salmon','#07383f','#ff9d85','#86d3ce'],cobalt:['Cobalt and sunflower','#16267f','#ffd45c','#9db4ff'],oxblood:['Oxblood and rose','#4d1024','#ffb3a7','#e9c9ff'],graphite:['Graphite','#1c2324','#f4f1ea','#93a5a5']};
+
+/* ---------- State ---------- */
+const S={state:{},share:{profile:1,email:1,offline_access:1},step:0,app:'ledgerline',tab:'Connect',snip:'Node',cq:'',cf:'All',uq:'',uf:'All',chain:'a',cut:null,mine:1,lq:'',lf:'All',edits:{},kind:0,made:0,out:0,sent:0,wait:0,ink:'petrol',feat:[1,0,1,0],perm:{'read':2,'write':1,'reports:read':1,'reports:export':0},as:'ledgerline',retry:0};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.remove('show');void t.offsetWidth;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.textContent='',3200)};
+const copy=(v,label=v)=>`<button class="copy" data-copy="${esc(v)}" title="Copy"><span>${esc(label)}</span>${I('copy')}</button>`;
+const seg=(key,opts,cur)=>`<div class="seg">${opts.map(o=>`<button data-set="${key}" data-v="${o}" aria-pressed="${o===cur}">${o}</button>`).join('')}</div>`;
+
+/* ---------- Public pages ---------- */
+const cover=(small,big,after)=>`<aside class="cover"><canvas id="art" aria-hidden="true"></canvas><div><p>${small}</p><strong>${big}</strong><p>${after}</p></div></aside>`;
+const auth=(cov,body)=>`<main class="auth">${cov}<section class="pane"><div>${body}</div></section></main>`;
+const org=`<p class="org">${logo(32)}<span>${ORG}</span></p>`;
+const pw=(id,label,ac,help='')=>`<label class="f" for="${id}">${label}<span class="pw"><input class="in" id="${id}" type="password" autocomplete="${ac}" value="correct horse battery"><button type="button" class="ib" data-eye aria-label="Show password">${I('eye')}</button></span>${help}</label>`;
+const appCover=()=>{const c=cl(S.app);return cover('Signing in to',c.name,`You’ll return to <b>${c.host}</b>`)};
+
+const signIn=()=>{const st=S.state['sign-in']||'Default';
+ if(st==='Create account')return auth(appCover(),`${org}<h1>${S.sent?'Check your email':'Create an account'}</h1>${S.sent?`<p>We sent a link to <b>new.person@example.com</b>. Open it in this browser to finish, and you’ll carry on to ${cl(S.app).name}.</p><button class="btn" data-state="Default">Back to sign in</button>`:`<form class="stackv" data-form="create"><label class="f" for="n1">Name<input class="in" id="n1" autocomplete="name" value="New Person"></label><label class="f" for="e1">Email<input class="in" id="e1" type="email" value="new.person@example.com"></label>${pw('p1','Password','new-password','<span class="meter"><i style="width:100%"></i></span><small>21 characters. You need at least 12.</small>')}<button class="btn go">Create account</button></form><p class="dim">Already have one? <button class="link" data-state="Default">Sign in</button></p>`}`);
+ if(st==='Reset password')return auth(appCover(),`${org}<h1>${S.sent?'Check your email':'Reset your password'}</h1>${S.sent?`<p>If an account uses <b>tomas@example.com</b>, we sent it a link. Your sign-in to ${cl(S.app).name} stays open while you reset it, for up to 90 minutes.</p><button class="btn" data-state="Default">Back to sign in</button>`:`<form class="stackv" data-form="create"><label class="f" for="e2">Email<input class="in" id="e2" type="email" value="tomas@example.com"></label><button class="btn go">Email me a reset link</button></form><button class="link" style="justify-self:start" data-state="Default">Back to sign in</button>`}`);
+ const wait=st==='Must wait'&&S.wait>0;
+ return auth(appCover(),`${org}<h1>Sign in</h1><form class="stackv" data-form="signin"><label class="f" for="em">Email<input class="in" id="em" type="email" autocomplete="username" value="tomas@example.com"></label>${pw('pw','Password','current-password')}
+ ${st==='Wrong password'?'<p class="msg bad" role="alert">Email or password is incorrect.</p>':''}${wait?`<div class="msg warn" role="status"><b>Too many failed attempts.</b> You can try again in <b class="n" id="cd">${S.wait}</b> seconds. Your account isn’t locked.<span class="meter" style="display:block;margin-top:10px"><i id="cdb" style="width:${S.wait*5}%"></i></span></div>`:''}
+ <button class="btn go" id="sib" ${wait?'disabled':''}>Sign in</button></form><p class="row"><button class="link" data-state="Reset password">Forgot password?</button><button class="link sp" data-state="Create account">Create an account</button></p>`)};
+
+const consent=()=>{const st=S.state.consent||'Known app',c=cl(st==='Known app'?'ledgerline':'studio-booking'),u=us('tomas');S.app=c.id;
+ if(S.out===2)return auth(appCover(),`<div class="duo run">${usl(u,60)}<span class="braid"></span>${cs(c,60)}</div><h1>Returning you to ${c.name}</h1><p class="dim">In the real flow the browser is now at ${c.host}.</p><p class="row"><a class="btn go" href="#access">See this sign-in in the console</a><button class="btn" data-act="again">Start again</button></p>`);
+ const sc=[['openid','Confirm your identity','Always shared, so the app can recognise you',1],['profile','Your name and basic profile information',u.name],['email','Your email address',u.email],['offline_access','Maintain access when you are not signed in','Ends after 7 days without use']];
+ return auth(appCover(),`<div class="duo">${usl(u,60)}<span class="braid"></span>${cs(c,60)}</div><h1>Share your details with ${c.name}?</h1><p class="dim">Signed in as <b>${u.email}</b>. <a href="#sign-in">Use another account</a></p>
+ ${st!=='Known app'?`<p class="msg warn"><b>This app registered itself.</b> Nobody at ${ORG} has checked it. Continue only if you recognise ${c.host}.</p>`:''}
+ <div class="scopes">${sc.map(([k,t,v,lock])=>`<label><span><b>${t}</b><small>${v}</small></span><input type="checkbox" class="sw" id="s-${k}" data-share="${k}" aria-label="${t}" ${lock||S.share[k]?'checked':''} ${lock?'disabled':''}></label>`).join('')}</div>
+ <div class="row" style="flex-wrap:nowrap"><button class="btn" style="flex:1" data-act="deny">Deny</button><button class="btn go" style="flex:1" data-act="approve">Approve</button></div>`)};
+
+const FE=[['OpenID Connect','Lets applications sign people in'],['Dynamic client registration','Lets applications register themselves'],['Refresh tokens','Keeps people connected when they’re away'],['Password grant','Legacy and not recommended']];
+const firstRun=()=>{const s=S.step,b=[
+ `<h1>Enter the setup code</h1><p class="dim">It’s in the server’s log, and changes each time the server starts.</p><pre>docker logs openid</pre><label class="f" for="code">Setup code<input class="in mono" id="code" style="font-size:18px" autocomplete="off" spellcheck="false" value="K7QXM-2RTBA-VW4LN-6DHCS"></label>`,
+ `<h1>Create the administrator</h1><label class="f" for="an">Name<input class="in" id="an" value="Administrator"></label><label class="f" for="ae">Email<input class="in" id="ae" type="email" value="ines@example.com"></label>${pw('ap','Password','new-password','<span class="meter"><i style="width:100%"></i></span><small>21 characters. You need at least 12.</small>')}`,
+ `<h1>Choose what to turn on</h1><div class="scopes">${FE.map(([t,d],i)=>`<label><span><b>${t}</b><small>${d}</small></span><input type="checkbox" class="sw" id="fe${i}" data-feat="${i}" ${S.feat[i]?'checked':''}></label>`).join('')}</div><p class="dim sm">Saved to a new config.yaml. You can change it there later.</p>`,
+ `<h1>Your server is ready</h1><p class="dim">The signing key is created and the administrator can sign in. The server is already running with these settings.</p><a class="btn go" href="#overview">Open the console</a>`][s];
+ return auth(cover('First run',ORG,'This page disappears once an account exists'),`${s<3?`<ol class="steps">${['Setup code','Administrator','Features'].map((t,i)=>`<li class="${i<=s?'on':''}" ${i===s?'aria-current="step"':''}>${t}</li>`).join('')}</ol>`:org}${b}${s<3?`<div class="row">${s?'<button class="btn" data-act="back">Back</button>':''}<button class="btn go sp" data-act="next">${s===2?'Finish setup':'Continue'}</button></div>`:''}`)};
+
+const signOut=()=>{const a=[['ledgerline','Told directly by the server','Signed out','ok'],['harbour-wiki','Told directly by the server','Retrying in the background','warn'],['parcel-tracker','Asked through this browser','Asked, but it can’t confirm','']];
+ return auth(cover(S.out===1?'You’re signed out of':'Signed in to',ORG,'on Firefox, Windows'),`${org}<h1>${S.out===1?'You’re signed out':'Sign out?'}</h1><p class="dim">${S.out===1?'Your session here has ended. This is what happened in the apps you used.':'This ends your session here and asks these apps to sign you out too.'}</p>
+ <ul class="scopes">${a.map(([c,b,d,t])=>`<li style="cursor:default">${cs(cl(c),36)}<span><b>${cl(c).name}</b><small>${S.out===1?'':b}</small></span>${S.out===1?`<em class="tag ${t}" style="font-style:normal;white-space:normal">${d}</em>`:''}</li>`).join('')}</ul>
+ ${S.out===1?'<a class="btn go" href="#sign-in">Continue</a>':'<p class="dim sm">Offline access that you approved keeps working. You can end it from your sessions.</p><div class="row" style="flex-wrap:nowrap"><button class="btn" style="flex:1" data-act="stay">Cancel</button><button class="btn go" style="flex:1" data-act="signout">Sign out</button></div>'}`)};
+
+const reqError=()=>auth(cover('Stopped by',ORG,'Nothing was shared'),`${org}<h1>This sign-in request cannot be completed</h1><p>Go back to the app and try again. If it keeps happening, send its developer the details below.</p><dl class="kv"><div><dt>Reason</dt><dd>The redirect_uri does not exactly match a URI registered for this client.</dd></div><div><dt>Client ID</dt><dd class="mono">ledgerline-7Hq2</dd></div><div><dt>Request ID</dt><dd class="mono">id-1/Xk4TqP-004182</dd></div></dl><button class="btn" data-copy="redirect_uri mismatch, client ledgerline-7Hq2, request id-1/Xk4TqP-004182">${I('copy')} Copy details</button>`);
+
+/* ---------- Console ---------- */
+const NAV=[['overview','Overview','home'],['clients','Clients','app'],['users','Users','users'],['access','Access','trace'],['sessions','Sessions','device'],['audit','Audit log','log'],['server','Server','server'],['appearance','Appearance','ink']];
+const shell=(cur,body)=>`<div class="app"><aside class="side" id="side"><canvas id="sart" aria-hidden="true"></canvas><p class="org">${logo(32)}<span>${ORG}</span></p><nav aria-label="Main">${NAV.map(([h,t,i])=>`<a href="#${h}" title="${t}" ${h===cur?'aria-current="page"':''}>${I(i)}<span>${t}</span></a>`).join('')}</nav></aside><div><header class="top"><button class="ib menu" data-act="menu" aria-label="Menu">${I('menu')}</button><button class="find" data-act="palette">${I('search')}<span>Find anything</span><kbd>⌘K</kbd></button><button class="ib sp" data-act="mode" aria-label="Switch between light and dark">${I(dark()?'sun':'moon')}</button><a class="who" href="#user-ines" aria-label="Your account">${usl(us('ines'),36)}</a></header><main class="main">${body}</main></div></div>`;
+const head=(t,p,btn='')=>`<div class="head"><div><h1>${t}</h1><p>${p}</p></div><div class="row">${btn}</div></div>`;
+
+const overview=()=>`<section class="bleed first"><h1>Sign-ins look normal, except one burst at 03:00</h1><div class="dash"><svg class="chart" id="chart" role="img" aria-label="Sign-ins for each of the last 24 hours. 41 failed at 03:00."></svg><div class="figs"><a href="#audit"><b>${fmt(sum(OKH))}</b>sign-ins in 24 hours</a><a href="#audit"><b>${sum(NOH)}</b>refused, 41 from one address</a><a href="#sessions"><b>57</b>open sessions</a><a href="#access"><b>${sum(CL.map(c=>c.tok))}</b>live access tokens</a></div></div></section>
+<section><h2 style="margin-bottom:12px">Needs you</h2><ul class="todo"><li>${I('key')}<div><b>The signing key expires in 23 days</b><br><span class="dim">Rotate it on the server, then restart.</span></div>${copy('openid-connect-server keys rotate')}</li><li>${I('alert')}<div><b>Nobody can sign in to Fieldnotes</b><br><span class="dim">It asks for a sign-in method this server doesn’t support yet.</span></div><a class="btn s" href="#client-fieldnotes">Fix the client</a></li><li>${I('bell')}<div><b>Harbour Wiki missed a sign-out notice</b><br><span class="dim">${S.retry?'Sent again. Waiting for its answer.':'Its server answered 503, five times.'}</span></div><button class="btn s" data-act="retry" ${S.retry?'disabled':''}>${S.retry?'Sent':'Send again'}</button></li></ul></section>
+<div class="two"><section><h2 style="margin-bottom:12px">Live access by client</h2><ul class="bars">${CL.filter(c=>c.tok).map(c=>`<li><a href="#client-${c.id.split('-').slice(0,-1).join('-')}">${c.name}</a><span class="braid" style="width:${c.tok/44*100}%"></span><b>${c.tok}</b></li>`).join('')}</ul></section>
+<section><h2 style="margin-bottom:12px">Latest activity</h2><div class="feed">${CH.map(h=>{const c=cl(h.c),u=h.u&&us(h.u);return `<a href="#access" data-chain="${h.id}">${cs(c,34)}<span><b>${u?u.name:c.name}</b><small>${u?c.name:'Service, no person involved'}</small></span><time class="dim sm n">${h.at}</time></a>`}).join('')}</div></section></div>`;
+
+const slug=c=>c.id.split('-').slice(0,-1).join('-');
+const clientRows=()=>{const q=S.cq.toLowerCase(),r=CL.filter(c=>(c.name+c.id+c.host).toLowerCase().includes(q)&&(S.cf==='All'||(S.cf==='Needs changes'?!c.ok:c.reg==='Registered itself')));
+ return r.map(c=>`<tr class="go" data-go="client-${slug(c)}"><td><span class="who">${cs(c,40)}<span><a href="#client-${slug(c)}">${c.name}</a><small class="mono dim">${c.id}</small></span></span></td><td data-l="Type">${c.type}</td><td data-l="Origin">${c.reg}</td><td data-l="People" class="n">${c.ppl||'None'}</td><td data-l="Live tokens"><span class="bar"><span class="braid" style="width:${c.tok*1.6}px;${c.tok?'':'display:none'}"></span><span class="n">${c.tok}</span></span></td><td data-l="Status"><span class="tag ${c.ok?'ok':'bad'}">${c.ok?'Ready':'Needs changes'}</span></td></tr>`).join('')||'<tr><td colspan="6">No clients match. Try part of a name, client ID or address.</td></tr>'};
+const clients=()=>`${head('Clients','The applications that can sign people in or call your APIs. Each has a seal drawn from its client ID, so a copycat with the same name looks different.',`<button class="btn" data-act="iat">Issue registration token</button><a class="btn go" href="#new-client">${I('plus')} Add client</a>`)}
+<section class="stackv"><div class="tools"><input class="in" id="cq" type="search" placeholder="Name, client ID or address" aria-label="Search clients" value="${esc(S.cq)}">${seg('cf',['All','Needs changes','Registered itself'],S.cf)}</div><table class="stack"><thead><tr><th>Client</th><th>Type</th><th>Origin</th><th>People</th><th>Live tokens</th><th>Status</th></tr></thead><tbody id="crows">${clientRows()}</tbody></table></section>`;
+
+const svc=c=>c.type==='Service',pub=c=>c.auth==='none';
+const SN={Node:c=>`import * as client from 'openid-client'\n\nconst config = await client.discovery(\n  new URL('${ISS}'),\n  '${c.id}',\n${pub(c)?'  undefined,\n  client.None(), // no secret, PKCE only':'  process.env.CLIENT_SECRET,'}\n)${svc(c)?`\n\nconst tokens = await client.clientCredentialsGrant(config, {\n  resource: 'https://api.example.com',\n  scope: 'read',\n})`:''}`,
+Go:c=>svc(c)?`conf := clientcredentials.Config{\n  ClientID:     "${c.id}",\n  ClientSecret: os.Getenv("CLIENT_SECRET"),\n  TokenURL:     "${ISS}/token",\n  Scopes:       []string{"read"},\n  EndpointParams: url.Values{\n    "resource": {"https://api.example.com"},\n  },\n}`:`provider, err := oidc.NewProvider(ctx, "${ISS}")\n\nconf := oauth2.Config{\n  ClientID:     "${c.id}",\n${pub(c)?'':'  ClientSecret: os.Getenv("CLIENT_SECRET"),\n'}  Endpoint:     provider.Endpoint(),\n  RedirectURL:  "${c.uri[0]||''}",\n  Scopes:       []string{oidc.ScopeOpenID, "profile", "email"},\n}`,
+curl:()=>`curl ${ISS}/.well-known/openid-configuration`};
+const cost=c=>c.tok||c.ppl?`Saving ends <b>${c.tok} live access tokens</b>${c.ref?`, stops <b>${c.ref} refresh tokens</b>`:''} and asks <b>${c.ppl} people</b> to approve again.`:'Nobody is using this client, so saving affects no one.';
+const client=c=>{const T=['Connect','Setup','Permissions','Credentials'],t=S.tab,ed=S.edits[c.id]||{},n=Object.keys(ed).length;
+const b={Connect:()=>`<div class="two"><dl class="kv">${[['Client ID',c.id],['Issuer',ISS],['Discovery URL',ISS+'/.well-known/openid-configuration'],...c.uri.map(u=>['Redirect URI',u])].map(([k,v])=>`<div><dt>${k}</dt><dd class="mono">${v}</dd><dd><button class="ib" data-copy="${v}" aria-label="Copy ${k}">${I('copy')}</button></dd></div>`).join('')}</dl><section class="stackv"><div class="row"><h2>Add it to your app</h2><span class="sp"></span>${seg('snip',['Node','Go','curl'],S.snip)}</div><pre>${esc(SN[S.snip](c))}</pre></section></div>`,
+Setup:()=>`<div><div class="set"><div><h3>Application</h3><p>What people see when they approve it.</p></div><div class="stackv"><label class="f" for="cn">Name<input class="in" id="cn" data-edit="name" value="${esc(ed.name??c.name)}"></label><label class="f" for="ch">Website<input class="in" id="ch" data-edit="site" value="${esc(ed.site??(c.host.includes('.')&&!c.host.endsWith(':')?'https://'+c.host:''))}"></label></div></div>
+<div class="set"><div><h3>Sign-in</h3><p>People can only be returned to these exact addresses.</p></div><div class="stackv"><label class="f" for="cu">Redirect URIs<textarea class="in mono" id="cu" data-edit="uris" rows="3">${esc(ed.uris??c.uri.join('\n'))}</textarea><small>One address on each line.</small></label></div></div>
+<div class="set"><div><h3>Client authentication</h3><p>How the app proves itself when it exchanges a code.</p></div><div class="stackv"><label class="f" for="ca">Method<select class="in" id="ca" data-edit="auth">${[['client_secret_basic','Secret in the header (recommended)'],['client_secret_post','Secret in the body'],['none','No secret, PKCE only'],['private_key_jwt','Signed with its own key (not supported yet)']].map(([v,l])=>`<option value="${v}" ${(ed.auth??c.auth)===v?'selected':''}>${l}</option>`).join('')}</select></label>${(ed.auth??c.auth)==='private_key_jwt'?'<p class="msg bad">This server doesn’t support this method yet, so nobody can sign in. Choose another.</p>':''}</div></div>
+${[['Sign-out','Notify the app when a session ends',c.ok&&c.id.startsWith('h')?'1 address set':'Off'],['Branding and contacts','Logo, policy, terms, translations','3 of 6 set'],['Login requirements','Maximum age, context, app-started sign-in','Defaults'],['Privacy and token protection','Subject type, signing, encryption, request objects','Defaults']].map(([h,d,v])=>`<details class="adv"><summary>${h}<small>${v}</small></summary><p class="dim" style="padding-bottom:18px">${d}. These fields work as they do today, so the mock-up leaves them out.</p></details>`).join('')}</div>
+${n?`<div class="save"><p>${n===1?'1 change':n+' changes'}. ${cost(c)}</p><button class="btn" data-act="discard">Discard</button><button class="btn go" data-act="save">Save changes</button></div>`:''}`,
+Permissions:()=>`<div><div class="set"><div><h3>Grants</h3><p>How this client may get tokens.</p></div><div class="scopes">${[['Refresh tokens','People stay connected after they approve offline access',c.ref>0,0],['Client credentials','The client acts as itself, with no person',c.type==='Service',c.auth==='none'?'Needs a client secret':0],['Password grant','Turned off in the server’s configuration',0,1]].map(([h,d,on,dis],i)=>`<label><span><b>${h}</b><small>${typeof dis==='string'?dis:d}</small></span><input class="sw" id="gr${i}" type="checkbox" aria-label="${h}" ${on?'checked':''} ${dis?'disabled':''}></label>`).join('')}</div></div>
+<div class="set"><div><h3>API scopes</h3><p>“On request” scopes must be asked for. “Default” scopes are given when a request names none.</p></div><div class="stackv">${[['https://api.example.com',['read','write']],['https://reports.example.com',['reports:read','reports:export']]].map(([r,ss])=>`<div><b class="mono">${r}</b><ul>${ss.map(s=>`<li class="row" style="padding:8px 0"><code>${s}</code><span class="seg sp" role="group" aria-label="${s}">${['Off','On request','Default'].map((o,i)=>`<button data-perm="${s}" data-v="${i}" aria-pressed="${S.perm[s]===i}">${o}</button>`).join('')}</span></li>`).join('')}</ul></div>`).join('')}</div></div></div>`,
+Credentials:()=>`<div>${c.auth==='none'?'<div class="set"><div><h3>Client secret</h3></div><p>This client can’t keep a secret, so it uses PKCE instead.</p></div>':`<div class="set"><div><h3>Client secret</h3><p>Shown once, when it’s created.</p></div><div class="stackv"><p>Rotating replaces the secret immediately. ${cost(c).replace('Saving','It also')}</p><div><button class="btn" data-act="rotate">Rotate secret</button></div></div></div>`}<div class="set"><div><h3>Registration access</h3><p>Lets the app’s developer read and change this client over the API.</p></div><div><button class="btn" data-act="iat">Issue registration token</button></div></div><div class="set"><div><h3>Delete client</h3><p>This can’t be undone.</p></div><div><button class="btn bad" data-act="delete">Delete ${c.name}</button></div></div></div>`}[t]();
+return `<section class="bleed first"><div class="idh">${cs(c,132)}<div><h1>${c.name}</h1><p class="row"><span class="tag ${c.ok?'ok':'bad'}">${c.ok?'Ready':'Needs changes'}</span><span>${c.type}</span><span class="dim">${c.reg}</span></p><p>${copy(c.id)}</p></div><div class="row" style="flex:0 1 auto"><a class="btn" href="#sessions">Sessions</a><a class="btn" href="#access" ${CH.find(h=>c.id.startsWith(h.c))?`data-chain="${CH.find(h=>c.id.startsWith(h.c)).id}"`:''}>Live access</a></div></div></section>
+${c.why?`<p class="msg bad"><b>Nobody can sign in to this client.</b> ${esc(c.why[0].toUpperCase()+c.why.slice(1))}. <button class="link" data-set="tab" data-v="Setup" style="color:inherit">Choose another method</button></p>`:''}
+<div class="tabs" role="tablist">${T.map(x=>`<button role="tab" data-set="tab" data-v="${x}" aria-selected="${x===t}">${x}</button>`).join('')}</div>${b}`};
+
+const KD=[['web','Web app','Runs on your server and can keep a secret','code','client_secret_basic','https://app.example.com/callback'],['code','Browser app','Runs entirely in the browser, with PKCE','code + PKCE','none','https://app.example.com/'],['phone','Mobile or desktop','Installed on a device, with PKCE','code + PKCE','none','com.example.app:/signed-in'],['cog','Service','No person signs in. Calls an API as itself','client_credentials','client_secret_basic','']];
+const newClient=()=>{const k=KD[S.kind];if(S.made)return `<section class="bleed first"><div class="idh">${seal('new-client-4Tq8','N',132)}<div><h1>New app is ready</h1><p>This is its seal. People see it whenever they sign in to the app.</p><p>${copy('new-app-4Tq8')}</p></div></div></section>${k[4]==='none'?'':`<section class="stackv"><h2>Copy the client secret now</h2><p class="dim">It won’t be shown again. If you lose it, rotate it.</p><div>${copy('s3cr3t-sample-Yq7Lm2Vx9Rd4Kt8N')}</div></section>`}<section class="stackv"><h2>Add it to your app</h2><pre>${esc(SN.Node({id:'new-app-4Tq8',uri:[],auth:k[4],type:k[1]}))}</pre></section><div><a class="btn go" href="#clients">Done</a></div>`;
+return `${head('Add a client','Pick what you’re building. The protocol settings follow from that, and you can change any of them later.')}<div class="kinds">${KD.map(([i,t,d],n)=>`<button data-kind="${n}" aria-pressed="${n===S.kind}">${I(i)}<b>${t}</b><small>${d}</small></button>`).join('')}</div>
+<form class="two" data-form="newclient"><div class="stackv"><label class="f" for="nn">Name<input class="in" id="nn" value="New app"></label>${k[5]?`<label class="f" for="nr">Redirect URI<input class="in mono" id="nr" value="${k[5]}"><small>Where people return after they sign in. It must match exactly.</small></label>`:''}<div><button class="btn go">Create client</button></div></div><dl class="kv"><div><dt>Flow</dt><dd class="mono">${k[3]}</dd></div><div><dt>Client authentication</dt><dd class="mono">${k[4]}</dd></div><div><dt>Application type</dt><dd class="mono">${S.kind===2?'native':'web'}</dd></div><div><dt>ID token signing</dt><dd class="mono">${S.kind===3?'Not used':'RS256'}</dd></div></dl></form>`};
+
+const userRows=()=>{const q=S.uq.toLowerCase();return US.filter(u=>(u.name+u.email).toLowerCase().includes(q)&&(S.uf==='All'||(S.uf==='Admins'?u.role==='admin':!u.on))).map(u=>`<tr class="go" data-go="user-${u.id}"><td><span class="who">${usl(u,40)}<span><a href="#user-${u.id}">${u.name}</a><small class="dim">${u.email}${u.ver?'':', not verified'}</small></span></span></td><td data-l="Role">${u.role==='admin'?'<b>Admin</b>':'User'}</td><td data-l="Last seen" class="dim">${u.seen}</td><td data-l="Status"><span class="tag ${u.on?'ok':'warn'}">${u.on?'Active':'Disabled'}</span></td></tr>`).join('')||'<tr><td colspan="4">No one matches. Try part of a name or email.</td></tr>'};
+const users=()=>`${head('Users','248 people have an account here.','<button class="btn go" data-act="soon">Add user</button>')}<section class="stackv"><div class="tools"><input class="in" id="uq" type="search" placeholder="Name or email" aria-label="Search users" value="${esc(S.uq)}">${seg('uf',['All','Admins','Disabled'],S.uf)}</div><table class="stack"><thead><tr><th>Person</th><th>Role</th><th>Last seen</th><th>Status</th></tr></thead><tbody id="urows">${userRows()}</tbody></table><p class="dim sm">Showing the first 10 of 248.</p></section>`;
+const claims=(u,c)=>{const o={sub:u.sub};if(!c.startsWith('till')){o.name=u.name;o.given_name=u.name.split(' ')[0];o.family_name=u.name.split(' ')[1];o.locale='en-GB'}if(c.startsWith('ledger')){o.email=u.email;o.email_verified=!!u.ver}return JSON.stringify(o,null,2)};
+const user=u=>{const m=(`ID<${u.name.toUpperCase().replace(' ','<')}<<${u.sub.toUpperCase()}`+'<'.repeat(90)).slice(0,90),opt={ledgerline:'Ledgerline','harbour-wiki':'Harbour Wiki',till:'Till'};
+return `<section class="bleed first"><div class="pass">${usl(u,170)}<div><h1>${u.name}</h1><dl>${[['Email',u.email+(u.ver?'':' (not verified)')],['Role',u.role==='admin'?'Admin':'User'],['Status',u.on?'Active':'Disabled'],['Last seen',u.seen],['Account created','4 March 2026'],['Time zone','Europe/Lisbon']].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div><div class="mrz" aria-label="Subject ID ${u.sub}">${esc(m)}</div></div></section>
+<div class="row"><button class="btn" data-act="soon">Edit profile</button><button class="btn" data-act="reset">Send password reset</button><button class="btn" data-act="soon">${u.on?'Disable account':'Enable account'}</button>${copy(u.sub,'Subject '+u.sub)}</div>
+<div class="two"><section><h2 style="margin-bottom:12px">Apps with access</h2>${['ledgerline','harbour-wiki','till'].map((k,i)=>`<div class="dev">${cs(cl(k),40)}<div><b>${opt[k]}</b><br><span class="dim sm">${['Name, email, offline access','Name','Identity, offline access'][i]}</span></div><button class="btn s" data-act="access">Review</button></div>`).join('')}</section>
+<section class="stackv"><div class="row"><h2>What an app receives</h2><select class="in sp" id="as" style="width:auto" aria-label="App">${Object.entries(opt).map(([k,v])=>`<option value="${k}" ${S.as===k?'selected':''}>${v}</option>`).join('')}</select></div><pre id="claims">${esc(claims(u,S.as))}</pre></section></div>`};
+
+const reach=(h,k)=>{const has=x=>h.n.some(n=>n.k===x&&live(n)),m={consent:['consent','request','code','token','refresh'],session:has('refresh')?['session']:['session','token'],refresh:['refresh','token'],token:['token'],request:['request'],code:['code','token']};return(m[k]||[]).filter(has)};
+const live=n=>n.st==='active'||n.st==='waiting';
+const listing=a=>a.length<2?a[0]:a.slice(0,-1).join(', ')+' and '+a.at(-1);
+const access=()=>{const h=CH.find(x=>x.id===S.chain),c=cl(h.c),u=h.u&&us(h.u),cut=S.cut?reach(h,S.cut):[],low=t=>t.startsWith('ID')?t:t.toLowerCase(),nm=k=>low(h.n.find(n=>n.k===k).t);
+const stays=S.cut?h.n.filter(n=>live(n)&&!cut.includes(n.k)):[];
+return `${head('Access','Follow one sign-in from consent to token. Choose any step to see what ending it would take down.',`<div class="seg"><button aria-pressed="true">By sign-in</button><button data-act="records" aria-pressed="false">All records</button></div>`)}
+<div class="trace"><div class="chains">${CH.map(x=>{const cc=cl(x.c),uu=x.u&&us(x.u);return `<button data-pick="${x.id}" aria-pressed="${x.id===S.chain}">${cs(cc,40)}<span><b>${uu?uu.name:'Service'}</b><small>${cc.name}</small></span><time class="dim sm n">${x.at}</time></button>`}).join('')}</div>
+<section class="stackv"><h2>${u?`${u.name} and ${c.name}`:c.name}</h2><ol class="line">${h.n.map(n=>{const e=cut.includes(n.k);return `<li class="${e?'end':live(n)?'':'off'}"><i></i><div><div><h3>${n.t}</h3><small>${n.at}${n.d?`. ${n.d}`:''}</small></div>${n.life&&live(n)?`<span class="life sm">${n.life[1]}<span class="meter" style="display:block"><i style="width:${n.life[0]}%"></i></span></span>`:''}<span class="tag ${e?'bad':n.st==='active'?'ok':n.st==='revoked'?'bad':n.st==='waiting'?'warn':''}">${e?'Will end':n.st[0].toUpperCase()+n.st.slice(1)}</span>${live(n)&&n.k!=='idt'?`<button class="btn s" data-cut="${n.k}">${n.k==='session'?'Sign out':n.k==='request'?'Cancel':'Revoke'}</button>`:''}</div></li>`}).join('')}</ol>
+${S.cut?`<div class="save"><p>Ends the <b>${listing(cut.map(nm))}</b>.${stays.length?` The ${listing(stays.map(n=>low(n.t)))} ${stays.length>1?'stay':'stays'} valid.`:''}${S.cut==='consent'?' They’ll be asked to approve again next time.':''}</p><button class="btn" data-act="uncut">Keep it</button><button class="btn go" data-act="docut">End ${cut.length>1?'all '+cut.length:'it'}</button></div>`:''}</section></div>`};
+
+const sessions=()=>{const m=[['Firefox on Windows','This session. Started today, 09:02','ledgerline harbour-wiki',1],['Safari on iPhone','Last seen yesterday, 21:15','parcel-tracker'],['Chrome on macOS','Last seen 26 December','ledgerline parcel-tracker till']],ev=[['tomas','Firefox on Windows','Ends 17:02','ledgerline'],['amara','Chrome on macOS','Ends 16:30','harbour-wiki'],['yuki','Safari on iPhone','Ends 22:13','studio-booking'],['ines','Firefox on Windows','Ends 17:02','ledgerline harbour-wiki']];
+const apps=s=>`<div class="duo" title="${s.split(' ').map(a=>cl(a).name).join(', ')}"><span class="braid"></span>${s.split(' ').map(a=>cs(cl(a),36)).join('')}</div>`;
+return `${head('Sessions','Where people are signed in, and the apps they reached from there. Signing out here also asks those apps to sign out.',seg('mine',['Yours','Everyone'],S.mine?'Yours':'Everyone'))}
+<section>${S.mine?m.map(([d,t,a,now])=>`<div class="dev">${I(d.includes('iPhone')?'phone':'device')}<div><b>${d}</b><br><span class="dim sm">${t}</span></div>${apps(a)}<button class="btn s" data-act="${now?'tosignout':'ended'}">Sign out</button></div>`).join('')+`<div class="row" style="padding-top:18px;border-top:1px solid var(--line)"><button class="btn" data-act="others">Sign out everywhere else</button></div>`:ev.map(([u,d,t,a])=>`<div class="dev">${usl(us(u),40)}<div><b>${us(u).name}</b><br><span class="dim sm">${d}. ${t}</span></div>${apps(a)}<button class="btn s" data-act="ended">Sign out</button></div>`).join('')}</section>
+${S.mine?'':`<section><h2 style="margin-bottom:12px">Sign-out notices</h2><div class="dev">${cs(cl('harbour-wiki'),40)}<div><b>Harbour Wiki</b><br><span class="dim sm">5 attempts, last answer 503</span></div><span class="tag bad">Failed</span><button class="btn s" data-act="retry" ${S.retry?'disabled':''}>${S.retry?'Sent':'Send again'}</button></div><div class="dev">${cs(cl('ledgerline'),40)}<div><b>Ledgerline</b><br><span class="dim sm">Answered first time, 13:31</span></div><span class="tag ok">Signed out</span></div></section>`}`};
+
+const logRows=()=>{const q=S.lq.toLowerCase(),k={'Sign-ins':'sign',Users:'user',Clients:'client',Access:'access'}[S.lf];const out=LOG.map(([d,r])=>{const x=r.filter(e=>(!k||(S.lf==='Failed'?0:e[6]===k))&&(S.lf!=='Failed'||e[4]==='fail')&&[e[1]&&us(e[1]).name,e[2],e[3],e[5]].join(' ').toLowerCase().includes(q));return x.length?`<h2 class="day">${d}</h2><ul class="log">${x.map(([t,u,a,b,f,ip])=>`<li><time>${t}</time>${u?usl(us(u),34):`<span class="seal bad">${I('alert')}</span>`}<div><b class="${f==='fail'?'bad':''}">${u?us(u).name+': ':''}${u?a[0].toLowerCase()+a.slice(1):a}</b><small>${[b,ip&&'from '+ip].filter(Boolean).join(b&&ip?', ':'')}</small></div><span>${f==='fail'?'<span class="tag bad">Failed</span>':f==='auto'?'<span class="tag warn">Automatic</span>':''}</span></li>`).join('')}</ul>`:''}).join('');return out||'<p style="padding:20px 0">Nothing matches. Clear the search or choose another filter.</p>'};
+const audit=()=>`${head('Audit log','Every sign-in and security change. Entries are kept for 365 days, and nobody can edit them here.','<button class="btn" data-act="export">Export CSV</button><button class="btn" data-act="export">Export JSON</button>')}<section><div class="tools"><input class="in" id="lq" type="search" placeholder="Person, client or IP address" aria-label="Search the audit log" value="${esc(S.lq)}"><div style="overflow-x:auto">${seg('lf',['All','Failed','Sign-ins','Users','Clients','Access'],S.lf)}</div></div><div id="lrows">${logRows()}</div></section>`;
+
+const server=()=>`<section class="bleed first"><div class="idh">${seal('kid-2026-01-22','K',132)}<div><h1>The signing key has 23 days left</h1><p>Apps use it to check every ID token. Rotate it on the server, then restart.</p><p>${copy('openid-connect-server keys rotate')}</p></div><div style="flex:0 1 260px"><div class="row sm" style="justify-content:space-between"><span>22 Jan 2026</span><b>22 Jan 2027</b></div><div class="meter" style="margin-top:6px;height:10px"><i style="width:94%"></i></div></div></div></section>
+<div class="two"><section><h2 style="margin-bottom:12px">Addresses for apps</h2><dl class="kv">${[['Issuer',''],['Discovery','/.well-known/openid-configuration'],['Authorize','/authorize'],['Token','/token'],['UserInfo','/userinfo'],['Public keys','/jwks']].map(([k,p])=>`<div><dt>${k}</dt><dd class="mono">${ISS+p}</dd><dd><button class="ib" data-copy="${ISS+p}" aria-label="Copy ${k}">${I('copy')}</button></dd></div>`).join('')}</dl></section>
+<section><h2 style="margin-bottom:12px">Features</h2><dl class="kv">${[['OpenID Connect','On'],['Clients can register themselves','On'],['Refresh tokens','On'],['Password grant','Off'],['People can create accounts','On'],['Password reset email','On']].map(([k,v])=>`<div><dt>${k}</dt><dd><span class="tag ${v==='On'?'ok':''}">${v}</span></dd></div>`).join('')}</dl><p class="dim sm" style="padding:14px 0">Set in config.yaml. Restart the server after a change.</p><button class="btn" data-act="health">Check server health</button></section></div>`;
+
+const appearance=()=>`${head('Appearance','One set of inks for the console, sign-in, consent, sign-out and error pages.',seg('mode',['Light','System','Dark'],({light:'Light',dark:'Dark'})[root.dataset.theme]||'System'))}
+<div class="inks">${Object.entries(INK).map(([k,[t,c,a,b]])=>`<button data-ink="${k}" aria-pressed="${k===S.ink}"><i style="background:${c}"><canvas data-swatch style="width:100%;height:104px;--la:${a};--lb:${b}"></canvas></i><span>${t}</span></button>`).join('')}</div>
+<div class="two"><section class="stackv"><h2>Sign-in page</h2><label class="f" for="on">Server name<input class="in" id="on" value="${ORG}"></label><label class="f" for="sn">Help line<input class="in" id="sn" value="Trouble signing in? Ask the service desk."><small>Shown under the sign-in form.</small></label><div class="row"><a class="btn" href="#sign-in">See the sign-in page</a><a class="btn" href="#consent">See the consent page</a></div></section>
+<section class="stackv"><h2>Keep it in config.yaml</h2><pre id="yaml" style="white-space:pre-wrap">${esc(yaml())}</pre><div><button class="btn" data-copy="${esc(yaml())}">${I('copy')} Copy</button></div></section></div>`;
+const yaml=()=>`app:\n  name: ${ORG}\nui:\n  defaultTheme: ${root.dataset.theme||'auto'}\n  theme:\n    ink: ${S.ink}\n    helpText: Trouble signing in? Ask the service desk.`;
+
+/* ---------- What each screen changes, and what it needs from the repo ---------- */
+const U='UI only',A='Needs server work';
+const NOTES={
+'sign-in':[[A,'Names the app you’re signing in to. The login page only knows a transaction ID today, so it needs a public read of the pending request, limited to the browser that started it.'],[U,'Counts down when attempts are slowed. The server already sends Retry-After. The API client drops it.'],[U,'The cover shows the app’s own seal, drawn from its client ID. Logos from other sites are blocked by the Content Security Policy.']],
+consent:[[U,'People choose what to share. The decision endpoint already accepts fewer scopes, but the current page always sends all of them. If the app keeps asking for a scope someone declined, they see this page again.'],[U,'Shows the actual name and email that will be sent.'],[A,'Warns about apps that registered themselves. Add the client ID and registration origin to the transaction response.']],
+'first-run':[[U,'The same setup request, split into three short steps.']],
+'sign-out':[[A,'Lists what happened in each app. The delivery states are already stored, so only the page template changes. It uses the same stylesheet as the rest.']],
+'request-error':[[A,'Today this page has no styling, because its policy blocks stylesheets. Allow the server’s own stylesheet and add the request ID.']],
+overview:[[A,'The hourly chart needs a small endpoint that counts audit log entries.'],[A,'Key expiry is known to the server and published to metrics, but not to the console.'],[U,'Everything else comes from the current overview endpoint.']],
+clients:[[U,'Results appear as you type, with no empty page first.'],[A,'People and live tokens for each client need counts in the list response.']],
+client:[[A,'Shows the cost of saving. Any edit, even to a logo, ends every live token and asks everyone to approve again. The server does this today without saying so.'],[U,'Ten sections become four tabs. Rare settings stay folded until needed.'],[U,'Ready-to-paste code for the app’s developer.']],
+'new-client':[[U,'Four starting points fill in the protocol settings. The full editor is still there afterwards.']],
+users:[[A,'“Last seen” comes from session records and would be added to the list response.']],
+user:[[U,'Laid out like a passport page, with the subject ID in the last line.'],[U,'Previews the claims each app receives.']],
+access:[[A,'Joins transactions, codes, tokens and refresh tokens into one line. The links are stored already. The activity response needs to include them.'],[U,'Previews a revocation using the server’s existing rules. For example, signing out leaves approved offline access running.']],
+sessions:[[U,'Same data as today, grouped by device.']],
+audit:[[U,'Reads as sentences, by day. A burst from one address becomes one entry.']],
+server:[[A,'Key expiry, as on the overview.'],[U,'Metadata, features and health in one place.']],
+appearance:[[A,'New setting: ui.theme in config.yaml, sent with the public configuration and used by the server’s own pages.'],[U,'Every colour is a token, so a new set of inks is about ten values. Dark mode is the same document at night.']]};
+
+/* ---------- Router ---------- */
+const PUB={'sign-in':['Sign in',signIn,['Default','Wrong password','Must wait','Create account','Reset password']],consent:['Consent',consent,['Known app','Self-registered app']],'first-run':['First run',firstRun],'sign-out':['Sign out',signOut],'request-error':['Error',reqError]};
+const CON={overview,clients,users,access,sessions,audit,server,appearance,'new-client':newClient};
+const dark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;
+const here=()=>{const h=location.hash.slice(1);return PUB[h]||CON[h]||(h.startsWith('client-')&&cl(h.slice(7)))||(h.startsWith('user-')&&us(h.slice(5)))?h:'sign-in'};
+let last='',notes=false;
+function paintStrip(h){const pub=PUB[h],key=pub||CON[h]?h:h.split('-')[0];
+ $('#strip').innerHTML=`<b>Mock-up</b>${Object.entries(PUB).map(([k,v])=>`<button data-go="${k}" aria-pressed="${k===h}">${v[0]}</button>`).join('')}<button data-go="overview" aria-pressed="${!pub}">Admin console</button><select id="jump" aria-label="Screen">${Object.entries(PUB).map(([k,v])=>`<option value="${k}" ${k===h?'selected':''}>${v[0]}</option>`).join('')}<option value="overview" ${pub?'':'selected'}>Admin console</option></select><button class="note" data-act="notes" aria-expanded="${notes}">What’s new here</button>`;
+ return key}
+function draw(){const h=here(),pub=PUB[h],moved=h!==last;if(moved){last=h;S.cut=null;S.sent=0;if(h!=='consent')S.out=0;if(h==='new-client')S.made=0;if(h.startsWith('client-'))S.tab=h.includes('fieldnotes')?'Setup':'Connect';if(h==='sign-out')S.out=0;if(h==='consent')S.out=0}
+ const key=paintStrip(h);let html;
+ if(pub)html=(pub[2]?`<div class="states">${pub[2].map((s,i)=>`<button data-state="${s}" aria-pressed="${(S.state[h]||pub[2][0])===s}">${s}</button>`).join('')}</div>`:'')+pub[1]();
+ else html=shell(h.startsWith('client-')||h==='new-client'?'clients':h.startsWith('user-')?'users':h,h.startsWith('client-')?client(cl(h.slice(7))):h.startsWith('user-')?user(us(h.slice(5))):CON[h]());
+ if(notes)html+=`<aside class="notes" aria-label="What’s new on this screen"><h2>What’s new here</h2><ul>${NOTES[key].map(([t,p])=>`<li><span class="tag ${t===A?'api':''}">${t}</span><br>${p}</li>`).join('')}</ul></aside>`;
+ $('#root').innerHTML=html;if(moved)scrollTo(0,0);art()}
+function art(){const h=here(),a=$('#art'),s=$('#sart');
+ if(a){const c=cl(S.app),own=!['sign-in','consent'].includes(h);engrave(a,own?ORG:c.id,own?'':c.name[0],{broken:h==='request-error'})}
+ if(s)engrave(s,ORG,'',{bare:1,R:200,cx:s.clientWidth*.5,cy:240});
+ $$('[data-swatch]').forEach((c,i)=>engrave(c,'swatch'+i,'',{bare:1,R:120,cx:c.clientWidth*.5,cy:70}));
+ if($('#chart'))chart()}
+function chart(){const v=$('#chart'),w=v.clientWidth,H=270,b=236,m=140,G=34,bw=(w-G)/24,y=n=>n/m*(b-26);let o='';
+ for(const g of[50,100])o+=`<line x1="${G}" x2="${w}" y1="${b-y(g)}" y2="${b-y(g)}" stroke="var(--line2)" stroke-opacity=".35"/><text x="0" y="${b-y(g)+4}">${g}</text>`;
+ OKH.forEach((n,i)=>{const f=NOH[i],x=G+i*bw+bw*.14,W=bw*.72;o+=`<rect x="${x}" y="${b-y(n)}" width="${W}" height="${y(n)}" rx="2" fill="var(--brand)"/>`;if(f)o+=`<rect x="${x}" y="${b-y(n+f)-2}" width="${W}" height="${Math.max(2,y(f))}" rx="2" fill="var(--mark)"/>`;if(i%(w<520?6:3)===0)o+=`<text x="${G+i*bw+bw/2}" y="${b+20}" text-anchor="middle">${String((15+i)%24).padStart(2,'0')}:00</text>`});
+ const X=G+12*bw+bw/2,Y=b-y(46)-10;o+=`<path d="M${X} ${Y}V${Y-26}" stroke="var(--ink)"/><text class="an" x="${X}" y="${Y-50}" text-anchor="${w<520?'end':'middle'}">41 refused</text><text x="${X}" y="${Y-33}" text-anchor="${w<520?'end':'middle'}">192.0.2.77</text>`;v.innerHTML=o}
+const partial=(id,fn)=>{const e=$(id);if(e)e.innerHTML=fn()};
+let clock;const startWait=()=>{clearInterval(clock);S.wait=20;clock=setInterval(()=>{S.wait--;const c=$('#cd');if(c){c.textContent=S.wait;$('#cdb').style.width=S.wait*5+'%'}if(S.wait<=0){clearInterval(clock);if(here()==='sign-in'&&S.state['sign-in']==='Must wait'){S.state['sign-in']='Default';draw()}}},1000)};
+const go=h=>{location.hash===`#${h}`?draw():location.hash=h};
+
+/* ---------- Dialogs and palette ---------- */
+const dlg=$('#dlg'),pal=$('#pal');
+const ask=(t,p,yes,bad,done,extra='')=>{dlg.innerHTML=`<form method="dialog" class="stackv" style="padding:24px"><h2>${t}</h2><p>${p}</p>${extra}<div class="row"><button class="btn sp" value="">Cancel</button><button class="btn go ${bad?'bad':''}" value="y">${yes}</button></div></form>`;dlg.returnValue='';dlg.showModal();dlg.onclose=()=>{if(dlg.returnValue==='y')done()}};
+const ITEMS=[...NAV.map(([h,t,i])=>({t,d:'Page',h,i:I(i)})),...CL.map(c=>({t:c.name,d:'Client',h:'client-'+slug(c),i:cs(c,30),x:c.id})),...US.map(u=>({t:u.name,d:u.email,h:'user-'+u.id,i:usl(u,30)})),{t:'Add a client',d:'Action',h:'new-client',i:I('plus')},...[['Discovery URL','/.well-known/openid-configuration'],['Token endpoint','/token'],['Public keys','/jwks']].map(([t,p])=>({t,d:'Copy',c:ISS+p,i:I('copy'),x:p}))];
+let hits=[],at=0;const search=()=>{const q=$('#pal-q').value.toLowerCase();hits=ITEMS.filter(i=>(i.t+i.d+(i.x||'')).toLowerCase().includes(q)).slice(0,8);at=Math.min(at,Math.max(0,hits.length-1));$('#pal-r').innerHTML=hits.map((x,i)=>`<li class="${i===at?'on':''}"><button data-hit="${i}">${x.i}<b>${x.t}</b><small>${x.d}</small></button></li>`).join('')||'<li style="padding:14px">Nothing found.</li>'};
+const openPal=()=>{if(pal.open)return;$('#pal-q').value='';at=0;search();pal.showModal()};
+const hit=i=>{const x=hits[i];if(!x)return;pal.close();if(x.c)put(x.c);else go(x.h)};
+const put=v=>{navigator.clipboard?.writeText(v).then(()=>toast('Copied'),()=>toast('Copy didn’t work here. Select the text instead.'))??toast('Copy didn’t work here. Select the text instead.')};
+
+/* ---------- Actions ---------- */
+const ACT={
+notes(){notes=!notes;draw()},menu(){$('#side').classList.toggle('open')},palette:openPal,mode(){root.dataset.theme=dark()?'light':'dark';draw()},
+approve(e){e.disabled=true;e.textContent='Approving…';setTimeout(()=>{S.out=2;draw();const a=$('#art');if(a)a.style.rotate='40deg'},600)},deny(){toast('Denied. The app gets a refusal, and nothing is shared.')},again(){S.out=0;go('sign-in')},
+back(){S.step--;draw()},next(){S.step++;draw()},signout(){S.out=1;draw()},stay(){go('overview')},
+retry(){S.retry=1;draw();toast('Sign-out notice sent again')},soon(){toast('Not in this mock-up. It works as it does today.')},export(){toast('In the app, this downloads the filtered log')},records(){toast('The full table stays, with filters for type, status and grant')},
+health(){toast('Server is ok, version 0.1.1')},ended(){toast('Signed out. Connected apps have been asked to do the same.')},tosignout(){go('sign-out')},access(){S.chain='a';go('access')},
+others(){ask('Sign out everywhere else?','This ends your 2 other sessions and asks their apps to sign you out.','Sign out',0,()=>toast('2 sessions ended'),`<label class="row" style="flex-wrap:nowrap"><input class="sw" id="off" type="checkbox"><span>Also end offline access I’ve approved</span></label>`)},
+reset(){ask('Send a password reset?','This signs them out everywhere and ends connected app access right away. Their old password works until they choose a new one.','Send link',0,()=>toast('Reset link sent'))},
+iat(){ask('Issue a registration token','A developer can use it to register a limited number of clients. It gives no other access.','Issue token',0,()=>toast('Token issued. It’s shown once, like a client secret.'),`<label class="f" for="il">Label<input class="in" id="il" value="Partner integration"></label><label class="f" for="iu">Clients it can register<input class="in" id="iu" type="number" min="1" max="100" value="1"></label>`)},
+rotate(){const c=cl(here().slice(7));ask(`Rotate the secret for ${c.name}?`,`The current secret stops working immediately. ${cost(c).replace('Saving','It also')}`,'Rotate secret',1,()=>toast('Secret rotated. The new one is shown once.'))},
+delete(){const c=cl(here().slice(7));ask(`Delete ${c.name}?`,`${c.ppl?c.ppl+' people lose access. ':''}This can’t be undone.`,'Delete client',1,()=>{go('clients');toast('In the app, the client is now gone')})},
+discard(){delete S.edits[cl(here().slice(7)).id];draw()},save(){const c=cl(here().slice(7)),e=S.edits[c.id];const clean=x=>x.replace(/[<>&"'`]/g,'').trim();if(e.name)c.name=clean(e.name)||c.name;if(e.auth){c.auth=e.auth;c.ok=e.auth!=='private_key_jwt';if(c.ok)delete c.why}if(e.uris)c.uri=e.uris.split('\n').map(clean).filter(Boolean);c.tok=c.ref=c.ppl=0;delete S.edits[c.id];draw();toast('Client updated')},
+uncut(){S.cut=null;draw()},docut(){const h=CH.find(x=>x.id===S.chain),k=reach(h,S.cut);h.n.forEach(n=>{if(k.includes(n.k))n.st='revoked'});S.cut=null;draw();toast(k.length>1?`${k.length} items ended`:'Ended')}};
+
+document.addEventListener('click',e=>{const q=s=>e.target.closest(s);let t;
+ if(t=q('[data-hit]'))return hit(+t.dataset.hit);
+ if(t=q('[data-copy]'))return put(t.dataset.copy);
+ if(t=q('[data-eye]')){const i=t.previousElementSibling,s=i.type==='password';i.type=s?'text':'password';t.setAttribute('aria-label',s?'Hide password':'Show password');return}
+ if(t=q('[data-act]'))return ACT[t.dataset.act](t);
+ if(t=q('[data-state]')){const h=here();S.state[h]=t.dataset.state;S.sent=0;S.out=0;if(t.dataset.state==='Must wait')startWait();return draw()}
+ if(t=q('[data-chain]')){S.chain=t.dataset.chain;return}
+ if(t=q('[data-pick]')){S.chain=t.dataset.pick;S.cut=null;return draw()}
+ if(t=q('[data-cut]')){S.cut=t.dataset.cut;return draw()}
+ if(t=q('[data-perm]')){S.perm[t.dataset.perm]=+t.dataset.v;return draw()}
+ if(t=q('[data-kind]')){S.kind=+t.dataset.kind;return draw()}
+ if(t=q('[data-ink]:not(html)')){S.ink=t.dataset.ink;root.dataset.ink=S.ink;return draw()}
+ if(t=q('[data-set]')){const k=t.dataset.set,v=t.dataset.v;if(k==='mode'){v==='System'?delete root.dataset.theme:root.dataset.theme=v.toLowerCase()}else if(k==='mine')S.mine=v==='Yours'?1:0;else S[k]=v;return draw()}
+ if((t=q('[data-go]'))&&!q('a'))return go(t.dataset.go);
+ if($('#side.open')&&!q('#side'))$('#side').classList.remove('open')});
+document.addEventListener('input',e=>{const t=e.target;
+ if(t.id==='cq'){S.cq=t.value;partial('#crows',clientRows)}else if(t.id==='uq'){S.uq=t.value;partial('#urows',userRows)}else if(t.id==='lq'){S.lq=t.value;partial('#lrows',logRows)}else if(t.id==='pal-q'){at=0;search()}
+ else if(t.dataset.edit){const c=cl(here().slice(7)),had=!!Object.keys(S.edits[c.id]||{}).length;(S.edits[c.id]??={})[t.dataset.edit]=t.value;const p=t.selectionStart;if(!had||t.tagName==='SELECT'||Object.keys(S.edits[c.id]).length>1){const id=t.id,y=scrollY;draw();scrollTo(0,y);const n=$('#'+id);n.focus();try{n.setSelectionRange(p,p)}catch{}}}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='jump')go(t.value);else if(t.id==='as'){S.as=t.value;const u=us(here().slice(5));$('#claims').textContent=claims(u,S.as)}else if(t.dataset.share)S.share[t.dataset.share]=t.checked?1:0;else if(t.dataset.feat)S.feat[+t.dataset.feat]=t.checked?1:0});
+document.addEventListener('submit',e=>{const f=e.target.dataset.form;if(!f)return;e.preventDefault();
+ if(f==='signin'){const b=$('#sib');b.disabled=true;b.textContent='Signing in…';$('#art').style.rotate='40deg';setTimeout(()=>{S.state['sign-in']='Default';go('consent')},700)}
+ if(f==='create'){S.sent=1;draw()}if(f==='newclient'){S.made=1;draw();scrollTo(0,0)}});
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPal()}
+ if(pal.open&&/Arrow(Up|Down)|Enter/.test(e.key)){e.preventDefault();if(e.key==='Enter')return hit(at);at=(at+(e.key==='ArrowDown'?1:-1)+hits.length)%Math.max(1,hits.length);search()}});
+for(const d of[dlg,pal])d.addEventListener('click',e=>{if(e.target===d)d.close()});
+addEventListener('hashchange',draw);let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(art,80)});
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',draw);
+new MutationObserver(()=>draw()).observe(root,{attributes:true,attributeFilter:['data-theme']});
+draw();document.fonts?.ready.then(art);
+}
+</script>
+</body>
+</html>

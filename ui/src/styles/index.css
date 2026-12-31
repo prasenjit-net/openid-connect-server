@@ -1,93 +1,149 @@
 /* =====================================================================
-   Greptile-inspired theme ("Grove") on Tailwind CSS v4.
+   Petrol and salmon, on Tailwind CSS v4.
 
-   Cool light-gray canvas with a faint emerald grid, white surfaces,
-   dark purple-slate ink, mint/emerald accents, and monospace meta text.
+   The look comes from security printing on passports and banknotes: deep
+   petrol covers, fine engraved lines in salmon and aqua, and a pale salmon
+   field for what matters most on a page. Dark mode is the same at night.
    Tokens flip with <html data-theme="light|dark"> (stamped before first
-   paint by index.html and managed by ThemeContext). Chart colors are
-   contrast- and color-vision-validated per mode.
+   paint by index.html and managed by ThemeContext).
    ===================================================================== */
 
 @import "tailwindcss";
+
+/* Served from this server, because the Content Security Policy blocks other
+   sites. The server's own pages (internal/oidc) use the same files. */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("/fonts/schibsted-grotesk-latin-ext.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+  unicode-range: U+100-130, U+132-151, U+154-17E, U+18F, U+192, U+19D, U+1CD-1CE, U+1E6-1E7, U+1EA-1EB, U+1FC-1FF, U+218-21B, U+232-233, U+237, U+259, U+272, U+2C7, U+2DD, U+302, U+306-307, U+30B-30C, U+326-328, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+1EF8-1EF9, U+2020, U+20A9, U+20B9-20BA, U+20BD, U+20BF, U+2113;
+}
+
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("/fonts/schibsted-grotesk-latin.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+1FA-1FB, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+30A, U+323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("/fonts/spline-sans-mono-latin-ext.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+100-107, U+10A-11B, U+11E-123, U+126-130, U+132-133, U+136-137, U+139-148, U+14A-151, U+154-15B, U+15E-17E, U+18F, U+1E6-1E7, U+1F4-1F5, U+1FC-1FF, U+218-21B, U+232-233, U+237, U+259, U+2C7, U+2DD, U+302, U+306-307, U+30B-30C, U+326-328, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+1EF8-1EF9, U+2020;
+}
+
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("/fonts/spline-sans-mono-latin.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+1FA-1FB, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+30A, U+323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215;
+}
 
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --canvas: #e9e9e9;
+  --canvas: #f3f7f6;
   --surface: #ffffff;
-  --surface-2: #f1f0f3;
-  --line: #d9d8de;
-  --line-strong: #bcbac6;
+  --surface-2: #edf2f1;
+  --field: #fdebe4;
+  --line: #dae3e2;
+  --line-strong: #8fa4a6;
 
-  --ink: #2b2938;
-  --ink-muted: #5d5a70;
-  --ink-faint: #8f8ca1;
+  --ink: #0b2327;
+  --ink-muted: #4a6165;
+  --ink-faint: #5d7377;
 
-  --accent: #0d7d59;
-  --accent-strong: #0a6448;
-  --accent-soft: rgba(16, 185, 129, 0.13);
+  --accent: #0a5560;
+  --accent-strong: #07383f;
+  --accent-soft: rgba(10, 85, 96, 0.1);
   --on-accent: #ffffff;
+  /* Salmon: focus rings, selection and the one thing to notice. */
+  --mark: #d6512f;
 
-  --ok: #17825c;
-  --warn: #9c7215;
-  --err: #cd4f41;
-  --info: #3f63e0;
-  --ok-soft: rgba(23, 130, 92, 0.12);
-  --warn-soft: rgba(156, 114, 21, 0.13);
-  --err-soft: rgba(205, 79, 65, 0.11);
-  --info-soft: rgba(63, 99, 224, 0.1);
+  /* Cover panels stay petrol in both modes. */
+  --cover: #07383f;
+  --cover-strong: #0f4c55;
+  --on-cover: #f3faf9;
+  --on-cover-muted: #a9c6c8;
+  --engrave-1: #ff9d85;
+  --engrave-2: #86d3ce;
 
-  --chart-1: #0d7d59; /* validated on --surface, light */
-  --chart-2: #3f63e0;
-  --chart-grid: #e2e1e6;
+  --ok: #0b6b5a;
+  --warn: #8a5200;
+  --err: #b3173a;
+  --info: #2a55b0;
+  --ok-soft: #dff2ec;
+  --warn-soft: #fbeccb;
+  --err-soft: #fce3e6;
+  --info-soft: #e3ebfb;
 
-  --scrim: rgba(43, 41, 56, 0.45);
-  --grid-line: rgba(16, 185, 129, 0.05);
+  --chart-1: #0a5560;
+  --chart-2: #d6512f;
+  --chart-grid: #dae3e2;
+
+  --scrim: rgba(4, 22, 25, 0.6);
 
   /* Shared control heights, so inputs, selects and buttons line up. */
-  --control-h: 40px;
-  --control-h-sm: 34px;
+  --control-h: 44px;
+  --control-h-sm: 38px;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #14131b;
-  --surface: #1d1b26;
-  --surface-2: #272432;
-  --line: #343047;
-  --line-strong: #4a4562;
+  --canvas: #0e181a;
+  --surface: #142124;
+  --surface-2: #1d2e32;
+  --field: #1a2d31;
+  --line: #26393d;
+  --line-strong: #577176;
 
-  --ink: #eae8f2;
-  --ink-muted: #a5a1b8;
-  --ink-faint: #757088;
+  --ink: #e7f0ef;
+  --ink-muted: #a3b7b9;
+  --ink-faint: #8da3a6;
 
-  --accent: #28e99f;
-  --accent-strong: #5cf2b8;
-  --accent-soft: rgba(40, 233, 159, 0.13);
-  --on-accent: #0d2b1f;
+  --accent: #8bdad4;
+  --accent-strong: #b0ebe6;
+  --accent-soft: rgba(139, 218, 212, 0.13);
+  --on-accent: #04201f;
+  --mark: #ff9d85;
 
-  --ok: #5fce97;
-  --warn: #dfb35c;
-  --err: #ff8578;
-  --info: #8ba4ff;
-  --ok-soft: rgba(95, 206, 151, 0.13);
-  --warn-soft: rgba(223, 179, 92, 0.13);
-  --err-soft: rgba(255, 133, 120, 0.12);
-  --info-soft: rgba(139, 164, 255, 0.12);
+  --cover: #06262b;
+  --cover-strong: #0f3b42;
 
-  --chart-1: #1fae7d; /* validated on --surface, dark */
-  --chart-2: #6d8bf5;
-  --chart-grid: #2b2837;
+  --ok: #7fd6bd;
+  --warn: #f0c274;
+  --err: #ff94a4;
+  --info: #a3bdff;
+  --ok-soft: #14332e;
+  --warn-soft: #362a14;
+  --err-soft: #3a1a21;
+  --info-soft: #1b2a47;
 
-  --scrim: rgba(0, 0, 0, 0.6);
-  --grid-line: rgba(40, 233, 159, 0.045);
+  --chart-1: #8bdad4;
+  --chart-2: #ff9d85;
+  --chart-grid: #26393d;
+
+  --scrim: rgba(0, 0, 0, 0.65);
 }
 
 /* Register the tokens as Tailwind colors (bg-surface, text-ink, …).
    `inline` keeps them pointing at the vars above so both themes work. */
 @theme inline {
+  --font-sans: "Schibsted Grotesk", system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, Menlo, monospace;
+  --color-field: var(--field);
+  --color-mark: var(--mark);
+  --color-cover: var(--cover);
+  --color-cover-strong: var(--cover-strong);
+  --color-on-cover: var(--on-cover);
+  --color-on-cover-muted: var(--on-cover-muted);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -117,10 +173,6 @@
   body {
     @apply bg-canvas text-ink antialiased;
     font-size: 15px;
-    /* The Greptile-style faint emerald grid on the page canvas. */
-    background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
-      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-    background-size: 28px 28px;
     transition: background-color 180ms ease, color 180ms ease;
   }
 
@@ -133,7 +185,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 3px solid var(--mark);
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -158,7 +210,7 @@
    directly in the components. */
 @layer components {
   .btn {
-    @apply inline-flex h-(--control-h) cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-4 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-(--control-h) cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-transparent px-4 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
@@ -190,7 +242,7 @@
   }
 
   .input {
-    @apply h-(--control-h) min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-[0.9rem] text-ink transition-colors placeholder:text-ink-faint focus:border-accent focus:ring-[3px] focus:ring-accent-soft focus:outline-none;
+    @apply h-(--control-h) min-w-0 w-full rounded-[10px] border border-line-strong bg-surface px-3 py-2 text-base sm:text-[0.95rem] text-ink transition-colors placeholder:text-ink-faint focus:border-mark focus:ring-[3px] focus:ring-mark/25 focus:outline-none;
   }
 
   /* Multi-line fields grow with their rows instead of using the fixed height. */
@@ -199,7 +251,7 @@
   }
 
   .card {
-    @apply rounded-xl border border-line bg-surface p-5 shadow-sm;
+    @apply rounded-xl border border-line bg-surface p-5;
   }
 
   /* Native <dialog> opened with showModal(). Tailwind's reset clears the
