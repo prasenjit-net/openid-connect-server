@@ -403,3 +403,29 @@ func TestAuditRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestMetricsConfiguration(t *testing.T) {
+	load := func(settings map[string]any) (Config, error) {
+		v := viper.New()
+		SetDefaults(v)
+		for key, value := range settings {
+			v.Set(key, value)
+		}
+		return Load(v)
+	}
+	cfg, err := load(nil)
+	if err != nil || cfg.Metrics.Enabled || cfg.Metrics.Address() != "127.0.0.1:9464" {
+		t.Fatalf("unexpected defaults: %+v, %v", cfg.Metrics, err)
+	}
+	if cfg, err = load(map[string]any{"metrics.enabled": true, "metrics.host": "::1", "metrics.port": 9100}); err != nil || cfg.Metrics.Address() != "[::1]:9100" {
+		t.Fatalf("unexpected settings: %+v, %v", cfg.Metrics, err)
+	}
+	for _, port := range []int{0, 65536, 8080} {
+		if _, err := load(map[string]any{"metrics.enabled": true, "metrics.port": port}); err == nil {
+			t.Errorf("accepted metrics.port %d with server.port 8080", port)
+		}
+		if _, err := load(map[string]any{"metrics.port": port}); err != nil {
+			t.Errorf("metrics.port %d matters while metrics are off: %v", port, err)
+		}
+	}
+}

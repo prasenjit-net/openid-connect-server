@@ -35,6 +35,7 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 - Development mode with Vite proxy support
 - An audit log of sign-ins and security changes, with filters and export
 - Structured logging with `slog`
+- Optional Prometheus metrics on a separate address
 - GitHub Actions for lint, test, and build
 
 ## Folder Structure
@@ -53,6 +54,7 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 │   ├── config/
 │   ├── identity/         # Store interface + FileStore/PostgresStore/MongoStore
 │   ├── logging/
+│   ├── metrics/          # Prometheus metrics
 │   ├── oidc/
 │   ├── server/
 │   └── version/
@@ -369,6 +371,75 @@ The endpoints need an administrator's browser session:
 - `GET /api/admin/audit/export?format=csv|json` with the same filters, for up to 50,000 entries at a time
 
 PostgreSQL gains an `audit_log` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
+
+## Metrics
+
+The server can publish [Prometheus](https://prometheus.io) metrics. They are off by default:
+
+```yaml
+metrics:
+  enabled: true
+  host: 127.0.0.1
+  port: 9464
+```
+
+The environment variables are `APP_METRICS_ENABLED`, `APP_METRICS_HOST`, and `APP_METRICS_PORT`. Restart the server after changing them.
+
+Metrics are served at `/metrics` on this address only, never on the main server's port. The endpoint uses plain HTTP and has no sign-in, so listen only where your monitoring can reach it. In a container, `127.0.0.1` cannot be reached from outside: set `APP_METRICS_HOST=0.0.0.0`, let Prometheus connect over a private container network, and do not publish the port.
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `oidc_http_requests_total` | `route`, `method`, `status` | HTTP requests, except `/livez` |
+| `oidc_http_request_duration_seconds` | `route`, `method` | Time taken to answer them (histogram) |
+| `oidc_rate_limited_requests_total` | `route` | Requests refused with status 429, because of a rate limit or because password checks are busy |
+| `oidc_sign_ins_total` | `method`, `result` | Password checks for signing in. `method` is `browser` or `password_grant`; `result` is `success`, `failure` (refused), or `error` (the server could not decide) |
+| `oidc_token_requests_total` | `grant_type`, `result` | Token requests. `result` is `success`, `rate_limited`, or the OAuth error code |
+| `oidc_logout_deliveries_total` | `result` | Back-channel logout attempts: `acknowledged`, `retry`, or `failed` (given up) |
+| `oidc_logout_queue_size` | | Back-channel logout notifications waiting to be delivered |
+| `oidc_storage_operation_duration_seconds` | `operation` | Time taken by `read` and `write` transactions, including lock waits, retries, and background work (histogram) |
+| `oidc_storage_errors_total` | `operation` | Transactions that failed because of the storage, not because a request was refused |
+| `oidc_signing_key_expiry_days` | | Days until the signing key in use expires; only with OIDC enabled |
+
+The standard `go_*` and `process_*` metrics are included too.
+
+- **Privacy:** labels never contain user IDs, email addresses, client IDs, or tokens. `route` is a pattern such as `/api/admin/users/{id}`, not the requested path. It ends in `*` when a request is refused before the full route is matched, and is `/*` for the web app.
+- **Rate limits:** a sign-in refused by a rate limit counts as rate limited, not as a failed sign-in, because its password is never checked.
+- **Several replicas:** each one reports the whole shared logout queue, so use `max`, not `sum`, for `oidc_logout_queue_size`.
+- **Key rotation:** a running server keeps using its key until it restarts, and so does the expiry metric. Restart it after `keys rotate`.
+
+Example alerting rules. Adjust the thresholds to your normal traffic:
+
+```yaml
+groups:
+  - name: openid-connect-server
+    rules:
+      - alert: ManyFailedSignIns
+        expr: sum(increase(oidc_sign_ins_total{result="failure"}[5m])) > 50
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 50 failed sign-ins in 5 minutes
+      - alert: SignInsRateLimited
+        expr: sum(increase(oidc_rate_limited_requests_total{route="/api/auth/login"}[5m])) > 20
+        labels:
+          severity: warning
+        annotations:
+          summary: Many sign-in attempts are being refused by the rate limit
+      - alert: SigningKeyExpiresSoon
+        expr: min(oidc_signing_key_expiry_days) < 14
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: The signing key expires in {{ $value | printf "%.0f" }} days; run "keys rotate" and restart
+      - alert: ServerErrors
+        expr: sum(rate(oidc_http_requests_total{status=~"5.."}[5m])) / sum(rate(oidc_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of requests fail with a server error
+```
 
 ## Storage backends
 

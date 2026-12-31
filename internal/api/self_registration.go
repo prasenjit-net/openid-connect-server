@@ -9,6 +9,7 @@ import (
 
 	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
 
 // register creates an account at once when unverified email addresses are
@@ -104,6 +105,14 @@ func (h *authHandler) registrationFailure(w http.ResponseWriter, err error) {
 // signIn starts a session and responds with it.
 func (h *authHandler) signIn(w http.ResponseWriter, r *http.Request, email, password string, status int) {
 	result, err := h.service.Login(r.Context(), email, password, requestHash(r))
+	switch {
+	case err == nil:
+		h.metrics.SignIn(metrics.SignInBrowser, metrics.ResultSuccess)
+	case errors.Is(err, identity.ErrCredentials):
+		h.metrics.SignIn(metrics.SignInBrowser, metrics.ResultFailure)
+	default:
+		h.metrics.SignIn(metrics.SignInBrowser, metrics.ResultError)
+	}
 	if err != nil {
 		h.failure(w, err)
 		return

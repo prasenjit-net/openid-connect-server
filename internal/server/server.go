@@ -25,6 +25,7 @@ import (
 	"github.com/prasenjit-net/openid-connect-server/internal/api"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 	"github.com/prasenjit-net/openid-connect-server/internal/oidc"
 	"github.com/prasenjit-net/openid-connect-server/internal/version"
 )
@@ -36,6 +37,7 @@ type Options struct {
 }
 
 type App struct {
+	metrics  *metrics.Metrics // nil when metrics are off
 	mail     *accountmail.Service
 	identity *identity.Service
 	oidc     *oidc.Service
@@ -54,6 +56,11 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 			return nil, err
 		}
 	}
+	var recorder *metrics.Metrics
+	if cfg.Metrics.Enabled {
+		recorder = metrics.New()
+		store = identity.ObserveStore(store, recorder.StorageOperation)
+	}
 	auth, err := identity.NewService(store, cfg.Auth.SessionTTL)
 	if err != nil {
 		return nil, err
@@ -67,7 +74,7 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	if err != nil {
 		return nil, fmt.Errorf("configure email: %w", err)
 	}
-	app := &App{mail: mail, cfg: cfg, logger: logger, build: build, options: options, identity: auth}
+	app := &App{metrics: recorder, mail: mail, cfg: cfg, logger: logger, build: build, options: options, identity: auth}
 	if cfg.OIDC.Enabled {
 		keys, err := oidc.NewFileKeyStore(filepath.Join(cfg.Storage.DataDir, "signing-keys"))
 		if err != nil {
@@ -96,8 +103,19 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 			IDTokenTTL:            cfg.OIDC.IDTokenTTL,
 			CookieSecure:          cfg.Auth.CookieSecure,
 		})
+		app.oidc.Metrics = recorder
+		recorder.SigningKeyExpiry(keys.ActiveExpiry)
 	}
 	return app, nil
+}
+
+// MetricsHandler serves the metrics, or is nil when they are off. It has no
+// access control, so it belongs on its own listener.
+func (a *App) MetricsHandler() http.Handler {
+	if a.metrics == nil {
+		return nil
+	}
+	return a.metrics.Handler()
 }
 
 func (a *App) Handler() http.Handler {
@@ -113,11 +131,12 @@ func (a *App) Handler() http.Handler {
 	}
 	r.Use(middleware.RequestID)
 	r.Use(auditRequest)
-	r.Use(middleware.Recoverer)
 	r.Use(middleware.Heartbeat("/livez"))
+	r.Use(a.metrics.Middleware) // outside Recoverer, to count panics as status 500
+	r.Use(middleware.Recoverer)
 	r.Use(requestLogger(a.logger))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, a.identity, a.oidc, a.mail))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, a.identity, a.oidc, a.mail, a.metrics))
 
 	// Protocol routes are registered directly on the top-level router (not a
 	// wildcard sub-mount) so they take priority over the SPA/dev-proxy

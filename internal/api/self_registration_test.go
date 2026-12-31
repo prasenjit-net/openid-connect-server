@@ -53,7 +53,7 @@ func TestRegistrationWithoutVerification(t *testing.T) {
 	rig := newAuthRig(t)
 	cfg := config.Default()
 	cfg.Auth.SelfRegistration = config.SelfRegistrationConfig{Enabled: true, AllowUnverifiedEmail: true}
-	rig.handler = NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), rig.service, nil, nil)
+	rig.handler = NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), rig.service, nil, nil, nil)
 
 	res := rig.request(t, "POST", "/auth/accounts", registration("new@example.com"), browserSession{})
 	expectStatus(t, res, 201)
@@ -93,6 +93,6 @@ func TestRegistrationUnavailable(t *testing.T) {
 	rig := newAuthRig(t) // enabled, but verification is impossible without email
 	cfg := config.Default()
 	allowRegistration(&cfg)
-	rig.handler = NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), rig.service, nil, nil)
+	rig.handler = NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), rig.service, nil, nil, nil)
 	expect(rig)
 }

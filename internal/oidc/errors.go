@@ -5,12 +5,26 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
+
+// tokenRecorder remembers how a token request ended, for metrics.
+type tokenRecorder struct {
+	http.ResponseWriter
+	result string
+}
 
 // writeOAuthError writes a JSON OAuth 2.0 error response (RFC 6749 section
 // 5.2), used by /token and /userinfo. It never uses internal/api's JSON/CSRF
 // management error envelope.
 func writeOAuthError(w http.ResponseWriter, status int, code, description string) {
+	if recorder, ok := w.(*tokenRecorder); ok {
+		recorder.result = code
+		if status == http.StatusTooManyRequests {
+			recorder.result = metrics.ResultRateLimited
+		}
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

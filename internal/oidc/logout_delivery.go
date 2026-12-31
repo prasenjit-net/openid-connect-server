@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
+	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
 )
 
 // RunLogoutWorker is tied to server lifetime; leases survive process restarts.
@@ -41,18 +42,24 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 		return nil
 	}
 	defer s.logoutDeliveryMu.Unlock()
-	needed := false
+	needed, queued := false, 0
 	e := s.Store.Read(ctx, func(tx identity.ReadTx) error {
 		now := s.Now()
-		needed = tx.LogoutMaintenanceDue(now)
+		needed, queued = tx.LogoutMaintenanceDue(now), 0
 		for _, d := range tx.ListLogoutDeliveries() {
-			if (opID == "" || d.OPSessionID == opID) && (clientID == "" || d.ClientID == clientID) && d.Channel == "backchannel" && (d.Status == "pending" || d.Status == "delivering") && !now.Before(d.NextAttempt) && !now.Before(d.LeaseUntil) {
+			if d.Channel != "backchannel" || (d.Status != "pending" && d.Status != "delivering") {
+				continue
+			}
+			queued++
+			if (opID == "" || d.OPSessionID == opID) && (clientID == "" || d.ClientID == clientID) && !now.Before(d.NextAttempt) && !now.Before(d.LeaseUntil) {
 				needed = true
-				break
 			}
 		}
 		return nil
 	})
+	if e == nil {
+		s.Metrics.LogoutQueue(queued)
+	}
 	if e != nil || !needed {
 		return e
 	}
@@ -61,7 +68,10 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 		return e
 	}
 	var job *identity.LogoutDelivery
+	abandoned := 0
 	e = s.Store.Write(ctx, func(tx identity.Tx) error {
+		// The store may run this again after a conflict.
+		job, abandoned = nil, 0
 		now := s.Now()
 		tx.PruneLogoutState(now)
 		jobs := tx.ListLogoutDeliveries()
@@ -77,6 +87,7 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 				d.Status = "failed"
 				d.ErrorCode = "retry_window_expired"
 				d.UpdatedAt = now
+				abandoned++
 				tx.SaveLogoutDelivery(d)
 				continue
 			}
@@ -86,6 +97,7 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 				d.Status = "failed"
 				d.ErrorCode = "destination_changed"
 				d.UpdatedAt = now
+				abandoned++
 				tx.SaveLogoutDelivery(d)
 				continue
 			}
@@ -101,11 +113,17 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 		}
 		return nil
 	})
-	if e != nil || job == nil {
+	if e != nil {
 		return e
 	}
+	s.Metrics.LogoutDeliveries(metrics.LogoutFailed, abandoned)
+	if job == nil {
+		return nil
+	}
 	code, retryAfter, errCode := s.sendLogout(ctx, *job)
-	return s.Store.Write(ctx, func(tx identity.Tx) error {
+	result := ""
+	e = s.Store.Write(ctx, func(tx identity.Tx) error {
+		result = "" // stays empty if another process took over the delivery
 		for _, d := range tx.ListLogoutDeliveries() {
 			if d.ID != job.ID || d.LeaseID != lease {
 				continue
@@ -123,10 +141,13 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 			switch {
 			case code == 200:
 				d.Status = "acknowledged"
+				result = metrics.LogoutAcknowledged
 			case errCode == "unsafe_destination" || (code >= 400 && code < 500 && code != 429):
 				d.Status = "failed"
+				result = metrics.LogoutFailed
 			default:
 				d.Status = "pending"
+				result = metrics.LogoutRetry
 				delay := time.Duration(1<<min(d.Attempts, 10)) * time.Second
 				delay += time.Duration(lease[0]%100) * delay / 100
 				if retryAfter > delay {
@@ -142,6 +163,10 @@ func (s *Service) processLogoutDelivery(ctx context.Context, opID, clientID stri
 		}
 		return nil
 	})
+	if e == nil && result != "" {
+		s.Metrics.LogoutDeliveries(result, 1)
+	}
+	return e
 }
 
 func (s *Service) sendLogout(ctx context.Context, d identity.LogoutDelivery) (int, time.Duration, string) {

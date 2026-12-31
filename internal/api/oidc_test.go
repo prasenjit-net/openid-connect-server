@@ -74,7 +74,7 @@ func newOIDCRig(t *testing.T) (rig oidcRig, session browserSession, txnID, bindi
 
 	cfg := config.Default()
 	cfg.Storage.DataDir = dir
-	handler := NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), idsvc, oidcSvc, nil)
+	handler := NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), idsvc, oidcSvc, nil, nil)
 
 	params := url.Values{
 		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {"https://rp.example.com/cb"},
