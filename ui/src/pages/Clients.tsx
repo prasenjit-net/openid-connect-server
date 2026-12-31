@@ -1,44 +1,49 @@
-import { useState } from "react";
-import IssueInitialTokenDialog from "../components/IssueInitialTokenDialog";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import Badge from "../components/Badge";
+import IssueInitialTokenDialog from "../components/IssueInitialTokenDialog";
+import Pager from "../components/Pager";
+import Seal from "../components/Seal";
 import { useClientSearch } from "../context/ClientSearchContext";
+import { clientKind } from "../lib/clients";
 
 export default function ClientsPage() {
- const [issuing, setIssuing] = useState(false);
- const { draft, setDraft, result, pending, error, searched, search, goToPage } = useClientSearch();
- const pages = Math.max(1,Math.ceil((result?.total ?? 0)/10));
- return <div className="flex flex-col gap-4">
-  <div className="flex flex-wrap items-center justify-between gap-3">
-   <p className="text-sm text-ink-muted">Search OpenID Connect clients by name or client ID.</p>
-   <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" onClick={() => setIssuing(true)}>Issue initial access token</button><Link to="/clients/new" className="btn btn-primary">Add client</Link></div>
-  </div>
-  {issuing && <IssueInitialTokenDialog onClose={() => setIssuing(false)} />}
-  <section className="card">
-   <form className="mb-4 flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); search(); }}>
-    <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">Search clients<input className="input" type="search" maxLength={254} value={draft.q} onChange={(e) => setDraft({ q: e.target.value })} placeholder="Name or client ID" /></label>
-    <button type="submit" className="btn btn-secondary" disabled={pending}>{pending ? "Searching…" : "Search"}</button>
-   </form>
-   {error && <p role="alert" className="mb-4 text-sm text-err">{error}</p>}
-   {!searched && <p className="py-10 text-center text-sm text-ink-muted">Click Search to find clients. Leave the field empty to find all clients.</p>}
-   {pending && <p role="status" className="py-4 text-sm text-ink-muted">Loading clients…</p>}
-   {result && <>
-    <div className="overflow-x-auto rounded-lg border border-line" aria-busy={pending}>
-     <table className="w-full min-w-[640px] text-left text-sm">
-      <thead className="bg-surface-2 font-mono text-xs text-ink-faint"><tr>{["Name","Client ID","Application","Authentication","Registration"].map((label) => <th key={label} className="px-4 py-3 font-medium">{label}</th>)}</tr></thead>
-      <tbody>{result.clients.map((client) => <tr key={client.client_id} className="border-t border-line hover:bg-surface-2">
-       <td className="px-4 py-3"><Link to="/clients/$clientId" params={{ clientId: client.client_id }} className="text-accent hover:underline">{client.client_name || "Unnamed client"}</Link></td>
-       <td className="break-all px-4 py-3 font-mono text-xs"><Link to="/clients/$clientId" params={{ clientId: client.client_id }} className="hover:text-accent">{client.client_id}</Link></td>
-       <td className="px-4 py-3">{client.application_type}</td><td className="px-4 py-3">{client.token_endpoint_auth_method}</td><td className="px-4 py-3">{client.registration_origin === "dynamic" ? "Dynamic" : "Manual"}</td>
-      </tr>)}
-      {result.clients.length === 0 && <tr><td colSpan={5} className="py-10 text-center text-ink-muted">No clients match your search.</td></tr>}
-      </tbody>
-     </table>
+  const [issuing, setIssuing] = useState(false);
+  const { draft, setDraft, result, pending, error, search, goToPage, show } = useClientSearch();
+  // Only on arrival: the list survives a visit to a client.
+  useEffect(show, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <>
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <p className="max-w-prose text-ink-muted">The apps that sign people in or call your APIs. Each has a seal drawn from its client ID, so a copy with the same name looks different.</p>
+      <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" onClick={() => setIssuing(true)}>Issue initial access token</button><Link to="/clients/new" className="btn btn-primary">Add client</Link></div>
     </div>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
-     <span>{result.total} clients · Page {result.page} of {Math.max(pages,result.page)} · 10 per page</span>
-     <div className="flex gap-2"><button className="btn btn-secondary btn-sm" disabled={pending || result.page <= 1} onClick={() => goToPage(result.page-1)}>Previous</button><button className="btn btn-secondary btn-sm" disabled={pending || result.page >= pages} onClick={() => goToPage(result.page+1)}>Next</button></div>
-    </div>
-   </>}
-  </section>
- </div>;
+    {issuing && <IssueInitialTokenDialog onClose={() => setIssuing(false)} />}
+    <section className="card flex flex-col gap-4">
+      <form onSubmit={(e) => { e.preventDefault(); search(); }}>
+        <input className="input max-w-md" type="search" aria-label="Search clients" maxLength={254} value={draft.q} onChange={(e) => setDraft({ q: e.target.value })} placeholder="Name or client ID" />
+      </form>
+      {error && <p role="alert" className="text-sm text-err">{error}</p>}
+      {!result && !error && <p role="status" className="py-10 text-center text-sm text-ink-muted">Loading clients…</p>}
+      {result && <>
+        <div className="overflow-x-auto" aria-busy={pending}>
+          <table className="table min-w-[640px]">
+            <thead><tr><th>Client</th><th>Type</th><th>Origin</th><th>Status</th></tr></thead>
+            <tbody>
+              {result.clients.map((client) => {
+                const name = client.client_name || "Unnamed client";
+                return <tr key={client.client_id}>
+                  <td><div className="flex items-center gap-3"><Seal id={client.client_id} name={name} size={38} /><div className="min-w-0"><Link to="/clients/$clientId" params={{ clientId: client.client_id }} className="font-semibold [overflow-wrap:anywhere] hover:underline">{name}</Link><p className="font-mono text-xs break-all text-ink-muted">{client.client_id}</p></div></div></td>
+                  <td>{clientKind(client)}</td>
+                  <td>{client.registration_origin === "dynamic" ? "Registered itself" : "Added by an admin"}</td>
+                  <td>{client.protocol_compatible ? <Badge tone="ok">Ready</Badge> : <Badge tone="err">Needs changes</Badge>}</td>
+                </tr>;
+              })}
+              {result.clients.length === 0 && <tr><td colSpan={4} className="py-10 text-center text-ink-muted">{draft.q.trim() ? "No clients match." : "No clients yet. Add the first one."}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={result.page} pages={Math.ceil(result.total / 10)} total={result.total} noun={["client", "clients"]} busy={pending} onPage={goToPage} />
+      </>}
+    </section>
+  </>;
 }

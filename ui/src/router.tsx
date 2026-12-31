@@ -28,6 +28,7 @@ import { ClientSearchProvider } from "./context/ClientSearchContext";
 import ClientsPage from "./pages/Clients";
 import ClientCreatePage from "./pages/ClientCreate";
 import ClientDetailPage from "./pages/ClientDetail";
+import { clientTabs, type ClientTab } from "./lib/clients";
 
 const rootRoute = createRootRoute({ component: Outlet });
 const loginRoute = createRoute({
@@ -88,7 +89,7 @@ const clientsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "
 const clientSearchRoute = createRoute({ getParentRoute: () => clientsRoute, path: "/", component: ClientsPage });
 const clientCreateRoute = createRoute({ getParentRoute: () => clientsRoute, path: "new", component: ClientCreatePage });
 const clientRegistrationRoute = createRoute({ getParentRoute: () => clientsRoute, path: "registration", beforeLoad: () => { throw redirect({ to: "/activity/initial-access-tokens", replace: true }); } });
-const clientDetailRoute = createRoute({ getParentRoute: () => clientsRoute, path: "$clientId", component: ClientDetailPage });
+const clientDetailRoute = createRoute({ getParentRoute: () => clientsRoute, path: "$clientId", validateSearch: (search: Record<string, unknown>): { tab?: ClientTab } => ({ tab: clientTabs.find((tab) => tab === search.tab) }), component: ClientDetailPage });
 
 const initialTokensRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/activity/initial-access-tokens", component: () => <AdminGuard><InitialAccessTokensPage /></AdminGuard> });
 

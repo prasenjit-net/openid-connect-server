@@ -233,8 +233,34 @@
     @apply h-(--control-h-sm) px-3 text-[0.8rem];
   }
 
+  /* Lists of records. The first and last cells line up with the page. */
+  .table {
+    @apply w-full text-left text-[0.95rem];
+  }
+
+  .table th {
+    @apply border-b border-line pr-4 pb-2.5 text-sm font-semibold whitespace-nowrap text-ink-muted;
+  }
+
+  .table td {
+    @apply border-b border-line py-3 pr-4 align-middle;
+  }
+
+  .table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
   .link {
     @apply font-semibold text-accent underline decoration-1 underline-offset-3 hover:decoration-2;
+  }
+
+  /* A choice between a few views, as joined buttons. */
+  .segments {
+    @apply inline-flex gap-1 rounded-[10px] bg-surface-2 p-1;
+  }
+
+  .segments button {
+    @apply inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-sm font-semibold text-ink-muted transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm;
   }
 
   /* An on/off setting: a checkbox drawn as a switch. */
@@ -282,11 +308,11 @@
   }
 
   .card-head h2 {
-    @apply text-[0.95rem] font-semibold;
+    @apply text-lg font-bold tracking-tight;
   }
 
   .card-hint {
-    @apply font-mono text-[0.7rem] text-ink-faint;
+    @apply text-sm text-ink-faint;
   }
 
   .spinner {

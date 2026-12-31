@@ -2,12 +2,16 @@ import { UserOAuthPermissions } from "../components/OAuthPermissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
+import Banner from "../components/Banner";
+import PageTitle from "../components/PageTitle";
+import Seal from "../components/Seal";
 import SendPasswordReset from "../components/SendPasswordReset";
 import UserEditor from "../components/UserEditor";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { useUserSearch } from "../context/UserSearchContext";
 import { api, type UserInput } from "../lib/api";
+import { passportLine } from "../lib/format";
 
 export default function UserDetailPage() {
   const { userId } = useParams({ from: "/authenticated/users/$userId" });
@@ -43,16 +47,18 @@ export default function UserDetailPage() {
     } finally { setDeleting(false); }
   };
 
-  return <div className="flex w-full min-w-0 flex-col gap-4">
-    <Link to="/users" className="self-start text-sm text-accent hover:underline">← Back to user search</Link>
+  return <>
+    <Link to="/users" className="link self-start text-sm">← Back to user search</Link>
+    {!query.data && <PageTitle>User</PageTitle>}
     {query.isPending ? <div role="status" className="card flex items-center gap-3"><div className="spinner" />Loading user…</div> : query.isError ? <section className="card" role="alert"><p className="mb-3 text-sm text-err">{query.error.message}</p><button className="btn btn-secondary" onClick={() => void query.refetch()}>Retry</button></section> : <>
-      <a className="btn btn-secondary self-start" href={`/activity/op-sessions?q=${encodeURIComponent(userId)}`}>View sessions</a>
-<section className="card">
-        <h2 className="break-words text-lg font-semibold">{query.data.name}</h2>
-        <p className="mt-1 break-all text-sm text-ink-muted">{query.data.email}</p>
-        <p className="mt-3 break-all text-xs text-ink-faint">Subject: {query.data.sub ?? query.data.id} · Updated: {query.data.updatedAt}</p>
-        <p className="mt-3 text-xs text-ink-faint">Created {new Date(query.data.createdAt).toLocaleString()}</p>
-      </section>
+      <Banner seal={<Seal id={query.data.id} name={query.data.name} kind="person" size={112} />} title={query.data.name}
+        actions={<a className="btn btn-secondary" href={`/activity/op-sessions?q=${encodeURIComponent(userId)}`}>View sessions</a>}
+        foot={<p aria-hidden="true" className="mt-6 overflow-hidden border-t border-line-strong pt-3.5 font-mono text-sm font-semibold tracking-widest whitespace-nowrap sm:text-base">{passportLine(query.data.name, query.data.sub ?? query.data.id)}</p>}>
+        <dl className="grid max-w-3xl gap-x-8 gap-y-3 sm:grid-cols-3">
+          {([["Email", `${query.data.email}${query.data.email_verified ? "" : " (not verified)"}`], ["Role", query.data.role === "admin" ? "Admin" : "User"], ["Status", query.data.active ? "Active" : "Disabled"], ["Account created", new Date(query.data.createdAt).toLocaleString()], ["Last changed", new Date(query.data.updatedAt).toLocaleString()], ["Subject", query.data.sub ?? query.data.id]] as const).map(([label, value]) =>
+            <div key={label} className="min-w-0"><dt className="text-sm text-ink-muted">{label}</dt><dd className="font-semibold break-all">{value}</dd></div>)}
+        </dl>
+      </Banner>
       <UserEditor key={query.data.id} user={query.data} onSave={save} onCancel={() => { void navigate({ to: "/users" }); }} />
       <UserOAuthPermissions id={userId} />
       {auth.user?.id !== userId && <SendPasswordReset user={query.data} />}
@@ -66,5 +72,5 @@ export default function UserDetailPage() {
         </div> : <button className="btn btn-danger" onClick={() => setConfirmDelete(true)}>Delete user</button>}
       </section>
     </>}
-  </div>;
+  </>;
 }

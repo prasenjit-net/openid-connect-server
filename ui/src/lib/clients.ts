@@ -23,12 +23,28 @@ export interface OIDCClient extends ClientMetadata {
 export interface ClientResult extends OIDCClient { client_secret?: string; }
 export interface ClientList { clients: OIDCClient[]; total: number; page: number; pageSize: number; }
 
+export const clientTabs = ["connect", "setup", "permissions", "credentials"] as const;
+export type ClientTab = typeof clientTabs[number];
+
+/** What an administrator would call this kind of app. */
+export function clientKind(client: ClientMetadata): string {
+ if (!client.grant_types?.some((grant) => grant === "authorization_code" || grant === "implicit")) return client.grant_types?.length ? "Service" : "Web app";
+ if (client.application_type === "native") return "Mobile or desktop";
+ return client.token_endpoint_auth_method === "none" ? "Browser app" : "Web app";
+}
+
+/** Settings most apps never need. The editor keeps them folded away. */
+export const rareSections = ["Login requirements", "Subject privacy", "ID token protection", "UserInfo protection", "Request objects"];
+
+/** Starting points for a new client. Everything can be changed later. */
+export const clientTemplates = [
+ { id: "web", name: "Web app", hint: "Runs on your server and can keep a secret", settings: { application_type: "web", token_endpoint_auth_method: "client_secret_basic", grant_types: ["authorization_code"], response_types: ["code"] } },
+ { id: "browser", name: "Browser app", hint: "Runs entirely in the browser, with PKCE instead of a secret", settings: { application_type: "web", token_endpoint_auth_method: "none", grant_types: ["authorization_code"], response_types: ["code"] } },
+ { id: "native", name: "Mobile or desktop", hint: "Installed on a device, with PKCE instead of a secret", settings: { application_type: "native", token_endpoint_auth_method: "none", grant_types: ["authorization_code"], response_types: ["code"] } },
+ { id: "service", name: "Service", hint: "Calls an API as itself. Nobody signs in", settings: { application_type: "web", token_endpoint_auth_method: "client_secret_basic", grant_types: ["client_credentials"], response_types: [] as string[] } },
+] as const;
+
 export const metadataSections = [
- { title: "Logout", description: "Register server notifications, browser logout, and exact return URLs. Back-channel logout can terminate remote sessions without a browser.", fields: [
-  ["backchannel_logout_uri", "Back-channel logout URI", "url"], ["backchannel_logout_session_required", "Require session ID for back-channel logout", "boolean"],
-  ["frontchannel_logout_uri", "Front-channel logout URI", "url"], ["frontchannel_logout_session_required", "Require session ID for front-channel logout", "boolean"],
-  ["post_logout_redirect_uris", "Post-logout redirect URIs", "list"],
- ] },
  { title: "Application and redirects", description: "Start here: identify the application and set its allowed sign-in callback URLs.", fields: [
   ["client_name", "Client name", "text"], ["application_type", "Application type", "application"],
   ["redirect_uris", "Redirect URIs", "list"],
@@ -40,6 +56,11 @@ export const metadataSections = [
   ["token_endpoint_auth_method", "Token endpoint authentication method", "auth"],
   ["token_endpoint_auth_signing_alg", "Token endpoint authentication signing algorithm", "text"],
   ["jwks_uri", "JWKS URI", "url"],
+ ] },
+ { title: "Logout", description: "Register server notifications, browser logout, and exact return URLs. Back-channel logout can terminate remote sessions without a browser.", fields: [
+  ["backchannel_logout_uri", "Back-channel logout URI", "url"], ["backchannel_logout_session_required", "Require session ID for back-channel logout", "boolean"],
+  ["frontchannel_logout_uri", "Front-channel logout URI", "url"], ["frontchannel_logout_session_required", "Require session ID for front-channel logout", "boolean"],
+  ["post_logout_redirect_uris", "Post-logout redirect URIs", "list"],
  ] },
  { title: "Branding and contacts", description: "Help users recognize the application and find its website, policies, and support contacts.", fields: [
   ["logo_uri", "Logo URI", "url"], ["client_uri", "Client URI", "url"],

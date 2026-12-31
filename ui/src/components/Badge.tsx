@@ -20,7 +20,7 @@ interface BadgeProps {
 export default function Badge({ tone = "neutral", dot = false, children }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[0.72rem] font-medium ${TONES[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap ${TONES[tone]}`}
     >
       {dot ? <i className="size-1.5 rounded-full bg-current" /> : null}
       {children}

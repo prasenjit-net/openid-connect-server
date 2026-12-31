@@ -5,10 +5,30 @@
 import { Outlet, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import Sidebar from "./Sidebar";
+import PageTitle from "./PageTitle";
 import Topbar from "./Topbar";
 import { readPreference } from "../lib/preferences";
 
 const COLLAPSE_KEY = "openid-connect-server-sidebar";
+
+const TITLES: Record<string, string> = {
+  "/": "Overview",
+  "/clients": "Clients",
+  "/clients/new": "Add a client",
+  "/users": "Users",
+  "/users/new": "Add a user",
+  "/audit": "Audit log",
+  "/metadata": "Server metadata",
+  "/settings": "Settings",
+  "/profile": "My profile",
+  "/sessions": "Your sessions",
+};
+
+/** The heading of a page, or nothing where the page shows its own. */
+function titleOf(path: string): string | undefined {
+  const page = path.replace(/\/$/, "") || "/";
+  return TITLES[page] ?? (page.startsWith("/activity/") ? "Activity" : undefined);
+}
 
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(
@@ -16,6 +36,8 @@ export default function Layout() {
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { pathname } = useLocation();
+
+  const title = titleOf(pathname);
 
   // Close the mobile drawer whenever navigation happens.
   useEffect(() => {
@@ -49,7 +71,8 @@ export default function Layout() {
         }`}
       >
         <Topbar onMenu={toggleSidebar} />
-        <main className="mx-auto w-full max-w-[1360px] flex-1 p-4 md:p-6">
+        <main className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-5 p-4 md:p-7">
+          {title && <PageTitle>{title}</PageTitle>}
           <Outlet />
         </main>
       </div>

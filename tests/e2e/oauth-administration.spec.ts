@@ -29,10 +29,10 @@ test("admin OAuth editors persist policies, respect server flags and require CSR
     const page = await context.newPage();
     expect((await context.request.put(`${BASE_URL}/api/admin/clients/${client.client_id}/oauth-policy`, { data: {} })).status()).toBe(403);
     expect((await context.request.put(`${BASE_URL}/api/admin/users/${user.id}/oauth-access`, { data: {} })).status()).toBe(403);
-    await page.goto(`${BASE_URL}/clients/${client.client_id}`);
+    await page.goto(`${BASE_URL}/clients/${client.client_id}?tab=setup`);
     await expect(page.getByRole("combobox", { name: /Client purpose/ })).toHaveValue("oauth");
     await expect(page.getByRole("textbox", { name: "Redirect URIs", exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Configure OAuth permissions" }).click();
+    await page.getByRole("link", { name: "permissions", exact: true }).click();
     await page.getByRole("checkbox", { name: /Client credentials — machine access/ }).check();
     await expect(page.getByRole("checkbox", { name: "Legacy password grant", exact: true })).toBeDisabled();
     await page.getByRole("checkbox", { name: "Allow token introspection", exact: true }).check();
@@ -40,7 +40,7 @@ test("admin OAuth editors persist policies, respect server flags and require CSR
     const saved = page.waitForResponse(r => r.url().endsWith("/oauth-policy") && r.request().method() === "PUT");
     await page.getByRole("button", { name: "Save OAuth permissions", exact: true }).click();
     expect((await saved).status()).toBe(200);
-    await page.reload(); await page.getByRole("button", { name: "Configure OAuth permissions" }).click();
+    await page.reload();
     await expect(page.getByRole("checkbox", { name: /Client credentials — machine access/ })).toBeChecked();
     await expect(page.getByRole("checkbox", { name: "userinfo", exact: true })).toBeChecked();
     await page.goto(`${BASE_URL}/users/${user.id}`);

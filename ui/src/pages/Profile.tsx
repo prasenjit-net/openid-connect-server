@@ -44,7 +44,7 @@ export default function ProfilePage() {
   };
   return <div className="flex w-full min-w-0 flex-col gap-4">
     <section className="card">
-      <div className="card-head"><h2>My profile</h2><Badge tone="accent">{auth.user?.role}</Badge></div>
+      <div className="card-head"><h2>Your details</h2><Badge tone="accent">{auth.user?.role}</Badge></div>
       <form onSubmit={save} className="flex flex-col gap-6">
         <fieldset className="form-section"><legend className="form-section-title">Account essentials</legend><p className="form-section-description">Manage your display name and sign-in email.</p><div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-sm font-medium">Name<input className="input" autoComplete="name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>

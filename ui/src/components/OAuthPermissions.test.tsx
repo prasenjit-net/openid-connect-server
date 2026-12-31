@@ -17,8 +17,6 @@ beforeEach(() => {
 });
 it("keeps permissions separate and saves explicit grants and resource scopes", async () => {
  wrap(<ClientOAuthPermissions id="client" grants={["client_credentials", "password"]} confidential />);
- expect(api.oauthPolicy).not.toHaveBeenCalled();
- await userEvent.click(screen.getByRole("button", { name: "Configure OAuth permissions" }));
  const machine = await screen.findByRole("checkbox", { name: /Client credentials/ });
  expect(screen.getByRole("checkbox", { name: "Legacy password grant" })).toBeDisabled();
  await userEvent.click(machine);
@@ -33,7 +31,6 @@ it("keeps permissions separate and saves explicit grants and resource scopes", a
 });
 it("does not offer confidential grants to public clients", async () => {
  wrap(<ClientOAuthPermissions id="public" grants={["authorization_code", "refresh_token"]} confidential={false} />);
- await userEvent.click(screen.getByRole("button", { name: "Configure OAuth permissions" }));
  expect(await screen.findByRole("checkbox", { name: /Client credentials/ })).toBeDisabled();
  expect(screen.getByRole("checkbox", { name: "Allow token introspection" })).toBeDisabled();
  expect(screen.getByRole("checkbox", { name: /Refresh tokens/ })).toBeEnabled();

@@ -6,7 +6,7 @@ export default function NotFoundPage() {
       <div className="text-7xl leading-none font-bold tracking-wider text-accent opacity-35">
         404
       </div>
-      <h2 className="text-lg font-semibold">Page not found</h2>
+      <h1 className="text-lg font-semibold">Page not found</h1>
       <p className="max-w-md text-ink-muted">
         The page you’re looking for doesn’t exist. Check the address and try again.
       </p>
