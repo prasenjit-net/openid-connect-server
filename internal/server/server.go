@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"path"
 	"path/filepath"
@@ -23,6 +23,7 @@ import (
 
 	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
 	"github.com/prasenjit-net/openid-connect-server/internal/api"
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
@@ -45,9 +46,14 @@ type App struct {
 	logger   *slog.Logger
 	build    version.Info
 	options  Options
+	proxies  []netip.Prefix // trusted to forward client addresses
 }
 
 func New(cfg config.Config, logger *slog.Logger, build version.Info, options Options) (*App, error) {
+	proxies, err := clientaddr.ParseTrusted(cfg.Server.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("server.trustedProxies: %w", err)
+	}
 	store := options.Store
 	if store == nil {
 		var err error
@@ -74,7 +80,7 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	if err != nil {
 		return nil, fmt.Errorf("configure email: %w", err)
 	}
-	app := &App{metrics: recorder, mail: mail, cfg: cfg, logger: logger, build: build, options: options, identity: auth}
+	app := &App{metrics: recorder, mail: mail, cfg: cfg, logger: logger, build: build, options: options, identity: auth, proxies: proxies}
 	if cfg.OIDC.Enabled {
 		keys, err := oidc.NewFileKeyStore(filepath.Join(cfg.Storage.DataDir, "signing-keys"))
 		if err != nil {
@@ -130,6 +136,7 @@ func (a *App) Handler() http.Handler {
 		})
 	}
 	r.Use(middleware.RequestID)
+	r.Use(clientaddr.Middleware(a.proxies))
 	r.Use(auditRequest)
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(a.metrics.Middleware) // outside Recoverer, to count panics as status 500
@@ -325,11 +332,7 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 // auditRequest lets audit entries say where a request came from.
 func auditRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		address, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			address = r.RemoteAddr
-		}
-		next.ServeHTTP(w, r.WithContext(identity.WithAuditRequest(r.Context(), address, middleware.GetReqID(r.Context()))))
+		next.ServeHTTP(w, r.WithContext(identity.WithAuditRequest(r.Context(), clientaddr.From(r), middleware.GetReqID(r.Context()))))
 	})
 }
 

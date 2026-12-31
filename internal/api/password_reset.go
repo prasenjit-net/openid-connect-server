@@ -2,23 +2,15 @@ package api
 
 import (
 	"errors"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 )
-
-func clientIP(r *http.Request) string {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return ip
-}
 
 // localPath returns value only if it is a path within this application.
 func localPath(value string) string {
@@ -45,7 +37,7 @@ func (h *authHandler) requestPasswordReset(w http.ResponseWriter, r *http.Reques
 		h.failure(w, identity.ValidationError("Enter a valid email address."))
 		return
 	}
-	if !h.resetLimiter.allow(clientIP(r), email) {
+	if !h.resetLimiter.allow(clientaddr.From(r), email) {
 		w.Header().Set("Retry-After", "900")
 		respondError(w, 429, "RATE_LIMITED", "Too many password reset requests. Try again in 15 minutes.")
 		return
@@ -94,7 +86,7 @@ func (h *authHandler) resetPassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if !h.resetConfirmLimiter.allow(clientIP(r), in.Token) {
+	if !h.resetConfirmLimiter.allow(clientaddr.From(r), in.Token) {
 		w.Header().Set("Retry-After", "900")
 		respondError(w, 429, "RATE_LIMITED", "Too many attempts. Try again in 15 minutes.")
 		return

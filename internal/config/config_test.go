@@ -323,7 +323,11 @@ func TestEnvironmentAloneConfiguresDatabasesAndLists(t *testing.T) {
 		t.Setenv("APP_OIDC_ENABLED", "true")
 		t.Setenv("APP_OIDC_ALLOWEDORIGINS", "https://a.example.com,https://b.example.com")
 		t.Setenv("APP_OIDC_LOGOUTALLOWEDCIDRS", "10.0.0.0/8,192.168.0.0/16")
+		t.Setenv("APP_SERVER_TRUSTEDPROXIES", "10.0.0.5,2001:db8::/64")
 		cfg := fromEnvironment(t)
+		if !slices.Equal(cfg.Server.TrustedProxies, []string{"10.0.0.5", "2001:db8::/64"}) {
+			t.Fatalf("unexpected proxies %q", cfg.Server.TrustedProxies)
+		}
 		if !slices.Equal(cfg.OIDC.AllowedOrigins, []string{"https://a.example.com", "https://b.example.com"}) {
 			t.Fatalf("unexpected origins %q", cfg.OIDC.AllowedOrigins)
 		}
@@ -426,6 +430,24 @@ func TestMetricsConfiguration(t *testing.T) {
 		}
 		if _, err := load(map[string]any{"metrics.port": port}); err != nil {
 			t.Errorf("metrics.port %d matters while metrics are off: %v", port, err)
+		}
+	}
+}
+
+func TestTrustedProxiesConfiguration(t *testing.T) {
+	load := func(proxies ...string) error {
+		v := viper.New()
+		SetDefaults(v)
+		v.Set("server.trustedProxies", proxies)
+		_, err := Load(v)
+		return err
+	}
+	if err := load("10.0.0.0/8", "192.0.2.1", "2001:db8::/64"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"proxy.example.com", "10.0.0.0/33", "0.0.0.0/0", "::/0"} {
+		if err := load(bad); err == nil {
+			t.Errorf("accepted %q", bad)
 		}
 	}
 }

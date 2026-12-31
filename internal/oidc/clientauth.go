@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 )
 
@@ -76,7 +77,7 @@ func (s *Service) authenticateClient(r *http.Request, form url.Values) (identity
 	if presented.clientID == "" {
 		return identity.ProtocolClient{}, ErrClientAuthInvalid
 	}
-	source := requestSource(r)
+	source := clientaddr.From(r)
 	bucket := source + "|" + presented.clientID
 	if !s.clientAuthLimiter.available(bucket) {
 		return identity.ProtocolClient{}, ErrClientAuthLimited

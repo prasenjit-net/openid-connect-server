@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prasenjit-net/openid-connect-server/internal/accountmail"
+	"github.com/prasenjit-net/openid-connect-server/internal/clientaddr"
 	"github.com/prasenjit-net/openid-connect-server/internal/config"
 	"github.com/prasenjit-net/openid-connect-server/internal/identity"
 	"github.com/prasenjit-net/openid-connect-server/internal/metrics"
@@ -204,7 +205,7 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	// The same limits apply whether or not the account exists.
 	email := strings.ToLower(strings.TrimSpace(input.Email))
-	wait, finish := h.throttle.begin(signInKeys(clientIP(r), email, h.knownBrowser(r, email))...)
+	wait, finish := h.throttle.begin(signInKeys(clientaddr.From(r), email, h.knownBrowser(r, email))...)
 	if wait > 0 {
 		respondThrottled(w, wait, "Too many failed sign-in attempts.")
 		return

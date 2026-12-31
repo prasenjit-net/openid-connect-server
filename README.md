@@ -351,7 +351,7 @@ Accounts are never locked. After repeated failures, the server asks for a wait t
 - **New browsers:** while many addresses are guessing at an account, its owner may have to wait up to a minute at a time on a browser that has not signed in before.
 - **Privacy:** the limits and responses are the same whether or not the account exists.
 - **IPv6:** addresses in the same /64 network count as one.
-- **Reverse proxy:** all users share the proxy's address, because the server does not read forwarded addresses yet. Known browsers are not affected.
+- **Reverse proxy:** set [`server.trustedProxies`](#client-addresses-behind-a-proxy). Otherwise all users share the proxy's address, and only known browsers are unaffected by other people's failures.
 - **Confirming a password** to end sessions has separate limits: 5 failures for each session and 50 for each account, with the same waits.
 
 ## Audit log
@@ -380,7 +380,7 @@ The environment variable is `APP_AUDIT_RETENTION`. The server deletes entries ol
 
 **Not recorded:** passwords, tokens, secrets, and their hashes. A failed sign-in for an unknown account does not record what was typed, because people sometimes enter a password in the email field. Attempts refused by a rate limit, sessions that expire, and requests for a self-service reset link are not recorded either.
 
-**Behind a reverse proxy**, the IP address is the proxy's, because the server does not read forwarded addresses yet. Match the request ID with your proxy's logs instead: the server uses the `X-Request-Id` header when it is present.
+**Behind a reverse proxy**, the IP address is the proxy's unless you set [`server.trustedProxies`](#client-addresses-behind-a-proxy). You can also match the request ID with your proxy's logs: the server uses the `X-Request-Id` header when it is present.
 
 The endpoints need an administrator's browser session:
 
@@ -526,6 +526,24 @@ storage:
 
 Merge these settings into `config.yaml`. Outside `development`/`test`, startup requires an HTTPS public URL and forces Secure cookies. The server also adds HSTS for Secure-cookie deployments, frame denial, MIME-sniffing protection, and a same-origin referrer policy. Restrict access to the backend HTTP port to the reverse proxy. In development, HTTP cookies support localhost, and the configured Vite origin is allowed for API calls.
 
+### Client addresses behind a proxy
+
+Rate limits and the audit log use the address of the direct connection. Behind a reverse proxy, that is the proxy's address, so all users share the same limits. List your proxies to use each client's own address instead:
+
+```yaml
+server:
+  trustedProxies: [10.0.0.5, 2001:db8:1::/64]
+```
+
+The environment variable is `APP_SERVER_TRUSTEDPROXIES`, with comma-separated values. Entries are CIDR ranges or single addresses. The list is empty by default, which ignores forwarded addresses.
+
+- **How it works:** when the direct connection comes from a listed address, the server reads `X-Forwarded-For` from right to left and uses the first address that is not listed. From any other connection the header is ignored, because clients can forge it. An unreadable entry ends the search, and the last listed proxy's address is used.
+- **Your proxy must add the address it sees** to `X-Forwarded-For`, or replace the header with it. If it passes the header on unchanged, clients can forge their address. In nginx, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. The standard `Forwarded` header is not supported.
+- **Several proxies:** list every one, or the limits apply to the nearest unlisted proxy.
+- **Keep the list narrow:** anyone who can connect from a listed address can choose the address the server sees. Ranges that cover every address, such as `0.0.0.0/0`, are refused.
+
+Other forwarded headers, such as `X-Forwarded-Host` and `X-Forwarded-Proto`, are never used; set `app.url` instead.
+
 The environment setting is `APP_APP_ENV` (not `APP_ENV`). Examples: `APP_APP_ENV=production`, `APP_APP_URL=https://identity.example.com`, `APP_STORAGE_DATADIR=/var/lib/openid-connect-server`.
 
 Profiles support the [OpenID Connect standard claims](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims): name, given/family/middle names, nickname, preferred username, profile/picture/website URLs, email, gender, birthdate, time zone, locale, phone number, and the structured address. `sub` is derived from the immutable account ID; `updated_at` is a server-generated Unix timestamp. Existing accounts remain compatible.
@@ -610,7 +628,7 @@ oidc:
 
 The default origin list is empty. Discovery and JWKS remain public; protocol CORS never allows credentials. Issuers are normalized once by removing a trailing slash; user information, query strings, fragments, and path prefixes are rejected.
 
-Authorization requests and token forms are limited to 16 KiB. Duplicate parameters, malformed encoding, conflicting client credentials, and mixed POST query/body parameters are rejected. Each protocol endpoint allows up to 240 requests per peer IP per minute, with separate failed-client-credential limits of 30 per client/peer pair per 15 minutes. Successful authentication does not consume the failed-credential allowance. These in-process limits use the direct peer address; configure source limits at a trusted reverse proxy as well when deploying behind one.
+Authorization requests and token forms are limited to 16 KiB. Duplicate parameters, malformed encoding, conflicting client credentials, and mixed POST query/body parameters are rejected. Each protocol endpoint allows up to 240 requests per peer IP per minute, with separate failed-client-credential limits of 30 per client/peer pair per 15 minutes. Successful authentication does not consume the failed-credential allowance. These in-process limits use the direct peer address, or the forwarded client address when [`server.trustedProxies`](#client-addresses-behind-a-proxy) is set.
 
 Consent completion and token issuance commit atomically. Authorization-code replay requires correct client, redirect, and PKCE proof before revoking issued access tokens; consumed-code evidence is retained through the access-token lifetime. Forced login and `max_age` are enforced against stored session authentication timestamps. An existing browser binding is reused for additional tabs.
 
