@@ -84,6 +84,7 @@ func exerciseDatabaseScenarios(t *testing.T, store Store) {
 	checkDatabaseSessionCascade(t, store, client, user, pinnedRevision, accessToken)
 	checkDatabasePasswordReset(t, store, user)
 	checkDatabasePendingRegistration(t, store)
+	checkDatabaseEmailVerification(t, store)
 	checkAuditLog(t, store)
 	checkSessionHistory(t, store)
 	checkEndings(t, store)
@@ -436,5 +437,68 @@ func checkDatabasePendingRegistration(t *testing.T, store Store) {
 	write(func(tx Tx) { tx.DeletePendingRegistrations("a@example.test") })
 	if exists("pending-a") || !exists("pending-b") {
 		t.Fatal("deleting must affect only one address")
+	}
+}
+
+func checkDatabaseEmailVerification(t *testing.T, store Store) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	user := User{Profile: Profile{ID: "verify-user", Email: "verify@example.test", Name: "V", Active: true, Role: RoleUser}, PasswordHash: "hash"}
+	exists := func(hash string) bool {
+		t.Helper()
+		found := false
+		if err := store.Read(ctx, func(tx ReadTx) error {
+			v, err := tx.EmailVerification(hash)
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			found = v.Hash == hash && v.Email == "verify@example.test" && !v.CreatedAt.IsZero() && !v.ExpiresAt.IsZero()
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	write := func(fn func(Tx) error) {
+		t.Helper()
+		if err := store.Write(ctx, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func(hash, userID string, expires time.Time) {
+		t.Helper()
+		write(func(tx Tx) error {
+			tx.SaveEmailVerification(EmailVerification{Hash: hash, UserID: userID, Email: "verify@example.test", CreatedAt: now, ExpiresAt: expires})
+			return nil
+		})
+	}
+	write(func(tx Tx) error { return tx.SaveUser(user) })
+	save("verify-old", user.ID, now.Add(-time.Minute))
+	save("verify-new", user.ID, now.Add(time.Minute))
+	save("verify-other", "another-user", now.Add(time.Minute))
+	if !exists("verify-old") || !exists("verify-new") {
+		t.Fatal("saved verifications were not returned intact")
+	}
+	write(func(tx Tx) error { tx.PruneEmailVerifications(now); return nil })
+	if exists("verify-old") || !exists("verify-new") {
+		t.Fatal("pruning must delete only expired verifications")
+	}
+	write(func(tx Tx) error { user.PasswordHash = "changed"; user.EmailVerified = true; return tx.SaveUser(user) })
+	if !exists("verify-new") {
+		t.Fatal("a password change cancelled a verification link")
+	}
+	write(func(tx Tx) error { user.Email = "verify-moved@example.test"; return tx.SaveUser(user) })
+	if exists("verify-new") || !exists("verify-other") {
+		t.Fatal("an email change must cancel only that user's links")
+	}
+	save("verify-deleted", user.ID, now.Add(time.Minute))
+	write(func(tx Tx) error { tx.DeleteUser(user.ID); return nil })
+	if exists("verify-deleted") {
+		t.Fatal("deleting a user left a verification link")
+	}
+	write(func(tx Tx) error { tx.DeleteEmailVerifications("another-user"); return nil })
+	if exists("verify-other") {
+		t.Fatal("the verification was not deleted")
 	}
 }

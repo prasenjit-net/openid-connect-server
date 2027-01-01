@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type Query } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { api, ApiError, setCSRFToken, type Session, type User } from "../lib/api";
 
 interface AuthState {
@@ -38,8 +38,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     client.setQueryData(["session"], null);
   }, [client]);
 
+  // Before the effects of any page, which may send a request at once.
+  useLayoutEffect(() => { setCSRFToken(query.data?.csrfToken ?? null); }, [query.data]);
   useEffect(() => {
-    setCSRFToken(query.data?.csrfToken ?? null);
     if (query.data === null) {
       void client.cancelQueries({ predicate: isPrivate });
       client.removeQueries({ predicate: isPrivate });

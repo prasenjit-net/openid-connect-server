@@ -30,6 +30,8 @@ const (
 	AuditPasswordChange          AuditAction = "password.change"
 	AuditPasswordResetSend       AuditAction = "password.reset_send"
 	AuditPasswordReset           AuditAction = "password.reset"
+	AuditEmailVerificationSend   AuditAction = "email.verification_send"
+	AuditEmailVerify             AuditAction = "email.verify"
 	AuditClientCreate            AuditAction = "client.create"
 	AuditClientUpdate            AuditAction = "client.update"
 	AuditClientDelete            AuditAction = "client.delete"
@@ -54,7 +56,7 @@ const (
 
 var auditActions = []AuditAction{
 	AuditSignIn, AuditSignOut, AuditSessionEnd, AuditUserCreate, AuditUserUpdate, AuditUserRole, AuditUserEnable, AuditUserDisable,
-	AuditUserDelete, AuditUserPermissions, AuditPasswordChange, AuditPasswordResetSend, AuditPasswordReset, AuditClientCreate,
+	AuditUserDelete, AuditUserPermissions, AuditPasswordChange, AuditPasswordResetSend, AuditPasswordReset, AuditEmailVerificationSend, AuditEmailVerify, AuditClientCreate,
 	AuditClientUpdate, AuditClientDelete, AuditClientSecret, AuditClientPermissions, AuditRegistrationTokenIssue,
 	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditTokenReuse, AuditConsentGrant, AuditConsentRefuse, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate,
 	AuditResourceCreate, AuditResourceUpdate, AuditResourceEnable, AuditResourceDisable, AuditResourceDelete,

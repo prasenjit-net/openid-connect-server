@@ -31,6 +31,7 @@ const SettingsPage = lazyRouteComponent(() => import("./pages/Settings"));
 const SignInRequestsPage = lazyRouteComponent(() => import("./pages/SignInRequests"));
 const UserCreatePage = lazyRouteComponent(() => import("./pages/UserCreate"));
 const UserDetailPage = lazyRouteComponent(() => import("./pages/UserDetail"));
+const VerifyEmailPage = lazyRouteComponent(() => import("./pages/VerifyEmail"));
 const UsersPage = lazyRouteComponent(() => import("./pages/Users"));
 
 /** A page for administrators only. With `preload`, the router fetches the page before it leaves the last one. */
@@ -77,6 +78,8 @@ const resetPasswordRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({ redirect: safeRedirect(search.redirect) }),
   component: ResetPasswordPage,
 });
+// Not under protectedRoute: AuthGuard would put the whole address, with the link's token, in the query of the sign-in page.
+const verifyEmailRoute = createRoute({ getParentRoute: () => rootRoute, path: "/verify-email", component: VerifyEmailPage });
 // A sibling of loginRoute, not nested under protectedRoute: AuthGuard renders
 // the full admin console Layout, which a third-party consent screen must
 // never show. This page manages its own authentication check instead.
@@ -154,7 +157,7 @@ const oldRecordRoutes = activityKinds.map((kind) => createRoute({
 const oldInitialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", validateSearch: listSearch, beforeLoad: ({ search: { q, page } }) => { throw redirect({ to: "/clients/initial-access-tokens", search: { q, page }, replace: true }); } });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, signInRequestsRoute, recordsRoute, ...oldSessionRoutes, ...oldRecordRoutes, oldInitialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, resourcesRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, initialTokensRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, verifyEmailRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, signInRequestsRoute, recordsRoute, ...oldSessionRoutes, ...oldRecordRoutes, oldInitialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, resourcesRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, initialTokensRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
   // Pointing at a link fetches its page, so most are ready when clicked.
   defaultPreload: "intent",

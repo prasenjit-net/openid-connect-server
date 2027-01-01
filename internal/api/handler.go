@@ -23,7 +23,9 @@ type uiConfigResponse struct {
 	RepoURL      string `json:"repoUrl"`
 	// PasswordReset tells the sign-in page whether to offer a reset.
 	PasswordReset bool `json:"passwordReset"`
-	// SelfRegistration tells it whether to offer creating an account.
+	// EmailVerification tells the console whether it can send verification links.
+	EmailVerification bool `json:"emailVerification"`
+	// SelfRegistration tells the sign-in page whether to offer creating an account.
 	SelfRegistration bool `json:"selfRegistration"`
 }
 
@@ -51,13 +53,14 @@ func (h *Handler) Config(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) configResponse() configResponse {
 	return configResponse{
 		UI: uiConfigResponse{
-			AppName:          h.config.App.Name,
-			Tagline:          h.config.App.Description,
-			Theme:            h.config.UI.Theme,
-			DefaultTheme:     h.config.UI.DefaultTheme,
-			RepoURL:          h.config.UI.RepoURL,
-			PasswordReset:    h.config.Email.Enabled(),
-			SelfRegistration: h.config.SelfRegistrationAvailable(),
+			AppName:           h.config.App.Name,
+			Tagline:           h.config.App.Description,
+			Theme:             h.config.UI.Theme,
+			DefaultTheme:      h.config.UI.DefaultTheme,
+			RepoURL:           h.config.UI.RepoURL,
+			PasswordReset:     h.config.Email.Enabled(),
+			EmailVerification: h.config.Email.Enabled(),
+			SelfRegistration:  h.config.SelfRegistrationAvailable(),
 		},
 		Version:     h.version.Version,
 		StartedAtMS: h.startedAt.UnixMilli(),

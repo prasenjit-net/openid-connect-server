@@ -7,6 +7,7 @@ import Banner from "../components/Banner";
 import OpenSessionsCard from "../components/OpenSessionsCard";
 import PageTitle from "../components/PageTitle";
 import Seal from "../components/Seal";
+import SendEmailVerification from "../components/SendEmailVerification";
 import SendPasswordReset from "../components/SendPasswordReset";
 import UserEditor from "../components/UserEditor";
 import { useAuth } from "../context/AuthContext";
@@ -26,6 +27,7 @@ export default function UserDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [verificationsSent, setVerificationsSent] = useState(0);
   const query = useQuery({ queryKey: ["user", userId], queryFn: () => api.user(userId) });
 
   const save = async (input: UserInput) => {
@@ -64,8 +66,9 @@ export default function UserDetailPage() {
         </dl>
       </Banner>
       <div className="grid items-start gap-5 lg:grid-cols-2"><AccessCard about="person" id={userId} /><OpenSessionsCard user={query.data} /></div>
-      <UserEditor key={query.data.id} user={query.data} onSave={save} onCancel={() => { void navigate({ to: "/users" }); }} />
+      <UserEditor key={query.data.id} user={query.data} verificationsSent={verificationsSent} onSave={save} onCancel={() => { void navigate({ to: "/users" }); }} />
       <UserOAuthPermissions id={userId} />
+      {auth.user?.id !== userId && <SendEmailVerification user={query.data} onSent={() => setVerificationsSent((count) => count + 1)} />}
       {auth.user?.id !== userId && <SendPasswordReset user={query.data} />}
       <section className="card">
         <h2 className="mb-3 font-semibold">Delete user</h2>

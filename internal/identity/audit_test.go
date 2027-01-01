@@ -133,6 +133,7 @@ func checkAuditLog(t *testing.T, store Store) {
 		tx.PruneOIDCState(later)
 		tx.PrunePasswordResets(later)
 		tx.PrunePendingRegistrations(later)
+		tx.PruneEmailVerifications(later)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -348,6 +349,22 @@ func TestSecurityEventsAreRecordedOnceWithoutSecrets(t *testing.T) {
 	must(err)
 	secrets = append(secrets, token, SessionHash(token))
 	expect("reset", "password.reset_send "+admin+" > "+user+" | all sessions ended and app access revoked", "password.reset "+user+" > "+user+" | used an emailed link")
+	verify := func(token string) {
+		t.Helper()
+		_, err := service.VerifyEmail(ctx, login(user, userPassword), token)
+		must(err)
+		secrets = append(secrets, token, SessionHash(token))
+	}
+	token, _, err = service.CreateEmailVerification(ctx, login(user, userPassword), time.Hour)
+	must(err)
+	verify(token)
+	token, _, err = service.AdminCreateEmailVerification(ctx, a, created.ID, time.Hour)
+	must(err)
+	verify(token)
+	signIn := "user.sign_in " + user + " > " + user
+	verified := "email.verify " + user + " > " + user + " | used an emailed link"
+	expect("email verification", signIn, "email.verification_send "+user+" > "+user, signIn, verified,
+		"email.verification_send "+admin+" > "+user+" | email is unverified until the link is used", signIn, verified)
 
 	service.ConfigureOAuthResources([]Resource{{Audience: "https://api.test", Enabled: true, Scopes: []string{"read", "write"}}})
 	must(service.SetOAuthAccess(ctx, a, created.ID, OAuthAccess{"https://api.test": {"read"}}))

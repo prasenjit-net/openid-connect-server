@@ -21,6 +21,10 @@ const (
 
 	// ConfirmationTTL is how long the link confirming a new account works.
 	ConfirmationTTL = 30 * time.Minute
+
+	// VerificationTTL is how long the link verifying an existing account's
+	// address works. An administrator may send it while the user is away.
+	VerificationTTL = 24 * time.Hour
 )
 
 // Service prepares and sends account emails outside the requests that cause
@@ -154,6 +158,26 @@ func (s *Service) ConfirmRegistration(pending identity.PendingRegistration, redi
 				"The link expires in %s. Open it in the browser you were using to return to the application you were signing in to.\n\n"+
 				"If you did not ask for an account, ignore this email. No account will be created.\n",
 				s.appName, s.link("/confirm-account", token, redirect), minutes(ConfirmationTTL)),
+		})
+	})
+}
+
+// SendEmailVerification emails a link that verifies the address of an existing
+// account. It reports whether the email was queued, not whether it was delivered.
+func (s *Service) SendEmailVerification(user identity.Profile, token string, byAdmin bool) bool {
+	requester := "Someone"
+	if byAdmin {
+		requester = "An administrator"
+	}
+	return s.enqueue("email_verification", func(ctx context.Context) {
+		s.deliver(ctx, "email_verification", user, message{
+			to:      user.Email,
+			subject: "Verify your email address for " + s.appName,
+			// The name is left out, as in ConfirmRegistration.
+			body: fmt.Sprintf("Hello,\n\n%s asked to verify this email address for a %s account. Open this link and sign in to that account:\n\n%s\n\n"+
+				"The link works once and expires in %d hours. You can send yourself a new one from your profile page.\n\n"+
+				"If you do not have this account, ignore this email. The address will not be verified.\n",
+				requester, s.appName, s.link("/verify-email", token, ""), int(VerificationTTL.Hours())),
 		})
 	})
 }

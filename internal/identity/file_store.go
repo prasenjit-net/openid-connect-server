@@ -20,6 +20,7 @@ type fileState struct {
 	AuditOutbox          []AuditEntry                       `json:"auditOutbox,omitempty"`
 	PendingRegistrations map[string]PendingRegistration     `json:"pendingRegistrations,omitempty"`
 	PasswordResets       map[string]PasswordReset           `json:"passwordResets,omitempty"`
+	EmailVerifications   map[string]EmailVerification       `json:"emailVerifications,omitempty"`
 	LogoutOperations     map[string]LogoutOperation         `json:"logoutOperations,omitempty"`
 	AppSessions          map[string]AppSession              `json:"appSessions,omitempty"`
 	LogoutDeliveries     map[string]LogoutDelivery          `json:"logoutDeliveries,omitempty"`
@@ -239,6 +240,9 @@ func (s *fileState) SaveUser(user User) error {
 	}
 	if old, ok := s.UsersMap[user.ID]; ok && (old.PasswordHash != user.PasswordHash || old.Email != user.Email || old.Role != user.Role || old.Active != user.Active) {
 		s.DeleteUserSessions(user.ID)
+		if old.Email != user.Email {
+			s.DeleteEmailVerifications(user.ID)
+		}
 	}
 	s.UsersMap[user.ID] = cloneUser(user)
 	return nil
@@ -247,6 +251,7 @@ func (s *fileState) DeleteUser(id string) {
 	delete(s.UsersMap, id)
 	delete(s.UserOAuthAccess, id)
 	s.DeleteUserSessions(id)
+	s.DeleteEmailVerifications(id)
 }
 func (s *fileState) SaveSession(session Session)         { s.Sessions[session.Hash] = session }
 func (s *fileState) RemoveSessionCredential(hash string) { delete(s.Sessions, hash) }

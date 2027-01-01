@@ -250,7 +250,7 @@ audit:
   retention: 8760h
 
 # ------------------------------------------------------------------------------
-# Email, for password reset and self-registration
+# Email, for password reset, email verification and self-registration
 # ------------------------------------------------------------------------------
 email:
   # SMTP server, such as smtp.example.com. Leave it empty to turn email off; the

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import ProfileFields from "../components/ProfileFields";
 import { editableClaims, parseCustomAttributes } from "../lib/profile";
 import Badge from "../components/Badge";
+import VerifyEmail from "../components/VerifyEmail";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
@@ -57,6 +58,7 @@ export default function ProfilePage() {
         <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
     </section>
+    {auth.user && !auth.user.email_verified && <VerifyEmail user={auth.user} />}
     <section className="card">
       <div className="card-head"><h2>Change password</h2></div>
       <p className="mb-4 text-sm text-ink-muted">Use 12–128 characters. Changing your password signs you out of all devices.</p>

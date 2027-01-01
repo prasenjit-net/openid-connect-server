@@ -16,6 +16,8 @@ export interface UiConfig {
   repoUrl?: string | null;
   /** True when the server can email password reset links. */
   passwordReset?: boolean;
+  /** True when the server can email verification links. */
+  emailVerification?: boolean;
   /** True when people can create their own accounts. */
   selfRegistration?: boolean;
 }
@@ -49,6 +51,7 @@ export interface User extends ProfileClaims {
   createdAt: string; updatedAt: string;
 }
 export interface Session { user: User; csrfToken: string; expiresAt: string; }
+/** Without `email_verified`, the server keeps the current value, or clears it if the email changes. */
 export interface UserInput extends ProfileClaims { email_verified?: boolean; phone_number_verified?: boolean; name: string; email: string; role: Role; active: boolean; }
 export interface UserList { users: User[]; total: number; page: number; pageSize: number; }
 let csrfToken: string | null = null;
@@ -185,11 +188,14 @@ export const api = {
   logout: () => request<void>("/api/auth/logout", { method: "POST", body: "{}" }),
   updateProfile: (input: ProfileInput) => request<User>("/api/user/profile", { method: "PUT", body: JSON.stringify(input) }),
   changePassword: (currentPassword: string, newPassword: string) => request<void>("/api/user/profile/password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) }),
+  sendEmailVerification: () => request<{ status: string }>("/api/user/profile/email-verification", { method: "POST", body: "{}" }),
+  confirmEmailVerification: (token: string) => request<void>("/api/user/profile/email-verification/confirm", { method: "POST", body: JSON.stringify({ token }) }),
   users: (params: { q: string; role: string; status: string; page: number }, signal?: AbortSignal) => request<UserList>(`/api/admin/users?${new URLSearchParams({ ...params, page: String(params.page), pageSize: "10" })}`, { signal }),
   user: (id: string) => request<User>(`/api/admin/users/${encodeURIComponent(id)}`),
   createUser: (input: UserInput & { password: string }) => request<User>("/api/admin/users", { method: "POST", body: JSON.stringify(input) }),
   updateUser: (id: string, input: UserInput) => request<User>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
   sendPasswordReset: (id: string) => request<{ status: string }>(`/api/admin/users/${encodeURIComponent(id)}/password-reset`, { method: "POST", body: "{}" }),
+  sendUserEmailVerification: (id: string) => request<{ status: string }>(`/api/admin/users/${encodeURIComponent(id)}/email-verification`, { method: "POST", body: "{}" }),
   deleteUser: (id: string) => request<void>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
   config: () => request<ServerConfig>("/api/public/config"),
   setup: (input: SetupInput) => request<void>("/api/setup", { method: "POST", body: JSON.stringify(input) }),

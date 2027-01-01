@@ -3,13 +3,17 @@ import ProfileFields from "./ProfileFields";
 import { editableClaims, parseCustomAttributes } from "../lib/profile";
 import type { Role, User, UserInput } from "../lib/api";
 
-export default function UserEditor({ user, onSave, onCancel }: { user: User | null; onSave: (input: UserInput, password: string) => Promise<void>; onCancel: () => void }) {
+export default function UserEditor({ user, verificationsSent = 0, onSave, onCancel }: { user: User | null; /** Goes up when a verification link is sent, which cancels an unsaved change to "Email verified". */ verificationsSent?: number; onSave: (input: UserInput, password: string) => Promise<void>; onCancel: () => void }) {
   const [claims, setClaims] = useState(() => editableClaims(user));
   const [custom, setCustom] = useState(JSON.stringify(user?.custom_attributes ?? {}, null, 2));
-  const [emailVerified, setEmailVerified] = useState(user?.email_verified ?? false);
+  const [verifiedEdit, setVerifiedEdit] = useState<{ value: boolean; after: number } | null>(null);
   const [phoneVerified, setPhoneVerified] = useState(user?.phone_number_verified ?? false);
   const [name, setName] = useState(user?.name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
+  // Only a deliberate change is saved: the user can verify the address while this is open.
+  const savedVerified = !!user?.email_verified && email.trim().toLowerCase() === user.email;
+  const newVerified = verifiedEdit?.after === verificationsSent ? verifiedEdit.value : undefined;
+  const emailVerified = newVerified ?? savedVerified;
   const [role, setRole] = useState<Role>(user?.role ?? "user");
   const [active, setActive] = useState(user?.active ?? true);
   const [password, setPassword] = useState("");
@@ -17,7 +21,7 @@ export default function UserEditor({ user, onSave, onCancel }: { user: User | nu
   const [error, setError] = useState("");
   const submit = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return; setBusy(true); setError("");
-    try { await onSave({ ...claims, custom_attributes: parseCustomAttributes(custom), name, email, role, active, email_verified: emailVerified, phone_number_verified: phoneVerified }, password); setPassword(""); }
+    try { await onSave({ ...claims, custom_attributes: parseCustomAttributes(custom), name, email, role, active, email_verified: user ? newVerified : emailVerified, phone_number_verified: phoneVerified }, password); setPassword(""); setVerifiedEdit(null); }
     catch (error) { setError(error instanceof Error ? error.message : "Unable to save user."); }
     finally { setBusy(false); }
   };
@@ -26,14 +30,14 @@ export default function UserEditor({ user, onSave, onCancel }: { user: User | nu
     <form onSubmit={submit} className="flex flex-col gap-6">
       <fieldset className="form-section"><legend className="form-section-title">Account essentials</legend><p className="form-section-description">Display name and email used to sign in.</p><div className="grid min-w-0 gap-4 md:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Name<input className="input" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Email<input className="input" type="email" required maxLength={254} value={email} onChange={(e) => { setEmail(e.target.value); setEmailVerified(false); }} /></label>
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Email<input className="input" type="email" required maxLength={254} value={email} onChange={(e) => { setEmail(e.target.value); setVerifiedEdit(null); }} /></label>
       </div></fieldset>
       <fieldset className="form-section"><legend className="form-section-title">Access and security</legend><p className="form-section-description">Users manage their own profile. Admins also manage users, clients, and server activity.</p><div className="grid min-w-0 gap-4 md:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Role<select className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="user">User</option><option value="admin">Admin</option></select></label>
         {user ? <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Status<select className="input" value={active ? "active" : "disabled"} onChange={(e) => setActive(e.target.value === "active")}><option value="active">Active</option><option value="disabled">Disabled</option></select></label> : <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Initial password<input className="input" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} /><span className="text-xs font-normal text-ink-faint">12–128 characters. Share it securely with the user.</span></label>}
       </div>
         <div className="mt-5 flex flex-wrap gap-4 border-t border-line pt-4 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={emailVerified} onChange={(e) => setEmailVerified(e.target.checked)} />Email verified</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={emailVerified} onChange={(e) => setVerifiedEdit(e.target.checked === savedVerified ? null : { value: e.target.checked, after: verificationsSent })} />Email verified</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={phoneVerified} disabled={!claims.phone_number} onChange={(e) => setPhoneVerified(e.target.checked)} />Phone number verified</label>
         </div>
         {user && <p className="mt-3 text-sm leading-relaxed text-ink-muted">Changing email, role, or status signs this user out of all devices. The last active admin cannot be disabled or demoted.</p>}
