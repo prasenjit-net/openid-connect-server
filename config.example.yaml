@@ -1,0 +1,406 @@
+# Example configuration for OpenID Connect Server
+#
+# This file lists every setting with its default value, so using it unchanged is
+# the same as having no configuration file. Copy it to config.yaml and edit it,
+# or keep only the settings you want to change:
+#
+#   cp config.example.yaml config.yaml
+#
+# The server reads config.yaml from the directory it is started in. Use
+# --config <path> to read another file. Restart the server after any change.
+#
+# WHERE SETTINGS COME FROM
+#
+# From highest to lowest priority:
+#
+#   1. command-line flags: --port and --dev (serve only), --data-dir
+#   2. environment variables
+#   3. .env, then .env.local, in the working directory
+#   4. the configuration file
+#   5. built-in defaults
+#
+# ENVIRONMENT VARIABLES
+#
+# The name is APP_ plus the setting's full path in capitals. Only dots become
+# underscores; words inside a name are not separated:
+#
+#   oidc.registrationEnabled  ->  APP_OIDC_REGISTRATIONENABLED   (correct)
+#                                 APP_OIDC_REGISTRATION_ENABLED  (ignored)
+#
+# A misspelled name is ignored without a warning. Write lists as comma-separated
+# values without spaces. oauth.resources can only be set in a file.
+#
+# VALUES
+#
+# - Durations combine a number and a unit: 30s, 15m, 8h. There is no unit for
+#   days, so 30 days is 720h.
+# - ${VARIABLE} is not expanded in this file. Set the matching environment
+#   variable instead.
+# - Do not commit passwords or connection strings. Set them with
+#   APP_EMAIL_PASSWORD, APP_STORAGE_POSTGRES_DSN and APP_STORAGE_MONGODB_URI.
+
+# ------------------------------------------------------------------------------
+# Application
+# ------------------------------------------------------------------------------
+app:
+  # Name shown in the web app, on sign-in pages and in emails.
+  # Env: APP_APP_NAME
+  name: OpenID Connect Server
+
+  # development, test or production. Any value other than development or test is
+  # treated as production, which requires HTTPS for app.url, oidc.issuer and
+  # oidc.allowedOrigins, Secure cookies, and encrypted PostgreSQL and email
+  # connections.
+  # Env: APP_APP_ENV (not APP_ENV)
+  env: development
+
+  # Public address of the server, as people open it in a browser. Links in emails
+  # use it, and it is the default for oidc.issuer. Behind a reverse proxy, use the
+  # proxy's address, such as https://identity.example.com.
+  # Env: APP_APP_URL
+  url: http://localhost:8080
+
+  # Short description, shown when pointing at the name in the sidebar.
+  # Env: APP_APP_DESCRIPTION
+  description: OpenID Connect Server API and administration console.
+
+# ------------------------------------------------------------------------------
+# HTTP server
+# ------------------------------------------------------------------------------
+server:
+  # Address to listen on. 0.0.0.0 accepts connections on every IPv4 interface;
+  # 127.0.0.1 accepts them only from this machine.
+  # Env: APP_SERVER_HOST
+  host: 0.0.0.0
+
+  # Port to listen on. The server speaks plain HTTP; use a reverse proxy for HTTPS.
+  # Env: APP_SERVER_PORT    Flag: --port
+  port: 8080
+
+  # Longest time to read a whole request.
+  # Env: APP_SERVER_READTIMEOUT
+  readTimeout: 15s
+
+  # Longest time to handle a request and write the response.
+  # Env: APP_SERVER_WRITETIMEOUT
+  writeTimeout: 15s
+
+  # How long an unused keep-alive connection stays open.
+  # Env: APP_SERVER_IDLETIMEOUT
+  idleTimeout: 60s
+
+  # How long running requests may take to finish when the server stops.
+  # Env: APP_SERVER_SHUTDOWNTIMEOUT
+  shutdownTimeout: 10s
+
+  # Offers a setup page while the server has no users. It asks for a one-time code
+  # that the server writes to its log. Set this to false if you automate `init`.
+  # Env: APP_SERVER_BROWSERSETUP
+  browserSetup: true
+
+  # Reverse proxies whose X-Forwarded-For header is trusted, as single addresses
+  # or CIDR ranges. Without this, everyone behind a proxy shares the same rate
+  # limits, and the audit log records the proxy's address. List only your own
+  # proxies: anyone connecting from a listed address can choose the address the
+  # server sees. Ranges covering every address, such as 0.0.0.0/0, are refused.
+  # Example: [10.0.0.5, 2001:db8:1::/64]
+  # Env: APP_SERVER_TRUSTEDPROXIES
+  trustedProxies: []
+
+# ------------------------------------------------------------------------------
+# Logging, written to standard output
+# ------------------------------------------------------------------------------
+logging:
+  # debug, info, warn or error. Any other value means info.
+  # Env: APP_LOGGING_LEVEL
+  level: info
+
+  # text or json. Any other value means text.
+  # Env: APP_LOGGING_FORMAT
+  format: text
+
+# ------------------------------------------------------------------------------
+# Prometheus metrics
+# ------------------------------------------------------------------------------
+metrics:
+  # Serves metrics at /metrics on the separate address below.
+  # Env: APP_METRICS_ENABLED
+  enabled: false
+
+  # Metrics have no sign-in, so listen only where your monitoring can reach them.
+  # In a container, 127.0.0.1 cannot be reached from outside; use 0.0.0.0 on a
+  # private network.
+  # Env: APP_METRICS_HOST
+  host: 127.0.0.1
+
+  # Must be different from server.port.
+  # Env: APP_METRICS_PORT
+  port: 9464
+
+# ------------------------------------------------------------------------------
+# Storage
+# ------------------------------------------------------------------------------
+storage:
+  # json      Files in dataDir. For a single server process.
+  # postgres  PostgreSQL. Set storage.postgres.dsn.
+  # mongodb   MongoDB. Set storage.mongodb.uri. It must be a replica set or a
+  #           sharded cluster, because the server needs transactions.
+  # Data is not moved when you change this.
+  # Env: APP_STORAGE_BACKEND
+  backend: json
+
+  # Directory for private data. Every backend needs it, because signing keys and
+  # the key that encrypts client secrets are stored here. Keep it on permanent
+  # storage and back it up. Replicas sharing a database must share it too.
+  # A relative path starts from the working directory.
+  # Env: APP_STORAGE_DATADIR    Flag: --data-dir
+  dataDir: data
+
+  # Used only when backend is postgres.
+  postgres:
+    # Connection string, required for this backend, such as
+    # postgres://user:password@db.example.com:5432/openid
+    # Env: APP_STORAGE_POSTGRES_DSN (recommended, because it contains a password)
+    dsn: ""
+
+    # Most connections open at once. At least 1.
+    # Env: APP_STORAGE_POSTGRES_MAXOPENCONNS
+    maxOpenConns: 20
+
+    # Connections kept open even when they are not needed. Between 0 and
+    # maxOpenConns.
+    # Env: APP_STORAGE_POSTGRES_MAXIDLECONNS
+    maxIdleConns: 5
+
+    # How long a connection is used before it is replaced.
+    # Env: APP_STORAGE_POSTGRES_CONNMAXLIFETIME
+    connMaxLifetime: 30m
+
+    # Longest time to connect when the server starts.
+    # Env: APP_STORAGE_POSTGRES_CONNECTTIMEOUT
+    connectTimeout: 5s
+
+    # Longest time one database statement may run.
+    # Env: APP_STORAGE_POSTGRES_STATEMENTTIMEOUT
+    statementTimeout: 10s
+
+    # How the connection is encrypted. This replaces any sslmode in the DSN.
+    #   verify-full  encrypted; checks the certificate and host name (recommended)
+    #   verify-ca    encrypted; checks the certificate only
+    #   require      encrypted; does not verify the host name
+    #   disable      not encrypted; development and test only
+    # Env: APP_STORAGE_POSTGRES_SSLMODE
+    sslMode: verify-full
+
+  # Used only when backend is mongodb.
+  mongodb:
+    # Connection string, required for this backend, such as
+    # mongodb://user:password@db.example.com:27017/?replicaSet=rs0
+    # Env: APP_STORAGE_MONGODB_URI (recommended, because it contains a password)
+    uri: ""
+
+    # Env: APP_STORAGE_MONGODB_DATABASE
+    database: openid_connect_server
+
+    # These two must be positive but currently have no effect. Set
+    # connectTimeoutMS and serverSelectionTimeoutMS in the URI instead.
+    # Env: APP_STORAGE_MONGODB_CONNECTTIMEOUT
+    connectTimeout: 5s
+    # Env: APP_STORAGE_MONGODB_SERVERSELECTIONTIMEOUT
+    serverSelectionTimeout: 5s
+
+# ------------------------------------------------------------------------------
+# Sign-in and accounts
+# ------------------------------------------------------------------------------
+auth:
+  # How long a sign-in session lasts. Between 1m and 720h (30 days).
+  # Env: APP_AUTH_SESSIONTTL
+  sessionTTL: 8h
+
+  # Sends session cookies only over HTTPS. Turned on automatically when app.url
+  # uses https or app.env is production, even if this is false.
+  # Env: APP_AUTH_COOKIESECURE
+  cookieSecure: false
+
+  # How long an emailed password reset link works. Between 5m and 1h. Password
+  # reset also needs the email section below.
+  # Env: APP_AUTH_PASSWORDRESETTTL
+  passwordResetTTL: 15m
+
+  # Lets people create their own accounts, always as regular users. This is
+  # unrelated to oidc.registrationEnabled, which is for applications.
+  selfRegistration:
+    # Stays unavailable until email is configured, unless allowUnverifiedEmail is
+    # true.
+    # Env: APP_AUTH_SELFREGISTRATION_ENABLED
+    enabled: false
+
+    # false: people must confirm their email address before the account is created.
+    # true: accounts are created without checking who owns the address.
+    # Env: APP_AUTH_SELFREGISTRATION_ALLOWUNVERIFIEDEMAIL
+    allowUnverifiedEmail: false
+
+# ------------------------------------------------------------------------------
+# Audit log
+# ------------------------------------------------------------------------------
+audit:
+  # How long security events are kept. At least 24h, or 0 to keep them forever.
+  # Older entries are deleted permanently. The default is 365 days.
+  # Env: APP_AUDIT_RETENTION
+  retention: 8760h
+
+# ------------------------------------------------------------------------------
+# Email, for password reset and self-registration
+# ------------------------------------------------------------------------------
+email:
+  # SMTP server, such as smtp.example.com. Leave it empty to turn email off; the
+  # other email settings are then ignored.
+  # Env: APP_EMAIL_HOST
+  host: ""
+
+  # Usually 587 for starttls and 465 for tls.
+  # Env: APP_EMAIL_PORT
+  port: 587
+
+  # Leave the user name empty if the mail server needs no sign-in.
+  # Env: APP_EMAIL_USERNAME
+  username: ""
+
+  # Env: APP_EMAIL_PASSWORD (recommended instead of this file)
+  password: ""
+
+  # Sender address, optionally with a name. Required when host is set.
+  # Example: Example Identity <identity@example.com>
+  # Env: APP_EMAIL_FROM
+  from: ""
+
+  # starttls  Connects, then requires encryption.
+  # tls       Encrypted from the start.
+  # none      Not encrypted. In production, only for a mail server on this machine.
+  # Env: APP_EMAIL_TLS
+  tls: starttls
+
+# ------------------------------------------------------------------------------
+# Web app appearance and development
+# ------------------------------------------------------------------------------
+ui:
+  # Colours: petrol, cobalt, oxblood or graphite.
+  # Env: APP_UI_THEME
+  theme: petrol
+
+  # Default light or dark mode: auto, light or dark. auto follows the person's
+  # device.
+  # Env: APP_UI_DEFAULTTHEME
+  defaultTheme: auto
+
+  # "Repository" link in the sidebar and on the settings page. Empty hides it.
+  # Env: APP_UI_REPOURL
+  repoURL: https://github.com/prasenjit-net/openid-connect-server
+
+  # Address of the Vite development server. Pages are loaded from it only with
+  # `serve --dev`. While app.env is development, it may also call the API.
+  # Env: APP_UI_DEVPROXYURL
+  devProxyURL: http://localhost:5173
+
+# ------------------------------------------------------------------------------
+# OpenID Connect provider
+# ------------------------------------------------------------------------------
+oidc:
+  # Turns on sign-in for other applications. It needs a signing key, which `init`
+  # or browser setup creates. The server does not start if an existing
+  # installation has no valid key; run `init` again to create a missing one.
+  # Env: APP_OIDC_ENABLED
+  enabled: false
+
+  # Lets applications register themselves at POST /register, using an initial
+  # access token that an administrator creates. Requires enabled: true, and an
+  # HTTPS issuer unless the issuer is on localhost.
+  # Env: APP_OIDC_REGISTRATIONENABLED
+  registrationEnabled: false
+
+  # Identifies this server in tokens and to applications. Empty means app.url. It
+  # cannot have a path, query or fragment. Changing it later breaks existing
+  # applications until they are updated.
+  # Example: https://identity.example.com
+  # Env: APP_OIDC_ISSUER
+  issuer: ""
+
+  # Browser applications that may call protocol endpoints such as /token and
+  # /userinfo from another origin. Use exact origins, without a path or a
+  # trailing slash.
+  # Example: [https://app.example.com]
+  # Env: APP_OIDC_ALLOWEDORIGINS
+  allowedOrigins: []
+
+  # Private networks that back-channel logout notifications may be sent to.
+  # Private addresses are blocked by default, so that the server cannot be used to
+  # reach internal systems. Use the smallest CIDR ranges possible.
+  # Example: [10.20.30.0/24]
+  # Env: APP_OIDC_LOGOUTALLOWEDCIDRS
+  logoutAllowedCIDRs: []
+
+  # How long a person has to finish signing in and giving consent.
+  # Env: APP_OIDC_TRANSACTIONTTL
+  transactionTTL: 10m
+
+  # How long an application has to exchange an authorization code for tokens.
+  # Keep it short.
+  # Env: APP_OIDC_CODETTL
+  codeTTL: 60s
+
+  # How long access tokens work.
+  # Env: APP_OIDC_ACCESSTOKENTTL
+  accessTokenTTL: 10m
+
+  # How long ID tokens are valid.
+  # Env: APP_OIDC_IDTOKENTTL
+  idTokenTTL: 5m
+
+  # Refresh tokens stop working at this age, however often they are used. At most
+  # 8760h (365 days). Turn refresh tokens on with oauth.refreshTokensEnabled.
+  # Env: APP_OIDC_REFRESHMAXTTL
+  refreshMaxTTL: 720h
+
+  # Refresh tokens also stop working when unused for this long. Cannot be longer
+  # than refreshMaxTTL.
+  # Env: APP_OIDC_REFRESHINACTIVITYTTL
+  refreshInactivityTTL: 168h
+
+  # These two currently have no effect: keys are not rotated automatically. Run
+  # `keys rotate` before the signing key expires, then restart the server.
+  # `keys status` shows the expiry date.
+  # Env: APP_OIDC_KEYROTATIONINTERVAL
+  keyRotationInterval: 2160h
+  # Env: APP_OIDC_KEYOVERLAPPERIOD
+  keyOverlapPeriod: 720h
+
+# ------------------------------------------------------------------------------
+# OAuth API access. Turning on anything here requires oidc.enabled: true.
+# ------------------------------------------------------------------------------
+oauth:
+  # Lets applications stay connected after the access token expires. Each client
+  # also needs permission on its Permissions tab.
+  # Env: APP_OAUTH_REFRESHTOKENSENABLED
+  refreshTokensEnabled: false
+
+  # Legacy: applications collect the person's password themselves. Current OAuth
+  # security guidance prohibits this, so leave it off unless an old application
+  # needs it. Each client and user also needs permission.
+  # Env: APP_OAUTH_PASSWORDGRANTENABLED
+  passwordGrantEnabled: false
+
+  # APIs that clients can request access tokens for, up to 100. Then choose which
+  # clients may use them on each client's Permissions tab.
+  #
+  #   audience  Unique HTTPS address that identifies the API. No fragment.
+  #   enabled   false refuses new tokens and makes existing ones inactive. It is
+  #             false when left out, so set it.
+  #   scopes    Permissions the API understands, at least one. OpenID Connect
+  #             scopes such as openid, profile and email are not allowed.
+  #
+  # Example:
+  #   resources:
+  #     - audience: https://api.example.com
+  #       enabled: true
+  #       scopes: [items:read, items:write]
+  resources: []
