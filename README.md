@@ -108,7 +108,7 @@ Open:
 ### Common Commands
 
 ```bash
-make dev        # backend only, proxies UI requests to Vite when APP_UI_DEV_PROXY_URL is set
+make dev        # backend only, proxies UI requests to Vite when APP_UI_DEVPROXYURL is set
 make dev-ui     # Vite dev server on :5173
 make dev-all    # backend + Vite together
 make build      # build UI, embed it, compile one binary
@@ -211,8 +211,13 @@ Example environment overrides:
 ```bash
 APP_SERVER_PORT=9090
 APP_LOGGING_LEVEL=debug
-APP_UI_DEV_PROXY_URL=http://localhost:5173
+APP_UI_DEVPROXYURL=http://localhost:5173
 ```
+
+A variable's name is `APP_` plus the setting's path in capitals, with underscores
+only in place of dots: `oidc.registrationEnabled` is `APP_OIDC_REGISTRATIONENABLED`,
+not `APP_OIDC_REGISTRATION_ENABLED`. The server ignores names it does not know,
+without a warning.
 
 Lists such as `oidc.allowedOrigins` take comma-separated values without spaces:
 `APP_OIDC_ALLOWEDORIGINS=https://a.example.com,https://b.example.com`.

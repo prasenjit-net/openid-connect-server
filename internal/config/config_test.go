@@ -1,7 +1,9 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -335,6 +337,36 @@ func TestEnvironmentAloneConfiguresDatabasesAndLists(t *testing.T) {
 			t.Fatalf("unexpected CIDRs %q", cfg.OIDC.LogoutAllowedCIDRs)
 		}
 	})
+}
+
+// The server ignores unknown variables, so a misspelled one goes unnoticed.
+func TestExampleEnvironmentVariablesMatchSettings(t *testing.T) {
+	v := viper.New()
+	SetDefaults(v)
+	known := map[string]bool{}
+	for _, key := range v.AllKeys() {
+		known["APP_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))] = true
+	}
+	examples := map[string]string{"DefaultEnvExample": DefaultEnvExample}
+	for _, name := range []string{".env.example", "compose.yaml"} {
+		content, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		examples[name] = string(content)
+	}
+	variable := regexp.MustCompile(`(?m)^\s*(APP_\w+)[=:]`)
+	for name, content := range examples {
+		matches := variable.FindAllStringSubmatch(content, -1)
+		if len(matches) == 0 {
+			t.Errorf("%s has no variables", name)
+		}
+		for _, match := range matches {
+			if !known[match[1]] {
+				t.Errorf("%s: %s does not match any setting", name, match[1])
+			}
+		}
+	}
 }
 
 func TestSelfRegistrationAvailability(t *testing.T) {
