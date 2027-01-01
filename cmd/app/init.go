@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,7 +98,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	if options.PasswordGrantEnabled != nil {
 		v.Set("oauth.passwordGrantEnabled", *options.PasswordGrantEnabled)
 	}
-	if len(options.Resources) > 0 {
+	if len(options.Resources) > 0 { // only to check them; they are stored below
 		v.Set("oauth.resources", options.Resources)
 	}
 	if options.EnablesOIDC() {
@@ -141,7 +142,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		// Bootstrap is atomic and refuses an existing identity store, including with --force.
-		user, err := service.Bootstrap(cmd.Context(), adminName, email, password)
+		user, err := service.BootstrapAs(cmd.Context(), identity.AuditCommandLine(), adminName, email, password, options.Resources...)
 		if err != nil {
 			return err
 		}
@@ -150,6 +151,15 @@ func runInit(cmd *cobra.Command, args []string) error {
 		// Rerunning init (including with --force) never touches an existing
 		// identity store; it only provisions whatever is still missing below.
 		fmt.Fprintln(cmd.OutOrStdout(), "Identity store already initialized; skipping administrator setup.")
+		added, err := service.AddResources(cmd.Context(), identity.AuditCommandLine(), options.Resources)
+		if err != nil {
+			return err
+		}
+		for _, r := range options.Resources {
+			if !slices.Contains(added, r.Audience) {
+				fmt.Fprintf(cmd.OutOrStdout(), "API resource %s already exists and was not changed.\n", r.Audience)
+			}
+		}
 	}
 	if cfg.OIDC.Enabled {
 		record, err := oidc.EnsureSigningKey(cmd.Context(), service, dir, identity.AuditCommandLine())

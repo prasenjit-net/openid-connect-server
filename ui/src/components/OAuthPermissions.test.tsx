@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { ToastProvider } from "../context/ToastContext";
 import { ClientOAuthPermissions, UserOAuthPermissions } from "./OAuthPermissions";
 import type { OAuthPolicy } from "../lib/oauth";
+vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a> }));
 const empty: OAuthPolicy = { grants: [], resources: {}, defaultResource: "", introspectionEnabled: false, introspectionAudiences: [], refreshInspection: false, refreshEnabled: false, passwordEnabled: false };
 function wrap(ui: React.ReactNode) { render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider>{ui}</ToastProvider></QueryClientProvider>); }
 beforeEach(() => {
@@ -41,4 +42,11 @@ it("saves user entitlements independently of profile attributes", async () => {
  await userEvent.click(await screen.findByRole("checkbox", { name: "read" }));
  await userEvent.click(screen.getByRole("button", { name: "Save resource access" }));
  await waitFor(() => expect(api.saveOAuthAccess).toHaveBeenCalledWith("user", { "https://api.example": ["read"] }));
+});
+it("leads to the API resources when there are none", async () => {
+ vi.mocked(api.oauthSettings).mockResolvedValue({ protocolEnabled: true, passwordGrantEnabled: false, refreshTokensEnabled: true, resources: [] });
+ wrap(<><ClientOAuthPermissions id="client" grants={[]} confidential /><UserOAuthPermissions id="user" /></>);
+ await userEvent.click(screen.getByRole("button", { name: "Configure resource access" }));
+ await waitFor(() => expect(screen.getAllByText("No API resources yet.")).toHaveLength(2));
+ for (const link of screen.getAllByRole("link", { name: "Manage API resources" })) expect(link).toHaveAttribute("href", "/resources");
 });

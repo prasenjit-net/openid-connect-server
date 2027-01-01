@@ -20,6 +20,7 @@ export default function SessionEnd({ reason, by }: { reason?: string; by?: Sessi
     case "expired": return "Reached its time limit";
     case "account_security_change": return "The account’s email, password, role or status changed";
     case "client_changed": return "The app was changed or deleted";
+    case "resource_changed": return "The API resource was changed or deleted";
     case "access_policy_changed": return "The account’s permissions changed";
     default: return reason;
   }

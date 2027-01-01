@@ -2,20 +2,56 @@ package identity
 
 import "time"
 
-func (s *fileState) OAuthPolicy(id string) OAuthPolicy { return clonePolicy(s.OAuthPolicies[id]) }
+func (s *fileState) OAuthPolicy(id string) OAuthPolicy { return clonePolicy(s.PolicyMap[id]) }
 func (s *fileState) SaveOAuthPolicy(id string, p OAuthPolicy) {
-	if s.OAuthPolicies == nil {
-		s.OAuthPolicies = map[string]OAuthPolicy{}
-	}
-	s.OAuthPolicies[id] = clonePolicy(p)
+	s.ReplaceOAuthPolicy(id, p)
 	s.invalidateClientGrants(id)
 }
+func (s *fileState) ReplaceOAuthPolicy(id string, p OAuthPolicy) {
+	if s.PolicyMap == nil {
+		s.PolicyMap = map[string]OAuthPolicy{}
+	}
+	s.PolicyMap[id] = clonePolicy(p)
+}
 func (s *fileState) OAuthAccess(id string) OAuthAccess { return cloneAccess(s.UserOAuthAccess[id]) }
-func (s *fileState) SaveOAuthAccess(id string, a OAuthAccess) {
+func (s *fileState) ReplaceOAuthAccess(id string, a OAuthAccess) {
 	if s.UserOAuthAccess == nil {
 		s.UserOAuthAccess = map[string]OAuthAccess{}
 	}
 	s.UserOAuthAccess[id] = cloneAccess(a)
+}
+func (s *fileState) OAuthPolicies() map[string]OAuthPolicy {
+	out := map[string]OAuthPolicy{}
+	for id, p := range s.PolicyMap {
+		out[id] = clonePolicy(p)
+	}
+	return out
+}
+func (s *fileState) OAuthAccesses() map[string]OAuthAccess {
+	out := map[string]OAuthAccess{}
+	for id, a := range s.UserOAuthAccess {
+		out[id] = cloneAccess(a)
+	}
+	return out
+}
+func (s *fileState) OAuthResources() []StoredResource {
+	out := []StoredResource{}
+	for _, r := range s.ResourcesMap {
+		r.Resource = cloneResource(r.Resource)
+		out = append(out, r)
+	}
+	return out
+}
+func (s *fileState) SaveOAuthResource(r StoredResource) {
+	if s.ResourcesMap == nil {
+		s.ResourcesMap = map[string]StoredResource{}
+	}
+	r.Resource = cloneResource(r.Resource)
+	s.ResourcesMap[r.ID] = r
+}
+func (s *fileState) DeleteOAuthResource(id string) { delete(s.ResourcesMap, id) }
+func (s *fileState) SaveOAuthAccess(id string, a OAuthAccess) {
+	s.ReplaceOAuthAccess(id, a)
 	for _, v := range s.AppSessions {
 		if v.UserID == id {
 			s.EndAppSession(v.ID, "security", "access_policy_changed", time.Now().UTC())

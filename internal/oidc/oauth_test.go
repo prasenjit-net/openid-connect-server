@@ -29,7 +29,7 @@ func oauthClient(t *testing.T, f *testFixture, grants []string) (string, string)
 }
 func permitOAuth(t *testing.T, f *testFixture, id string, p identity.OAuthPolicy) {
 	t.Helper()
-	if err := f.idsvc.SetOAuthPolicy(t.Context(), f.adminHash, id, p, f.svc.Config.Resources); err != nil {
+	if err := f.idsvc.SetOAuthPolicy(t.Context(), f.adminHash, id, p); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -73,7 +73,7 @@ func userInfoStatus(f *testFixture, raw string) int {
 }
 func TestOAuthResourceTokenLifecycleAndAudienceIsolation(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
-	f.svc.Config.Resources = []identity.Resource{{Audience: testAudience, Scopes: []string{"read", "write"}, Enabled: true}, {Audience: "https://other.example", Scopes: []string{"read"}, Enabled: true}}
+	f.idsvc.ConfigureOAuthResources([]identity.Resource{{Audience: testAudience, Scopes: []string{"read", "write"}, Enabled: true}, {Audience: "https://other.example", Scopes: []string{"read"}, Enabled: true}})
 	id, secret := oauthClient(t, f, []string{"client_credentials"})
 	request := url.Values{"client_id": {id}, "client_secret": {secret}, "grant_type": {"client_credentials"}}
 	expectOAuth(t, oauthCall(f, "/token", request), 400, "unauthorized_client")
@@ -331,7 +331,7 @@ func TestRefreshExpiryLogoutAndRevocation(t *testing.T) {
 }
 func TestLegacyPasswordRequiresPolicyAndUserEntitlements(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
-	f.svc.Config.Resources = []identity.Resource{{Audience: testAudience, Scopes: []string{"read"}, Enabled: true}}
+	f.idsvc.ConfigureOAuthResources([]identity.Resource{{Audience: testAudience, Scopes: []string{"read"}, Enabled: true}})
 	id, secret := oauthClient(t, f, []string{"password"})
 	form := url.Values{"client_id": {id}, "client_secret": {secret}, "grant_type": {"password"}, "username": {"admin@example.com"}, "password": {testPassword}}
 	expectOAuth(t, doToken(f, form), 400, "unsupported_grant_type")
@@ -339,7 +339,7 @@ func TestLegacyPasswordRequiresPolicyAndUserEntitlements(t *testing.T) {
 	expectOAuth(t, doToken(f, form), 400, "unauthorized_client")
 	permitOAuth(t, f, id, identity.OAuthPolicy{Grants: []string{"password"}, PasswordEnabled: true, DefaultResource: testAudience, Resources: map[string]identity.ResourceScopes{testAudience: {Allowed: []string{"read"}, Default: []string{"read"}}}})
 	expectOAuth(t, doToken(f, form), 400, "invalid_grant") // Admin role confers no OAuth entitlements.
-	if err := f.idsvc.SetOAuthAccess(t.Context(), f.adminHash, f.adminID, identity.OAuthAccess{testAudience: []string{"read"}}, f.svc.Config.Resources); err != nil {
+	if err := f.idsvc.SetOAuthAccess(t.Context(), f.adminHash, f.adminID, identity.OAuthAccess{testAudience: []string{"read"}}); err != nil {
 		t.Fatal(err)
 	}
 	w := doToken(f, form)
@@ -369,7 +369,7 @@ func TestLegacyPasswordRequiresPolicyAndUserEntitlements(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		active, e := identity.AccessTokenActive(tx, stored, time.Now(), f.svc.Config.Resources)
+		active, e := identity.AccessTokenActive(tx, stored, time.Now(), f.idsvc.Resources(tx))
 		if active {
 			t.Fatal("disabled user's token still active")
 		}
@@ -463,7 +463,7 @@ func (s unreadableOAuthStore) Read(context.Context, func(identity.ReadTx) error)
 }
 func TestOAuthInfrastructureFailuresAreNotInactiveOrSuccessful(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
-	f.svc.Config.Resources = []identity.Resource{{Audience: testAudience, Scopes: []string{"read"}, Enabled: true}}
+	f.idsvc.ConfigureOAuthResources([]identity.Resource{{Audience: testAudience, Scopes: []string{"read"}, Enabled: true}})
 	id, key := oauthClient(t, f, []string{"client_credentials"})
 	permitOAuth(t, f, id, identity.OAuthPolicy{Grants: []string{"client_credentials"}, DefaultResource: testAudience, Resources: map[string]identity.ResourceScopes{testAudience: {Allowed: []string{"read"}, Default: []string{"read"}}}, IntrospectionEnabled: true, IntrospectionAudiences: []string{testAudience}})
 	form := url.Values{"client_id": {id}, "client_secret": {key}, "grant_type": {"client_credentials"}}
@@ -480,4 +480,59 @@ func TestOAuthInfrastructureFailuresAreNotInactiveOrSuccessful(t *testing.T) {
 	if w := oauthCall(f, "/introspect", form); !strings.Contains(w.Body.String(), `"active":true`) {
 		t.Fatal("failed revocation changed token")
 	}
+}
+
+func TestStoredResourceChangesApplyImmediately(t *testing.T) {
+	f := newTestFixture(t, "https://rp.example/cb")
+	id, secret := oauthClient(t, f, []string{"client_credentials"})
+	request := url.Values{"client_id": {id}, "client_secret": {secret}, "grant_type": {"client_credentials"}, "resource": {testAudience}}
+	expectOAuth(t, oauthCall(f, "/token", request), 400, "unauthorized_client")
+	create := func() string {
+		t.Helper()
+		resource, err := f.idsvc.CreateResource(t.Context(), f.adminHash, identity.ResourceInput{Audience: testAudience, Scopes: []string{"read", "write"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resource.ID
+	}
+	change := func(resource string, c identity.ResourceChange) {
+		t.Helper()
+		if _, err := f.idsvc.UpdateResource(t.Context(), f.adminHash, resource, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inspect := func(token string, want bool) {
+		t.Helper()
+		form := url.Values{"client_id": {id}, "client_secret": {secret}, "token": {token}}
+		if got := strings.Contains(oauthCall(f, "/introspect", form).Body.String(), `"active":true`); got != want {
+			t.Fatalf("token active: %v", got)
+		}
+	}
+	policy := identity.OAuthPolicy{Grants: []string{"client_credentials"}, IntrospectionEnabled: true, IntrospectionAudiences: []string{testAudience}, Resources: map[string]identity.ResourceScopes{testAudience: {Allowed: []string{"read", "write"}, Default: []string{"read"}}}}
+	resource := create()
+	permitOAuth(t, f, id, policy)
+	token := responseToken(t, oauthCall(f, "/token", request)).AccessToken
+	inspect(token, true)
+
+	on, off := true, false
+	change(resource, identity.ResourceChange{Enabled: &off})
+	expectOAuth(t, oauthCall(f, "/token", request), 400, "invalid_target")
+	inspect(token, false)
+	change(resource, identity.ResourceChange{Enabled: &on})
+	inspect(token, true)
+
+	change(resource, identity.ResourceChange{Scopes: []string{"read"}})
+	inspect(token, true)
+	request.Set("scope", "write")
+	expectOAuth(t, oauthCall(f, "/token", request), 400, "invalid_scope")
+	request.Del("scope")
+
+	if err := f.idsvc.DeleteResource(t.Context(), f.adminHash, resource); err != nil {
+		t.Fatal(err)
+	}
+	expectOAuth(t, oauthCall(f, "/token", request), 400, "invalid_target")
+	create()
+	expectOAuth(t, oauthCall(f, "/token", request), 400, "invalid_target")
+	permitOAuth(t, f, id, policy)
+	inspect(token, false)
 }

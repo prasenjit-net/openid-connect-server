@@ -27,7 +27,7 @@ func TestSettingsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !saved.OIDC.Enabled || saved.OIDC.Issuer != cfg.App.URL || !saved.OAuth.RefreshTokensEnabled || len(saved.OAuth.Resources) != 1 || saved.Storage.DataDir != "/elsewhere" {
+	if !saved.OIDC.Enabled || saved.OIDC.Issuer != cfg.App.URL || !saved.OAuth.RefreshTokensEnabled || len(saved.OAuth.Resources) != 0 || saved.Storage.DataDir != "/elsewhere" {
 		t.Fatalf("unexpected configuration: %+v", saved)
 	}
 	// A restart must read the same settings back.
@@ -36,7 +36,7 @@ func TestSettingsFile(t *testing.T) {
 	if err := v.ReadInConfig(); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := config.Load(v); err != nil || !again.OIDC.Enabled || !again.OAuth.RefreshTokensEnabled || len(again.OAuth.Resources) != 1 {
+	if again, err := config.Load(v); err != nil || !again.OIDC.Enabled || !again.OAuth.RefreshTokensEnabled || len(again.OAuth.Resources) != 0 {
 		t.Fatalf("unexpected saved configuration: %+v, %v", again, err)
 	}
 	if file.Writable() {
@@ -63,7 +63,6 @@ func TestSettingsFileRefusesWithoutWriting(t *testing.T) {
 			t.Errorf("%s: wrote the file", name)
 		}
 	}
-	refused("invalid audience", config.InitProjectOptions{Resources: []identity.Resource{{Audience: "http://api.example.com", Enabled: true, Scopes: []string{"read"}}}})
 	t.Setenv("APP_OAUTH_REFRESHTOKENSENABLED", "false")
 	refused("overridden by the environment", config.InitProjectOptions{RefreshTokensEnabled: on()})
 }

@@ -56,8 +56,8 @@ func TestInitProjectWritesSelectedProtocolOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.OIDC.Enabled || !cfg.OIDC.RegistrationEnabled || !cfg.OAuth.RefreshTokensEnabled || len(cfg.OAuth.Resources) != 1 || cfg.OAuth.Resources[0].Audience != "https://api.example.com" {
-		t.Fatalf("selected init options were not persisted: %+v", cfg)
+	if !cfg.OIDC.Enabled || !cfg.OIDC.RegistrationEnabled || !cfg.OAuth.RefreshTokensEnabled || len(cfg.OAuth.Resources) != 0 {
+		t.Fatalf("unexpected configuration: %+v", cfg)
 	}
 }
 
@@ -218,6 +218,8 @@ func TestOAuthConfigurationValidation(t *testing.T) {
 	}{
 		{"HTTP audience", "oauth.resources", []map[string]any{{"audience": "http://api.example", "scopes": []string{"read"}, "enabled": true}}},
 		{"OIDC scope", "oauth.resources", []map[string]any{{"audience": "https://api.example", "scopes": []string{"openid"}, "enabled": true}}},
+		{"no scopes", "oauth.resources", []map[string]any{{"audience": "https://api.example", "enabled": true}}},
+		{"same audience twice", "oauth.resources", []map[string]any{{"audience": "https://api.example", "scopes": []string{"read"}}, {"audience": "https://api.example", "scopes": []string{"write"}}}},
 		{"oversized idle", "oidc.refreshInactivityTTL", "800h"},
 		{"zero maximum", "oidc.refreshMaxTTL", "0s"},
 	} {

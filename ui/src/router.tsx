@@ -12,6 +12,7 @@ import NotFoundPage from "./pages/NotFound";
 // console. The sign-in page is in the main file, since most visits start there.
 const AccessPage = lazyRouteComponent(() => import("./pages/Access"));
 const AuditLogPage = lazyRouteComponent(() => import("./pages/AuditLog"));
+const ApiResourcesPage = lazyRouteComponent(() => import("./pages/ApiResources"));
 const ClientCreatePage = lazyRouteComponent(() => import("./pages/ClientCreate"));
 const ClientDetailPage = lazyRouteComponent(() => import("./pages/ClientDetail"));
 const ClientsPage = lazyRouteComponent(() => import("./pages/Clients"));
@@ -95,6 +96,7 @@ const auditRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { q?: string; page?: number; action?: string; result?: string; from?: string; to?: string } => ({ q: text(search.q), page: listSearch(search).page, action: text(search.action), result: text(search.result), from: time(search.from), to: time(search.to) }),
   component: adminOnly(AuditLogPage),
 });
+const resourcesRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/resources", component: adminOnly(ApiResourcesPage) });
 const settingsRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/settings", component: adminOnly(SettingsPage) });
 const profileRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/profile", component: ProfilePage });
 const usersRoute = createRoute({ getParentRoute: () => protectedRoute, path: "/users", component: () => <AdminGuard><UserSearchProvider><Outlet /></UserSearchProvider></AdminGuard> });
@@ -152,7 +154,7 @@ const oldRecordRoutes = activityKinds.map((kind) => createRoute({
 const oldInitialTokensRoute = createRoute({ getParentRoute: () => activityRoute, path: "initial-access-tokens", validateSearch: listSearch, beforeLoad: ({ search: { q, page } }) => { throw redirect({ to: "/clients/initial-access-tokens", search: { q, page }, replace: true }); } });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, signInRequestsRoute, recordsRoute, ...oldSessionRoutes, ...oldRecordRoutes, oldInitialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, initialTokensRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, createAccountRoute, confirmAccountRoute, forgotPasswordRoute, resetPasswordRoute, oidcContinueRoute, protectedRoute.addChildren([sessionRoute, activityRoute.addChildren([activityIndexRoute, accessRoute, allSessionsRoute, signInRequestsRoute, recordsRoute, ...oldSessionRoutes, ...oldRecordRoutes, oldInitialTokensRoute]), dashboardRoute, dashboardAlias, auditRoute, metadataRoute, resourcesRoute, settingsRoute, profileRoute, clientsRoute.addChildren([clientSearchRoute, clientCreateRoute, initialTokensRoute, clientRegistrationRoute, clientDetailRoute]), usersRoute.addChildren([userSearchRoute, userCreateRoute, userDetailRoute])])]),
   defaultNotFoundComponent: NotFoundPage,
   // Pointing at a link fetches its page, so most are ready when clicked.
   defaultPreload: "intent",

@@ -74,7 +74,7 @@ describe("routes for admins", () => {
   it("opens settings directly and shows the full navigation", async () => {
     renderRoute("/settings");
     expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
-    expect(navLabels()).toEqual(["Overview", "Clients", "Users", "Audit log", "Server metadata", "Settings", "Your sessions", "My profile"]);
+    expect(navLabels()).toEqual(["Overview", "Clients", "API resources", "Users", "Audit log", "Server metadata", "Settings", "Your sessions", "My profile"]);
   });
 
   it("opens the activity menu, and marks where you are", async () => {
@@ -82,7 +82,7 @@ describe("routes for admins", () => {
     const menu = await screen.findByRole("button", { name: "Activity" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(menu);
-    expect(navLabels().slice(3, 8)).toEqual(["Access", "Sessions", "Sign-in requests", "All records", "Audit log"]);
+    expect(navLabels().slice(4, 9)).toEqual(["Access", "Sessions", "Sign-in requests", "All records", "Audit log"]);
     await userEvent.click(screen.getByRole("link", { name: "All records" }));
     expect(await screen.findByRole("heading", { level: 1, name: "All records" })).toBeInTheDocument();
     expect(testRouter.state.location.pathname).toBe("/activity/records");

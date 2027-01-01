@@ -10,12 +10,12 @@ test("regular users cannot see administrative OAuth controls or edit their own r
   await page.goto("/login"); await fillLoginForm(page, user.email, password); await page.waitForURL(url => url.pathname === "/profile");
   await expect(page.getByRole("link", { name: "Users", exact: true })).toHaveCount(0);
   const session = await (await page.request.get("/api/auth/session")).json();
-  for (const path of ["/api/admin/oauth", `/api/admin/clients/${client.client_id}/oauth-policy`, `/api/admin/users/${user.id}/oauth-access`, "/api/admin/activity/refresh"]) {
+  for (const path of ["/api/admin/oauth", "/api/admin/oauth-resources", `/api/admin/clients/${client.client_id}/oauth-policy`, `/api/admin/users/${user.id}/oauth-access`, "/api/admin/activity/refresh"]) {
     expect((await request.get(path)).status()).toBe(401);
     expect((await page.request.get(path)).status()).toBe(403);
   }
   expect((await page.request.put(`/api/admin/users/${user.id}/oauth-access`, { headers: { "X-CSRF-Token": session.csrfToken }, data: {} })).status()).toBe(403);
-  for (const path of [`/clients/${client.client_id}`, `/users/${user.id}`, "/activity/records"]) {
+  for (const path of [`/clients/${client.client_id}`, `/users/${user.id}`, "/activity/records", "/resources"]) {
     await page.goto(path); await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
   }
   await page.goto("/profile"); await expect(page.getByRole("button", { name: "Configure resource access" })).toHaveCount(0);
@@ -53,6 +53,6 @@ test("admin OAuth editors persist policies, respect server flags and require CSR
       await page.getByRole("button", { name: "Save resource access" }).click(); expect((await savedAccess).status()).toBe(200);
       await page.reload(); await page.getByRole("button", { name: "Configure resource access" }).click();
       await expect(page.getByRole("group", { name: resource.audience, exact: true }).getByRole("checkbox", { name: resource.scopes[0], exact: true })).toBeChecked();
-    } else { await expect(page.getByText("No API resources configured.", { exact: true })).toBeVisible(); }
+    } else { await expect(page.getByText("No API resources yet.", { exact: true })).toBeVisible(); }
   } finally { await context.close(); }
 });

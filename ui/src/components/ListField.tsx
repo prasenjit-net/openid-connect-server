@@ -6,7 +6,7 @@ export default function ListField({ label, value, onChange, required = false, ty
  label: string; value: string; onChange: (value: string) => void; required?: boolean; type?: "text" | "url" | "email"; placeholder?: string;
 }) {
  const id = useId(); const rows = value.split("\n");
- const itemLabel = ({ "Redirect URIs": "redirect URI", "Request URIs": "request URI", "Contacts": "contact", "Default ACR values": "ACR value" } as Record<string, string>)[label] ?? "value";
+ const itemLabel = ({ "Redirect URIs": "redirect URI", "Request URIs": "request URI", "Contacts": "contact", "Scopes": "scope", "Default ACR values": "ACR value" } as Record<string, string>)[label] ?? "value";
  return <fieldset className="min-w-0 rounded-lg border border-line p-3">
   <legend className="px-1 text-sm font-medium">{label}</legend>
   <div className="flex flex-col gap-2">{rows.map((row, index) => <div key={index} className="flex min-w-0 items-center gap-2">

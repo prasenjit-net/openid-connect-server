@@ -1,5 +1,5 @@
 import type { SessionKind, SessionList, LogoutResult } from "./sessions";
-import type { OAuthSettings, OAuthPolicy, OAuthAccess } from "./oauth";
+import type { OAuthSettings, OAuthPolicy, OAuthAccess, ResourceDetail, ResourceInfo } from "./oauth";
 import type { InitialToken, InitialTokenList, RegistrationSettings } from "./registration";
 import type { PaletteId } from "./palettes";
 import type { AccessList, AccessPart, ActivityKind, ActivityList, ActivityOverview, ClientUse, RevocationPreview, SignInHistory } from "./activity";
@@ -130,6 +130,11 @@ export const api = {
  revokeAppAccess: (id: string, password: string) => request<LogoutResult>(`/api/user/clients/${encodeURIComponent(id)}/revoke-access`, {method: "POST", body: JSON.stringify({password, revokeOffline: true})}),
  prepareLogout: () => request<{continueTo: string}>("/api/auth/logout/prepare", {method: "POST", body: "{}"}),
  oauthSettings: () => request<OAuthSettings>("/api/admin/oauth"),
+ resources: (signal?: AbortSignal) => request<{ resources: ResourceInfo[] }>("/api/admin/oauth-resources", { signal }),
+ resource: (id: string, signal?: AbortSignal) => request<ResourceDetail>(`/api/admin/oauth-resources/${encodeURIComponent(id)}`, { signal }),
+ createResource: (input: { audience: string; scopes: string[] }) => request<ResourceDetail>("/api/admin/oauth-resources", { method: "POST", body: JSON.stringify(input) }),
+ updateResource: (id: string, change: { scopes?: string[]; enabled?: boolean }) => request<ResourceDetail>(`/api/admin/oauth-resources/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(change) }),
+ deleteResource: (id: string) => request<void>(`/api/admin/oauth-resources/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
  oauthPolicy: (id: string) => request<OAuthPolicy>(`/api/admin/clients/${encodeURIComponent(id)}/oauth-policy`),
  saveOAuthPolicy: (id: string, policy: OAuthPolicy) => request<OAuthPolicy>(`/api/admin/clients/${encodeURIComponent(id)}/oauth-policy`, { method: "PUT", body: JSON.stringify(policy) }),
  oauthAccess: (id: string) => request<OAuthAccess>(`/api/admin/users/${encodeURIComponent(id)}/oauth-access`),

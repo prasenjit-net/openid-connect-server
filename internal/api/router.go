@@ -70,6 +70,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, servi
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(auth.authenticated, auth.admin)
 		r.Get("/oauth", auth.oauthSettings)
+		r.Get("/oauth-resources", auth.resources)
+		r.Post("/oauth-resources", auth.createResource)
+		r.Get("/oauth-resources/{id}", auth.resource)
+		r.Put("/oauth-resources/{id}", auth.updateResource)
+		r.Delete("/oauth-resources/{id}", auth.deleteResource)
 		r.Get("/clients/{id}/oauth-policy", auth.oauthPolicy)
 		r.Put("/clients/{id}/oauth-policy", auth.oauthPolicy)
 		r.Get("/users/{id}/oauth-access", auth.oauthAccess)

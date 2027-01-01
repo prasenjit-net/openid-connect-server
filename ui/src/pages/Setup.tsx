@@ -74,7 +74,7 @@ export default function SetupPage({ status, onDone }: { status: SetupStatus; onD
         {!status.canSaveSettings && <p className="text-sm leading-relaxed text-ink-muted">OpenID Connect is {status.oidcEnabled ? "on" : "off"}. To change this or other settings, edit the server's configuration file or environment variables, then restart it.</p>}
       </>}
       {step === 2 && <>
-        <AuthTitle hint="These are saved to a new config.yaml. You can change them there later.">Choose what to turn on</AuthTitle>
+        <AuthTitle hint="These are saved to a new config.yaml, where you can change them later. The API is not: change it on the API resources page.">Choose what to turn on</AuthTitle>
         <div className="border-t border-line">
           {option("OpenID Connect", "Lets apps sign people in with this server.", oidc, setOidc, status.oidcEnabled)}
           {oidc && <>

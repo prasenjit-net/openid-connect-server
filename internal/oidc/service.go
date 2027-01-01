@@ -20,7 +20,6 @@ type Config struct {
 	LogoutAllowedCIDRs    []string
 	PasswordGrantEnabled  bool
 	RefreshTokensEnabled  bool
-	Resources             []identity.Resource
 	RefreshMaxTTL         time.Duration
 	RefreshInactivityTTL  time.Duration
 	RegistrationEnabled   bool

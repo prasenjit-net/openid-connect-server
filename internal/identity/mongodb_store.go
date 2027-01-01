@@ -30,6 +30,7 @@ type MongoStore struct {
 	appSessions              *mongo.Collection
 	clients                  *mongo.Collection
 	oauthAccess              *mongo.Collection
+	oauthResources           *mongo.Collection
 	refreshFamilies          *mongo.Collection
 	authzTransactions        *mongo.Collection
 	authorizationCodes       *mongo.Collection
@@ -71,6 +72,7 @@ func NewMongoStore(ctx context.Context, uri, database, dataDir string) (*MongoSt
 		appSessions:              db.Collection("app_sessions"),
 		clients:                  db.Collection("clients"),
 		oauthAccess:              db.Collection("oauth_access"),
+		oauthResources:           db.Collection("oauth_resources"),
 		refreshFamilies:          db.Collection("refresh_families"),
 		authzTransactions:        db.Collection("authz_transactions"),
 		authorizationCodes:       db.Collection("authorization_codes"),
@@ -124,6 +126,8 @@ func (s *MongoStore) ensureIndexes(ctx context.Context) error {
 		{s.appSessions, mongo.IndexModel{Keys: bson.D{{Key: "opSessionId", Value: 1}}}},
 		{s.appSessions, mongo.IndexModel{Keys: bson.D{{Key: "clientId", Value: 1}}}},
 		{s.appSessions, mongo.IndexModel{Keys: bson.D{{Key: "userId", Value: 1}}}},
+
+		{s.oauthResources, mongo.IndexModel{Keys: bson.D{{Key: "audience", Value: 1}}, Options: options.Index().SetUnique(true)}},
 
 		{s.oauthAccess, mongo.IndexModel{Keys: bson.D{{Key: "userId", Value: 1}}}},
 

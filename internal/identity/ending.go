@@ -10,7 +10,8 @@ type Ending struct {
 	By string `json:"by,omitempty" bson:"by,omitempty"`
 	// Reason is that of the session if the record ended with it. Otherwise it is
 	// "revoked" for the record alone, "access_revoked" with what else the app had,
-	// "client_revoked" by the app, or "reuse" of a refresh token or code.
+	// "client_revoked" by the app, "resource_changed" when an API resource lost a
+	// scope or was deleted, or "reuse" of a refresh token or code.
 	Reason string `json:"reason,omitempty" bson:"reason,omitempty"`
 }
 

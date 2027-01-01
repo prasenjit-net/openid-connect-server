@@ -330,7 +330,7 @@ func (s *Service) Activity(ctx context.Context, hash, kind string, opts Activity
 			return ValidationError("Invalid activity status.")
 		}
 		rows := []ActivityRecord{}
-		records, err := activityRecords(tx, s.now(), s.oauthResources)
+		records, err := activityRecords(tx, s.now(), s.Resources(tx))
 		if err != nil {
 			return err
 		}
@@ -406,7 +406,7 @@ func (s *Service) ActivityOverview(ctx context.Context, hash string) (ActivityOv
 		for _, kind := range activityKinds {
 			result.Counts[kind] = ActivityCounts{}
 		}
-		records, err := activityRecords(tx, result.GeneratedAt, s.oauthResources)
+		records, err := activityRecords(tx, result.GeneratedAt, s.Resources(tx))
 		if err != nil {
 			return err
 		}
@@ -460,7 +460,7 @@ func (s *Service) revokeActivity(ctx context.Context, tx Tx, hash, kind, id stri
 		return ErrNotFound
 	}
 	found := false
-	records, err := activityRecords(tx, now, s.oauthResources)
+	records, err := activityRecords(tx, now, s.Resources(tx))
 	if err != nil {
 		return err
 	}

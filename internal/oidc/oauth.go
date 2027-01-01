@@ -181,7 +181,7 @@ func (s *Service) IntrospectHandler(w http.ResponseWriter, r *http.Request) {
 		hash := hashToken(form.Get("token"))
 		t, e := tx.AccessToken(hash)
 		if e == nil {
-			active, e := identity.AccessTokenActive(tx, t, s.Now(), s.Config.Resources)
+			active, e := identity.AccessTokenActive(tx, t, s.Now(), s.Identity.Resources(tx))
 			if e != nil {
 				return e
 			}
@@ -262,7 +262,7 @@ func (s *Service) resourceGrant(tx identity.ReadTx, c identity.ClientRecord, gra
 	if aud == "" {
 		aud = p.DefaultResource
 	}
-	res, ok := identity.ResourceByAudience(s.Config.Resources, aud)
+	res, ok := identity.ResourceByAudience(s.Identity.Resources(tx), aud)
 	allowed, permitted := p.Resources[aud]
 	if !ok || !res.Enabled || !permitted {
 		return "", nil, oauthError("invalid_target", "Select a permitted resource.")

@@ -43,11 +43,15 @@ func (s *Service) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		active, err := identity.AccessTokenActive(tx, rec, s.Now(), s.Config.Resources)
+		if rec.Audience != "userinfo" {
+			return nil
+		}
+		// API resources play no part in tokens for UserInfo.
+		active, err := identity.AccessTokenActive(tx, rec, s.Now(), nil)
 		if err != nil {
 			return err
 		}
-		if !active || rec.Audience != "userinfo" || rec.UserID == "" || !slices.Contains(rec.Scopes, "openid") {
+		if !active || rec.UserID == "" || !slices.Contains(rec.Scopes, "openid") {
 			return nil
 		}
 		user, err := tx.User(rec.UserID)

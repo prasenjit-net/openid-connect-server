@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -64,10 +63,7 @@ func (f settingsFile) Save(cfg config.Config, options config.InitProjectOptions)
 	}
 	is := func(want *bool, got bool) bool { return want == nil || *want == got }
 	if loaded.OIDC.Enabled != options.EnablesOIDC() || !is(options.RegistrationEnabled, loaded.OIDC.RegistrationEnabled) ||
-		!is(options.RefreshTokensEnabled, loaded.OAuth.RefreshTokensEnabled) || !is(options.PasswordGrantEnabled, loaded.OAuth.PasswordGrantEnabled) ||
-		!slices.EqualFunc(loaded.OAuth.Resources, options.Resources, func(a, b identity.Resource) bool {
-			return a.Audience == b.Audience && slices.Equal(a.Scopes, b.Scopes)
-		}) {
+		!is(options.RefreshTokensEnabled, loaded.OAuth.RefreshTokensEnabled) || !is(options.PasswordGrantEnabled, loaded.OAuth.PasswordGrantEnabled) {
 		return cfg, nil, identity.ValidationError("An environment variable on the server overrides one of these settings. Change it there instead.")
 	}
 	cfg.OIDC, cfg.OAuth = loaded.OIDC, loaded.OAuth

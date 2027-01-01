@@ -72,6 +72,13 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 		return nil, err
 	}
 	auth.ConfigureOAuthResources(cfg.OAuth.Resources)
+	overridden, err := auth.OverriddenResources(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("read API resources: %w", err)
+	}
+	for _, audience := range overridden {
+		logger.Warn("an API resource is defined both in the configuration file and on the API resources page; the file is used", "audience", audience)
+	}
 	auth.ConfigureLogoutURLs(cfg.App.Env == "development" || cfg.App.Env == "test")
 	if cfg.Auth.SelfRegistration.Enabled && !cfg.SelfRegistrationAvailable() {
 		logger.Warn("self-registration is unavailable: configure email, or set auth.selfRegistration.allowUnverifiedEmail")
@@ -98,7 +105,6 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 			LogoutAllowedCIDRs:    cfg.OIDC.LogoutAllowedCIDRs,
 			PasswordGrantEnabled:  cfg.OAuth.PasswordGrantEnabled,
 			RefreshTokensEnabled:  cfg.OAuth.RefreshTokensEnabled,
-			Resources:             cfg.OAuth.Resources,
 			RefreshMaxTTL:         cfg.OIDC.RefreshMaxTTL,
 			RefreshInactivityTTL:  cfg.OIDC.RefreshInactivityTTL,
 			RegistrationEnabled:   cfg.OIDC.RegistrationEnabled,

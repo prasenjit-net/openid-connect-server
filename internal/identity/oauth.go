@@ -101,13 +101,14 @@ func (s *Service) GetOAuthPolicy(ctx context.Context, session, id string) (OAuth
 		if _, e := tx.Client(id); e != nil {
 			return e
 		}
-		out = tx.OAuthPolicy(id)
+		out = tx.OAuthPolicy(id).only(s.Resources(tx))
 		return nil
 	})
 	return out, err
 }
-func (s *Service) SetOAuthPolicy(ctx context.Context, session, id string, p OAuthPolicy, resources []Resource) error {
+func (s *Service) SetOAuthPolicy(ctx context.Context, session, id string, p OAuthPolicy) error {
 	return s.store.Write(ctx, func(tx Tx) error {
+		resources := s.Resources(tx)
 		actor, e := s.principal(tx, session, true)
 		if e != nil {
 			return e
@@ -169,13 +170,14 @@ func (s *Service) GetOAuthAccess(ctx context.Context, session, id string) (OAuth
 		if _, e := tx.User(id); e != nil {
 			return e
 		}
-		out = tx.OAuthAccess(id)
+		out = tx.OAuthAccess(id).only(s.Resources(tx))
 		return nil
 	})
 	return out, err
 }
-func (s *Service) SetOAuthAccess(ctx context.Context, session, id string, a OAuthAccess, resources []Resource) error {
+func (s *Service) SetOAuthAccess(ctx context.Context, session, id string, a OAuthAccess) error {
 	return s.store.Write(ctx, func(tx Tx) error {
+		resources := s.Resources(tx)
 		actor, e := s.principal(tx, session, true)
 		if e != nil {
 			return e
