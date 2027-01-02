@@ -18,6 +18,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -43,19 +44,83 @@ const (
 // established an active signing key.
 var ErrNoActiveKey = errors.New("no active signing key loaded")
 
+// Purpose is a use that exactly one signing key has at a time.
+type Purpose string
+
+const (
+	PurposeIDToken     Purpose = "id_token"
+	PurposeLogoutToken Purpose = "logout_token"
+)
+
+// Purposes lists all uses of signing keys.
+var Purposes = []Purpose{PurposeIDToken, PurposeLogoutToken}
+
+// reloadRetry is how long a failed reload of changed keys is left alone.
+const reloadRetry = 10 * time.Second
+
 // KeyRecord describes one RSA signing key's public identity and lifecycle.
 // It never carries private material.
 type KeyRecord struct {
+	Label     string    `json:"label,omitempty"`
 	KID       string    `json:"kid"`
 	CreatedAt time.Time `json:"createdAt"`
 	NotBefore time.Time `json:"notBefore"`
 	NotAfter  time.Time `json:"notAfter"`
-	Retired   bool      `json:"retired"`
+	// Retired means that the key has signed, and no longer does.
+	Retired bool `json:"retired"`
+	// RetiredAt is absent for keys retired by earlier releases.
+	RetiredAt *time.Time `json:"retiredAt,omitempty"`
 }
 
 type keyManifest struct {
-	Active string      `json:"active"`
-	Keys   []KeyRecord `json:"keys"`
+	// Active signs ID tokens.
+	Active string `json:"active"`
+	// LogoutToken signs logout tokens. When empty, Active does.
+	LogoutToken string      `json:"logoutToken,omitempty"`
+	Keys        []KeyRecord `json:"keys"`
+}
+
+func (m *keyManifest) keyFor(p Purpose) string {
+	if p == PurposeLogoutToken && m.LogoutToken != "" {
+		return m.LogoutToken
+	}
+	return m.Active
+}
+
+func (m *keyManifest) purposes(kid string) []Purpose {
+	out := []Purpose{}
+	for _, p := range Purposes {
+		if m.keyFor(p) == kid {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// assign gives a key the purposes. Other purposes stay with the keys they have.
+func (m *keyManifest) assign(kid string, purposes []Purpose, now time.Time) {
+	before := map[string]bool{}
+	next := map[Purpose]string{}
+	for _, p := range Purposes {
+		next[p] = m.keyFor(p)
+		before[next[p]] = true
+		if slices.Contains(purposes, p) {
+			next[p] = kid
+		}
+	}
+	m.Active, m.LogoutToken = next[PurposeIDToken], next[PurposeLogoutToken]
+	if m.LogoutToken == m.Active {
+		m.LogoutToken = ""
+	}
+	for i := range m.Keys {
+		k := &m.Keys[i]
+		if len(m.purposes(k.KID)) > 0 {
+			k.Retired, k.RetiredAt = false, nil
+		} else if before[k.KID] {
+			at := now.UTC()
+			k.Retired, k.RetiredAt = true, &at
+		}
+	}
 }
 
 // signingKey holds one key pair's in-memory material.
@@ -80,9 +145,19 @@ type Loaded struct {
 type KeyStore struct {
 	dir string
 
+	// OnReloadError is told when keys that changed on disk cannot be loaded.
+	// The server then keeps using the ones it has. Set it before use.
+	OnReloadError func(error)
+
 	mu      sync.RWMutex
-	active  *signingKey
+	active  *signingKey // signs ID tokens
+	logout  *signingKey // signs logout tokens
 	retired []*signingKey
+	loaded  os.FileInfo // the manifest that these came from
+
+	reloading sync.Mutex
+	failed    os.FileInfo // the manifest that could not be loaded
+	retryAt   time.Time
 }
 
 // NewFileKeyStore prepares (but does not populate) a key store rooted at
@@ -189,7 +264,7 @@ func EnsureSigningKey(ctx context.Context, service *identity.Service, dataDir st
 		return KeyRecord{}, fmt.Errorf("provision signing key: %w", err)
 	}
 	if !slices.ContainsFunc(existing, func(r KeyRecord) bool { return r.KID == record.KID }) {
-		if err := service.AuditSigningKey(ctx, actor, identity.AuditKeyCreate, record.KID); err != nil {
+		if err := service.AuditSigningKey(ctx, actor, identity.AuditKeyCreate, record.KID, "", ""); err != nil {
 			return KeyRecord{}, fmt.Errorf("the signing key was created, but not recorded in the audit log: %w", err)
 		}
 	}
@@ -217,9 +292,22 @@ func (k *KeyStore) Load(ctx context.Context) (Loaded, error) {
 		if !time.Now().Before(active.record.NotAfter) {
 			return fmt.Errorf("active signing key %q expired at %s; rotate it", m.Active, active.record.NotAfter)
 		}
+		logout := active
+		if kid := m.keyFor(PurposeLogoutToken); kid != m.Active {
+			if logout, err = k.loadKey(kid, m); err != nil {
+				return fmt.Errorf("signing key %q for logout tokens is invalid: %w", kid, err)
+			}
+			if !time.Now().Before(logout.record.NotAfter) {
+				return fmt.Errorf("signing key %q for logout tokens expired at %s; rotate it", kid, logout.record.NotAfter)
+			}
+		}
+		info, err := os.Stat(k.manifestPath())
+		if err != nil {
+			return err
+		}
 		var retired []*signingKey
 		for _, r := range m.Keys {
-			if r.KID == m.Active {
+			if r.KID == active.record.KID || r.KID == logout.record.KID {
 				continue
 			}
 			rk, err := k.loadKey(r.KID, m)
@@ -230,7 +318,9 @@ func (k *KeyStore) Load(ctx context.Context) (Loaded, error) {
 		}
 		k.mu.Lock()
 		k.active = active
+		k.logout = logout
 		k.retired = retired
+		k.loaded = info
 		k.mu.Unlock()
 		result = Loaded{ActiveKID: active.record.KID, NotAfter: active.record.NotAfter}
 		return nil
@@ -238,60 +328,236 @@ func (k *KeyStore) Load(ctx context.Context) (Loaded, error) {
 	return result, err
 }
 
-// Rotate always generates and activates a new signing key, retiring (never
-// deleting) the previous one so unexpired artifacts remain verifiable.
-func (k *KeyStore) Rotate(ctx context.Context) (KeyRecord, error) {
-	var result KeyRecord
+// refresh loads the keys again if another process, such as another server or
+// the command line, has changed them since.
+func (k *KeyStore) refresh() {
+	k.mu.RLock()
+	loaded := k.loaded
+	k.mu.RUnlock()
+	if loaded == nil {
+		return // not loaded yet
+	}
+	info, err := os.Stat(k.manifestPath())
+	if err != nil || sameFile(info, loaded) {
+		return
+	}
+	k.reloading.Lock()
+	defer k.reloading.Unlock()
+	k.mu.RLock()
+	loaded = k.loaded
+	k.mu.RUnlock()
+	if sameFile(info, loaded) || (sameFile(info, k.failed) && time.Now().Before(k.retryAt)) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := k.Load(ctx); err != nil {
+		k.failed, k.retryAt = info, time.Now().Add(reloadRetry)
+		if k.OnReloadError != nil {
+			k.OnReloadError(err)
+		}
+	}
+}
+
+// sameFile relies on writeManifest replacing the file rather than editing it.
+func sameFile(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.ModTime().Equal(b.ModTime())
+}
+
+// change edits the manifest while no other process does, then loads the result.
+func (k *KeyStore) change(ctx context.Context, fn func(*keyManifest) error) error {
 	err := k.withLock(ctx, func() error {
 		m, err := k.readManifest()
 		if err != nil {
 			return err
 		}
-		key, err := generateSigningKey(time.Now())
+		if err := fn(&m); err != nil {
+			return err
+		}
+		return k.writeManifest(m)
+	})
+	if err != nil {
+		return err
+	}
+	_, err = k.Load(ctx)
+	return err
+}
+
+// Create generates a key. It is published right away, and signs only for the
+// given purposes. Without any, apps can learn about it before it is used.
+func (k *KeyStore) Create(ctx context.Context, label string, purposes ...Purpose) (KeyRecord, error) {
+	return k.create(ctx, label, identity.MaxKeys, func(*keyManifest) ([]Purpose, error) { return purposes, nil })
+}
+
+// Rotate generates a key that takes over everything that signing keys do. The
+// previous ones are retired, never deleted, so what they signed stays
+// verifiable. It ignores the limit on keys: a server whose key has expired does
+// not start, so this must always work.
+func (k *KeyStore) Rotate(ctx context.Context) (KeyRecord, error) {
+	return k.create(ctx, "", math.MaxInt, func(*keyManifest) ([]Purpose, error) { return Purposes, nil })
+}
+
+// Replace generates a key that takes over the purposes of the key kid.
+func (k *KeyStore) Replace(ctx context.Context, kid, label string) (KeyRecord, []Purpose, error) {
+	var taken []Purpose
+	record, err := k.create(ctx, label, identity.MaxKeys, func(m *keyManifest) ([]Purpose, error) {
+		if recordForKID(*m, kid).KID == "" {
+			return nil, identity.ErrKeyNotFound
+		}
+		if taken = m.purposes(kid); len(taken) == 0 {
+			return nil, identity.ValidationError("Only a key that is in use can be rotated.")
+		}
+		return taken, nil
+	})
+	return record, taken, err
+}
+
+func (k *KeyStore) create(ctx context.Context, label string, limit int, purposes func(*keyManifest) ([]Purpose, error)) (KeyRecord, error) {
+	now := time.Now()
+	key, err := generateSigningKey(now) // slow, so before taking the lock
+	if err != nil {
+		return KeyRecord{}, err
+	}
+	key.record.Label = label
+	err = k.change(ctx, func(m *keyManifest) error {
+		if len(m.Keys) >= limit {
+			return identity.ValidationError(fmt.Sprintf("There can be at most %d keys of each type. Delete one that is not in use.", identity.MaxKeys))
+		}
+		uses, err := purposes(m)
 		if err != nil {
 			return err
+		}
+		if m.Active == "" {
+			uses = Purposes
 		}
 		if err := k.stageAndCommitKey(key); err != nil {
 			return err
 		}
-		for i, r := range m.Keys {
-			if r.KID == m.Active {
-				m.Keys[i].Retired = true
-			}
-		}
-		m.Active = key.record.KID
 		m.Keys = append(m.Keys, key.record)
-		if err := k.writeManifest(m); err != nil {
-			return err
+		m.assign(key.record.KID, uses, now)
+		return nil
+	})
+	return key.record, err
+}
+
+// Assign gives an existing key the purposes, taking them from other keys.
+func (k *KeyStore) Assign(ctx context.Context, kid string, purposes ...Purpose) (KeyRecord, error) {
+	var record KeyRecord
+	err := k.change(ctx, func(m *keyManifest) error {
+		if record = recordForKID(*m, kid); record.KID == "" {
+			return identity.ErrKeyNotFound
 		}
-		result = key.record
+		if !time.Now().Before(record.NotAfter) {
+			return identity.ValidationError("This key has expired. Create a new one.")
+		}
+		m.assign(kid, purposes, time.Now())
+		return nil
+	})
+	return record, err
+}
+
+// Delete removes a key that signs nothing any more, and stops publishing it.
+// What it signed can then no longer be verified.
+func (k *KeyStore) Delete(ctx context.Context, kid string) (KeyRecord, error) {
+	var record KeyRecord
+	err := k.change(ctx, func(m *keyManifest) error {
+		if record = recordForKID(*m, kid); record.KID == "" {
+			return identity.ErrKeyNotFound
+		}
+		if len(m.purposes(kid)) > 0 {
+			return identity.ErrKeyInUse
+		}
+		m.Keys = slices.DeleteFunc(m.Keys, func(r KeyRecord) bool { return r.KID == kid })
 		return nil
 	})
 	if err != nil {
-		return KeyRecord{}, err
+		return record, err
 	}
-	if _, err := k.Load(ctx); err != nil {
-		return KeyRecord{}, err
+	// Last, because the server does not start if a listed key has no files.
+	if err := os.RemoveAll(k.keyDir(kid)); err != nil {
+		return record, fmt.Errorf("the key is no longer used, but its files remain: %w", err)
 	}
-	return result, nil
+	return record, nil
+}
+
+// KeyInfo describes a signing key for administrators, without its private part.
+type KeyInfo struct {
+	KeyRecord
+	Purposes    []Purpose       `json:"purposes"`
+	Algorithm   string          `json:"algorithm"`
+	Bits        int             `json:"bits"`
+	JWK         jose.JSONWebKey `json:"jwk"`
+	PublicKey   string          `json:"publicKey"`
+	Certificate string          `json:"certificate"`
+}
+
+// List returns all keys, newest first.
+func (k *KeyStore) List() ([]KeyInfo, error) {
+	k.refresh()
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	out := []KeyInfo{}
+	for _, key := range k.all() {
+		der, err := x509.MarshalPKIXPublicKey(&key.private.PublicKey)
+		if err != nil {
+			return nil, err
+		}
+		info := KeyInfo{
+			KeyRecord: key.record, Purposes: []Purpose{}, Algorithm: key.public.Algorithm, Bits: key.private.N.BitLen(), JWK: key.public,
+			PublicKey:   string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
+			Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: key.cert.Raw})),
+		}
+		if key == k.active {
+			info.Purposes = append(info.Purposes, PurposeIDToken)
+		}
+		if key == k.logout {
+			info.Purposes = append(info.Purposes, PurposeLogoutToken)
+		}
+		out = append(out, info)
+	}
+	slices.SortStableFunc(out, func(a, b KeyInfo) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return out, nil
+}
+
+// all returns the loaded keys, those in use first. The caller holds mu.
+func (k *KeyStore) all() []*signingKey {
+	var out []*signingKey
+	if k.active != nil {
+		out = append(out, k.active)
+	}
+	if k.logout != nil && k.logout != k.active {
+		out = append(out, k.logout)
+	}
+	return append(out, k.retired...)
 }
 
 // Status reports the manifest's recorded keys without requiring a prior
 // Load, for the `keys status` CLI command. It never returns private
 // material.
 func (k *KeyStore) Status(ctx context.Context) (active string, keys []KeyRecord, err error) {
+	active, _, keys, err = k.StatusByPurpose(ctx)
+	return active, keys, err
+}
+
+// StatusByPurpose is Status with the purposes of each key that has any.
+func (k *KeyStore) StatusByPurpose(ctx context.Context) (active string, purposes map[string][]Purpose, keys []KeyRecord, err error) {
 	err = k.withLock(ctx, func() error {
 		m, e := k.readManifest()
 		if e != nil {
 			return e
 		}
-		active, keys = m.Active, m.Keys
+		active, keys, purposes = m.Active, m.Keys, map[string][]Purpose{}
+		for _, r := range m.Keys {
+			purposes[r.KID] = m.purposes(r.KID)
+		}
 		return nil
 	})
-	return active, keys, err
+	return active, purposes, keys, err
 }
 
+// ActiveKID is the key that signs ID tokens.
 func (k *KeyStore) ActiveKID() string {
+	k.refresh()
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	if k.active == nil {
@@ -300,28 +566,31 @@ func (k *KeyStore) ActiveKID() string {
 	return k.active.record.KID
 }
 
-// ActiveExpiry is when the key in use stops being able to sign. It is zero
-// before Load.
+// ActiveExpiry is when the first of the keys in use stops being able to sign.
+// It is zero before Load.
 func (k *KeyStore) ActiveExpiry() time.Time {
+	k.refresh()
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	if k.active == nil {
 		return time.Time{}
 	}
-	return k.active.cert.NotAfter
+	expiry := k.active.cert.NotAfter
+	if k.logout != nil && k.logout.cert.NotAfter.Before(expiry) {
+		expiry = k.logout.cert.NotAfter
+	}
+	return expiry
 }
 
 // PublicJWKS returns the provider's public signing keys only; private
 // material is never included, per OIDC_IMPLEMENTATION_PLAN.md section 5.
 func (k *KeyStore) PublicJWKS() jose.JSONWebKeySet {
+	k.refresh()
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	set := jose.JSONWebKeySet{}
-	if k.active != nil {
-		set.Keys = append(set.Keys, k.active.public)
-	}
-	for _, r := range k.retired {
-		set.Keys = append(set.Keys, r.public)
+	for _, key := range k.all() {
+		set.Keys = append(set.Keys, key.public)
 	}
 	return set
 }
@@ -334,10 +603,23 @@ func (k *KeyStore) Sign(claims ...interface{}) (string, error) {
 func (k *KeyStore) signAt(now time.Time, claims ...interface{}) (string, error) {
 	return k.signTypedAt(now, "JWT", claims...)
 }
+
+// signLogoutTokenAt uses the key for logout tokens.
+func (k *KeyStore) signLogoutTokenAt(now time.Time, claims ...interface{}) (string, error) {
+	k.refresh()
+	k.mu.RLock()
+	key := k.logout
+	k.mu.RUnlock()
+	return signWith(key, now, "logout+jwt", claims...)
+}
 func (k *KeyStore) signTypedAt(now time.Time, typ jose.ContentType, claims ...interface{}) (string, error) {
+	k.refresh()
 	k.mu.RLock()
 	active := k.active
 	k.mu.RUnlock()
+	return signWith(active, now, typ, claims...)
+}
+func signWith(active *signingKey, now time.Time, typ jose.ContentType, claims ...interface{}) (string, error) {
 	if active == nil {
 		return "", ErrNoActiveKey
 	}

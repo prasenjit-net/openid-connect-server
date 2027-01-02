@@ -14,9 +14,13 @@ import (
 
 const currentVersion = 5
 
-type FileStore struct{ path string }
+type FileStore struct {
+	path    string
+	secrets *SecretKeys
+}
 type fileState struct {
 	auditLog             auditFile
+	secretKeyIDs         map[string]string                  // by client, as loaded
 	AuditOutbox          []AuditEntry                       `json:"auditOutbox,omitempty"`
 	PendingRegistrations map[string]PendingRegistration     `json:"pendingRegistrations,omitempty"`
 	PasswordResets       map[string]PasswordReset           `json:"passwordResets,omitempty"`
@@ -56,9 +60,10 @@ func NewFileStore(dir string) (*FileStore, error) {
 	if err = os.Chmod(abs, 0700); err != nil {
 		return nil, err
 	}
-	return &FileStore{path: filepath.Join(abs, "identity.json")}, nil
+	return &FileStore{path: filepath.Join(abs, "identity.json"), secrets: &SecretKeys{abs}}, nil
 }
 
+func (s *FileStore) secretKeys() *SecretKeys { return s.secrets }
 func (s *FileStore) Read(ctx context.Context, fn func(ReadTx) error) error {
 	return s.withState(ctx, false, func(tx *fileState) error { return fn(tx) })
 }
@@ -140,7 +145,7 @@ func (s *FileStore) withState(ctx context.Context, write bool, fn func(*fileStat
 			state.AccessTokens[key] = token
 		}
 	}
-	if err = s.transformClientSecrets(&state, false); err != nil {
+	if err = s.transformClientSecrets(ctx, &state, false); err != nil {
 		return err
 	}
 	for hash, session := range state.Sessions {
@@ -163,7 +168,7 @@ func (s *FileStore) withState(ctx context.Context, write bool, fn func(*fileStat
 	if !write {
 		return nil
 	}
-	if err = s.transformClientSecrets(&state, true); err != nil {
+	if err = s.transformClientSecrets(ctx, &state, true); err != nil {
 		return err
 	}
 	content, err = json.MarshalIndent(state, "", "  ")
@@ -566,3 +571,24 @@ func (s *fileState) SaveRegistrationToken(v RegistrationAccessToken) {
 	s.RegistrationTokenMap[v.ClientID] = v
 }
 func (s *fileState) DeleteRegistrationToken(id string) { delete(s.RegistrationTokenMap, id) }
+
+func (s *fileState) ClientSecretKeys() map[string]int {
+	out := map[string]int{}
+	for id, c := range s.ClientsMap {
+		if c.Secret != "" {
+			out[s.secretKeyIDs[id]]++
+		}
+	}
+	return out
+}
+
+// ReencryptClientSecrets only counts: every write encrypts all secrets again.
+func (s *fileState) ReencryptClientSecrets(active string) int {
+	count := 0
+	for id, c := range s.ClientsMap {
+		if c.Secret != "" && s.secretKeyIDs[id] != active {
+			count++
+		}
+	}
+	return count
+}

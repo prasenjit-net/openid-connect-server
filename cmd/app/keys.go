@@ -15,7 +15,7 @@ import (
 
 var keysCmd = &cobra.Command{Use: "keys", Short: "Manage OpenID Connect provider signing keys"}
 var keysStatusCmd = &cobra.Command{Use: "status", Short: "Report the active and retired signing keys", Args: cobra.NoArgs, RunE: runKeysStatus}
-var keysRotateCmd = &cobra.Command{Use: "rotate", Short: "Generate and activate a new signing key, retiring the previous one", Args: cobra.NoArgs, RunE: runKeysRotate}
+var keysRotateCmd = &cobra.Command{Use: "rotate", Short: "Generate a signing key that takes over from all others", Args: cobra.NoArgs, RunE: runKeysRotate}
 
 func init() {
 	keysCmd.AddCommand(keysStatusCmd)
@@ -40,7 +40,7 @@ func runKeysStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	active, records, err := keys.Status(cmd.Context())
+	active, purposes, records, err := keys.StatusByPurpose(cmd.Context())
 	if err != nil {
 		return err
 	}
@@ -49,9 +49,14 @@ func runKeysStatus(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	for _, r := range records {
-		state := "retired"
-		if r.KID == active {
+		state := "not in use"
+		if r.Retired {
+			state = "retired"
+		}
+		if uses := purposes[r.KID]; len(uses) == len(oidc.Purposes) {
 			state = "active"
+		} else if len(uses) > 0 {
+			state = "active for " + string(uses[0])
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\texpires %s\n", r.KID, state, r.NotAfter.Format(time.RFC3339))
 	}
@@ -80,9 +85,9 @@ func runKeysRotate(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := service.AuditSigningKey(cmd.Context(), identity.AuditCommandLine(), identity.AuditKeyRotate, record.KID); err != nil {
+	if err := service.AuditSigningKey(cmd.Context(), identity.AuditCommandLine(), identity.AuditKeyRotate, record.KID, "", ""); err != nil {
 		return fmt.Errorf("the signing key was rotated to %s, but not recorded in the audit log: %w", record.KID, err)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Rotated to signing key %s (expires %s). The previous key remains published in /jwks until manually removed.\n", record.KID, record.NotAfter.Format(time.RFC3339))
+	fmt.Fprintf(cmd.OutOrStdout(), "Rotated to signing key %s (expires %s). Running servers switch to it by themselves. The previous keys stay published in /jwks until you delete them on the Keys page.\n", record.KID, record.NotAfter.Format(time.RFC3339))
 	return nil
 }

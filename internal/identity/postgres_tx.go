@@ -18,7 +18,7 @@ import (
 // postgres_store.go's runOnce).
 type postgresTx struct {
 	postgresOperations
-	secrets *FileStore
+	secrets secretBox
 	now     func() time.Time
 	err     error
 }
@@ -1021,7 +1021,7 @@ const clientColumns = `id, origin, initial_token_id, metadata, secret, issued_at
 // break every one of those revision-pin comparisons whenever a client was
 // saved with sub-microsecond timing (time.Now() usually doesn't have that
 // precision, so this can pass unnoticed until it doesn't).
-func scanClient(row pgx.Row) (ClientRecord, error) {
+func (p *postgresTx) scanClient(row pgx.Row) (ClientRecord, error) {
 	var c ClientRecord
 	var metadata []byte
 	var updatedAtNS int64
@@ -1037,12 +1037,53 @@ func scanClient(row pgx.Row) (ClientRecord, error) {
 			return ClientRecord{}, err
 		}
 	}
-	return c, nil
+	var err error
+	c.Secret, _, err = p.secrets.open(c.ID, c.Secret)
+	return c, err
+}
+
+// storedSecrets returns the secrets as they are in the table, by client.
+func (p *postgresTx) storedSecrets() map[string]string {
+	out := map[string]string{}
+	rows, err := p.query(`SELECT id, secret FROM clients WHERE secret <> ''`)
+	if err != nil {
+		p.fail(err)
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, secret string
+		if err := rows.Scan(&id, &secret); err != nil {
+			p.fail(err)
+			return out
+		}
+		out[id] = secret
+	}
+	p.fail(rows.Err())
+	return out
+}
+
+func (p *postgresTx) ClientSecretKeys() map[string]int { return countSecretKeys(p.storedSecrets()) }
+
+func (p *postgresTx) ReencryptClientSecrets(string) int {
+	count := 0
+	for id, stored := range p.storedSecrets() {
+		sealed, changed, err := p.secrets.reseal(id, stored)
+		if err == nil && changed {
+			count++
+			_, err = p.exec(`UPDATE clients SET secret = $3 WHERE id = $1 AND secret = $2`, id, stored, sealed)
+		}
+		if err != nil {
+			p.fail(err)
+			return 0
+		}
+	}
+	return count
 }
 
 func (p *postgresTx) Client(id string) (ClientRecord, error) {
 	row := p.queryRow(`SELECT `+clientColumns+` FROM clients WHERE id = $1`, id)
-	return scanClient(row)
+	return p.scanClient(row)
 }
 
 func (p *postgresTx) Clients() []ClientRecord {
@@ -1054,7 +1095,7 @@ func (p *postgresTx) Clients() []ClientRecord {
 	defer rows.Close()
 	var out []ClientRecord
 	for rows.Next() {
-		c, err := scanClient(rows)
+		c, err := p.scanClient(rows)
 		if err != nil {
 			p.fail(err)
 			return nil
@@ -1090,12 +1131,17 @@ func (p *postgresTx) SaveClient(c ClientRecord) {
 		p.fail(err)
 		return
 	}
+	secret, err := p.secrets.seal(c.ID, c.Secret)
+	if err != nil {
+		p.fail(err)
+		return
+	}
 	_, err = p.exec(`
 		INSERT INTO clients (id, origin, initial_token_id, metadata, secret, issued_at, updated_at, updated_at_ns)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 		ON CONFLICT (id) DO UPDATE SET
 			origin=$2, initial_token_id=$3, metadata=$4, secret=$5, issued_at=$6, updated_at=$7, updated_at_ns=$8`,
-		c.ID, c.Origin, c.InitialTokenID, metadata, c.Secret, c.IssuedAt, c.UpdatedAt, c.UpdatedAt.UnixNano(),
+		c.ID, c.Origin, c.InitialTokenID, metadata, secret, c.IssuedAt, c.UpdatedAt, c.UpdatedAt.UnixNano(),
 	)
 	if err != nil {
 		p.fail(err)

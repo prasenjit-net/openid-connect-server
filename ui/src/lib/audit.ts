@@ -34,6 +34,12 @@ export const auditActionLabels: Record<string, string> = {
   "resource.delete": "API resource deleted",
   "signing_key.create": "Signing key created",
   "signing_key.rotate": "Signing key rotated",
+  "signing_key.assign": "Signing key assigned",
+  "signing_key.delete": "Signing key deleted",
+  "encryption_key.create": "Encryption key created",
+  "encryption_key.rotate": "Encryption key rotated",
+  "encryption_key.assign": "Encryption key assigned",
+  "encryption_key.delete": "Encryption key deleted",
 };
 export interface AuditParty { kind: string; id?: string; name?: string; }
 export interface AuditEntry {

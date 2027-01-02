@@ -99,6 +99,9 @@ type ReadTx interface {
 	ListConsents() []Consent
 	Client(id string) (ClientRecord, error)
 	Clients() []ClientRecord
+	// ClientSecretKeys counts the stored client secrets by the ID of the key
+	// that encrypts them. The ID is empty for those that are not encrypted.
+	ClientSecretKeys() map[string]int
 	User(id string) (User, error)
 	UserByEmail(email string) (User, error)
 	Users() []User
@@ -129,6 +132,10 @@ type ReadTx interface {
 // DeleteClient must also delete its registration access token. Registration-token
 // replacement is independent of SaveClient and must not invalidate user grants.
 type Tx interface {
+	// ReencryptClientSecrets encrypts all client secrets with the key in use,
+	// whose ID is active, and returns how many used another one or none. The
+	// secrets stay the same, so grants are kept.
+	ReencryptClientSecrets(active string) int
 	SaveAppSession(AppSession)
 	SaveLogoutOperation(LogoutOperation)
 	SaveLogoutDelivery(LogoutDelivery)

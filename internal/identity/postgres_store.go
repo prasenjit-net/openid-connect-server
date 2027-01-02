@@ -30,7 +30,7 @@ type PostgresStoreConfig struct {
 
 type PostgresStore struct {
 	pool             *pgxpool.Pool
-	secrets          *FileStore
+	secrets          *SecretKeys
 	statementTimeout time.Duration
 }
 
@@ -77,7 +77,7 @@ func NewPostgresStore(ctx context.Context, cfg PostgresStoreConfig) (*PostgresSt
 		return nil, fmt.Errorf("migrate PostgreSQL %s: %w", redactDSN(dsn), err)
 	}
 
-	secrets, err := databaseSecretStore(cfg.DataDir, "postgres")
+	secrets, err := databaseSecretKeys(cfg.DataDir)
 	if err != nil {
 		pool.Close()
 		return nil, err
@@ -177,7 +177,7 @@ func (s *PostgresStore) runOnce(ctx context.Context, mode pgx.TxAccessMode, fn f
 		return err
 	}
 
-	ptx := &postgresTx{postgresOperations: bindPostgresOperations(ctx, tx), secrets: s.secrets, now: time.Now}
+	ptx := &postgresTx{postgresOperations: bindPostgresOperations(ctx, tx), secrets: secretBox{ctx: ctx, keys: s.secrets}, now: time.Now}
 	if err := fn(ptx); err != nil {
 		return err
 	}
@@ -186,3 +186,4 @@ func (s *PostgresStore) runOnce(ctx context.Context, mode pgx.TxAccessMode, fn f
 	}
 	return tx.Commit(ctx)
 }
+func (s *PostgresStore) secretKeys() *SecretKeys { return s.secrets }

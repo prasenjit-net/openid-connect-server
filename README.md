@@ -247,7 +247,7 @@ Pages load on demand: `ui/src/router.tsx` imports each one when it is first open
 
 The fonts, Schibsted Grotesk and Spline Sans Mono, are served from `ui/public/fonts`, so pages load nothing from other sites. Both use the SIL Open Font License; the license files are next to them.
 
-Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
+Routes: `/login`, `/` (admin dashboard; other users are redirected to `/profile`), `/users`, `/users/new`, `/users/$userId` (admin only), `/profile`, `/metadata` (admin only; the published OpenID Connect and OAuth metadata and signing keys, with copy buttons), `/keys` (admin only; see [Keys](#keys)), `/settings` (admin only), and a catch-all 404 page. Application pages require login. `/dashboard` redirects to `/` for existing bookmarks. Direct navigation and refresh preserve the requested page.
 
 Set `ui.theme` to `petrol`, `cobalt`, `oxblood`, or `graphite` to choose the colours of every page, including the ones the server renders itself. An administrator can pick other colours on the Settings page; that choice is saved in the browser and changes nothing for anyone else. The sign-out and sign-in error pages always use `ui.theme`. The colours are in `ui/public/palettes.css`; `favicon.ico` and the Apple touch icon stay petrol. The colours other than petrol need a browser from mid-2024 or later.
 
@@ -430,9 +430,9 @@ The server keeps a record of security events in all three storage backends. Admi
 | Clients | Created, changed, or deleted; secret rotated; permissions changed; registration tokens issued or revoked |
 | API resources | Created, deleted, enabled, or disabled; scopes changed. Each client and user that loses permissions because of this has an entry of its own |
 | Access | What people answered when an app asked for access, with the scopes; tokens, consents, and authorizations revoked, and tokens the server ended because a code or refresh token was used twice (`token.reuse`) |
-| Signing keys | Created by `init` or rotated by `keys rotate` |
+| Keys | Signing and encryption keys created, rotated, assigned, or deleted, on the Keys page or by `init` and `keys rotate` |
 
-Each entry holds the time, action, result, actor, target, a short detail, the client IP address, the ID of a browser session, and the request ID, which also appears in the server's request log. The session is the one that the event is about, such as the one that was ended, or else the one in which it happened. An entry is saved in the same transaction as its change, so neither exists without the other. Signing keys are the exception: they are files, so their entry is saved just after the change.
+Each entry holds the time, action, result, actor, target, a short detail, the client IP address, the ID of a browser session, and the request ID, which also appears in the server's request log. The session is the one that the event is about, such as the one that was ended, or else the one in which it happened. An entry is saved in the same transaction as its change, so neither exists without the other. Keys are the exception: they are files, so their entry is saved just after the change.
 
 The search finds entries that have every word in their actor, target, detail, IP address, request ID or session ID. An entry with a session leads to it on the [Sessions](#session-pages-and-scope) page, where it stays for 30 days after it ended. The details of a session, and of someone's access to an app, lead back to their entries here.
 
@@ -482,14 +482,13 @@ Metrics are served at `/metrics` on this address only, never on the main server'
 | `oidc_logout_queue_size` | | Back-channel logout notifications waiting to be delivered |
 | `oidc_storage_operation_duration_seconds` | `operation` | Time taken by `read` and `write` transactions, including lock waits, retries, and background work (histogram) |
 | `oidc_storage_errors_total` | `operation` | Transactions that failed because of the storage, not because a request was refused |
-| `oidc_signing_key_expiry_days` | | Days until the signing key in use expires; only with OIDC enabled |
+| `oidc_signing_key_expiry_days` | | Days until the first of the signing keys in use expires; only with OIDC enabled |
 
 The standard `go_*` and `process_*` metrics are included too.
 
 - **Privacy:** labels never contain user IDs, email addresses, client IDs, or tokens. `route` is a pattern such as `/api/admin/users/{id}`, not the requested path. It ends in `*` when a request is refused before the full route is matched, and is `/*` for the web app.
 - **Rate limits:** a sign-in refused by a rate limit counts as rate limited, not as a failed sign-in, because its password is never checked.
 - **Several replicas:** each one reports the whole shared logout queue, so use `max`, not `sum`, for `oidc_logout_queue_size`.
-- **Key rotation:** a running server keeps using its key until it restarts, and so does the expiry metric. Restart it after `keys rotate`.
 
 Example alerting rules. Adjust the thresholds to your normal traffic:
 
@@ -515,7 +514,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: The signing key expires in {{ $value | printf "%.0f" }} days; run "keys rotate" and restart
+          summary: The signing key expires in {{ $value | printf "%.0f" }} days; rotate it on the Keys page
       - alert: ServerErrors
         expr: sum(rate(oidc_http_requests_total{status=~"5.."}[5m])) / sum(rate(oidc_http_requests_total[5m])) > 0.05
         for: 5m
@@ -574,7 +573,9 @@ Configure the URI through `APP_STORAGE_MONGODB_URI` rather than committing crede
 
 ### Common to both database backends
 
-Client secrets are encrypted the same way regardless of backend: AES-256-GCM with the client ID as authenticated data, using a key stored locally at `<dataDir>/.secret-protector/client-secrets.key` (mode 0600). This key is per-instance — deployments running multiple replicas against a shared database must currently point every replica at the same `dataDir` (e.g. a shared volume) for client secrets to decrypt consistently; a shared/externalized key-management design is tracked as follow-up work, not yet implemented.
+Client secrets are encrypted the same way regardless of backend: AES-256-GCM with the client ID as authenticated data. The keys are in `<dataDir>/.secret-protector/`, never in the database; see [Keys](#keys). Replicas that share a database must share the same `dataDir` (e.g. a shared volume), or they cannot decrypt each other's client secrets. Back this directory up: without the key, the client secrets in the database are lost.
+
+**Upgrading:** releases before the Keys page stored client secrets in PostgreSQL and MongoDB as plain text. They keep working. New and changed secrets are encrypted, and the Keys page shows how many are left, with a button to encrypt them. Update all servers that share the database first, because earlier releases cannot read encrypted secrets. Backups made before that still contain the plain text, so rotate the secrets of clients if those may have been exposed.
 
 ## HTTPS deployment
 
@@ -661,7 +662,7 @@ This is the administrative client registry. OAuth authorization/token processing
 
 The server generates immutable `client_id` and `client_id_issued_at`. A `client_secret`, when required by the authentication or symmetric cryptographic metadata, is returned only on creation, first issuance after a metadata change, or rotation. Read/search responses never include it. Secrets have `client_secret_expires_at: 0` (no automatic expiry). The UI keeps a newly issued secret only in memory until dismissal or leaving its detail page, outside the query cache and browser storage. Rotation immediately replaces the stored secret.
 
-Clients share the transactional `identity.Store` interface across all three backends. Existing JSON identity files without clients remain valid. Client secrets use AES-256-GCM encryption with client IDs as authenticated data; the encryption key is stored separately (`data/client-secrets.key` for the JSON backend, `<dataDir>/.secret-protector/client-secrets.key` for the database backends), mode 0600 — back up the key alongside the store. Missing/invalid keys fail closed. See [Storage backends](#storage-backends) for PostgreSQL/MongoDB details.
+Clients share the transactional `identity.Store` interface across all three backends. Existing JSON identity files without clients remain valid. Client secrets use AES-256-GCM encryption with client IDs as authenticated data; the encryption keys are stored separately (in `data/` for the JSON backend, `<dataDir>/.secret-protector/` for the database backends), mode 0600 — back them up alongside the store. The first key is in `client-secrets.key`; once you add or rotate one on the [Keys](#keys) page, all are in `client-secret-keys.json`. Missing/invalid keys fail closed. See [Storage backends](#storage-backends) for PostgreSQL/MongoDB details.
 
 The normal suite exercises JSON. To run database contract tests, set `TEST_POSTGRES_DSN` for PostgreSQL or `TEST_MONGODB_URI` for a transaction-capable MongoDB replica set. They cover rollback and the higher-risk one-time credential, revision, and logout-delivery operations. JSON-to-database import/export tooling is not implemented.
 
@@ -679,11 +680,41 @@ Set `oidc.enabled: true` in `config.yaml` (or `APP_OIDC_ENABLED=true`) to serve 
 | `POST /token` | Code exchange; form-encoded, OAuth-shaped errors |
 | `GET`/`POST /userinfo` | Bearer-token claims, scope-gated |
 
-`./build/openid-connect-server init`, or [setup in the browser](#in-the-browser), provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` needs access to the identity storage, to record the rotation in the audit log. It generates and activates a new key while keeping the retired one published in `/jwks` for verification of still-unexpired tokens. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
+`./build/openid-connect-server init`, or [setup in the browser](#in-the-browser), provisions the RSA 3072-bit signing key and self-signed certificate under `data/signing-keys/` the first time OIDC is enabled, alongside the identity store; rerunning `init` (including `--force`) never replaces a valid existing key, and on an already-initialized install it now provisions only the missing signing material without touching users or passwords. `keys status` reports the active/retired keys and expiry (never private material); `keys rotate` needs access to the identity storage, to record the rotation in the audit log. It generates a new key that takes over from all others, while keeping the retired ones published in `/jwks` for verification of still-unexpired tokens. Running servers switch to it without a restart. Administrators can do this and more on the [Keys](#keys) page. `serve` fails closed at startup if OIDC is enabled and the signing material is missing, corrupt, mismatched, or expired — it never falls back to an ephemeral key.
 
 Login/consent reuse the existing form-login flow: `/authorize` persists a short-lived transaction and a dedicated browser-binding cookie, then continues at `/oidc/continue` in the React app (a consent screen or an immediate redirect), independent of the admin console's session-authenticated pages. The consent screen shows the details each scope would share, and people can turn off any scope except `openid`. The application receives only the scopes left on; if it asks for the others again, the screen returns. Applications that registered themselves carry a warning. `prompt=none` requests never render UI — they redirect straight back to the relying party with a result or an `interaction_required`-style error. Consent is recorded per user/client/scope set at the client's current metadata revision; a metadata change invalidates prior consent.
 
 The provider implements OpenID Connect authorization code with required PKCE S256, discovery, opaque access tokens, RS256 ID tokens, and scope-gated UserInfo. OpenID Connect sign-in requires compatible client metadata; unsupported signing, encryption, pairwise subjects, and implicit/hybrid response types are flagged in client detail. Dynamic client registration and OAuth token lifecycle endpoints are described below. RP-initiated, front-channel, and back-channel logout are implemented. Request objects and WebFinger are not implemented. OAuth grants are controlled separately by explicit administrative permissions.
+
+### Keys
+
+Administrators manage the server's keys on the **Keys** page. There can be several of each type, and each job has exactly one key at a time:
+
+| Type | Job | Key |
+| --- | --- | --- |
+| Signing | ID tokens (`id_token`) | RSA 3072, RS256 |
+| Signing | Logout tokens for back-channel logout (`logout_token`) | RSA 3072, RS256 |
+| Encryption | Client secrets in the storage | AES-256-GCM |
+
+- **Add** a key with or without a job. A signing key is published in `/jwks` at once, so apps can learn about it before it signs anything. They may keep the old list for 5 minutes, or longer.
+- **Assign** a job to another key, including a retired one that has not expired.
+- **Rotate** to create a key that takes over all jobs of the current one.
+- **Delete** a key without a job. Apps then refuse anything a deleted signing key signed, so wait until its last ID tokens have expired (`oidc.idTokenTTL`), unless the key was exposed. An encryption key can be deleted once no client secret uses it, and a minute after it was replaced. Backups from before still need it.
+
+Assigning or rotating the encryption key encrypts all client secrets again. The secrets stay the same, and nobody is signed out.
+
+Changes apply immediately, also in other servers that share `storage.dataDir`. Signing keys expire after 365 days and are not rotated automatically; the Overview warns 30 days before. There can be 20 keys of each type. Private and secret keys are never shown or returned, and keys cannot be imported. The server does not encrypt tokens, so there is no key for that.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/admin/keys` | All keys, with the public half of signing keys |
+| `POST /api/admin/keys/signing` | Add a signing key: `{"label":"2027","purposes":["id_token"]}`, both optional |
+| `POST /api/admin/keys/signing/{id}/assign` | Give it jobs: `{"purposes":["id_token","logout_token"]}` |
+| `POST /api/admin/keys/signing/{id}/rotate` | Replace it with a new key: `{"label":"2028"}`, optional |
+| `DELETE /api/admin/keys/signing/{id}` | Delete it; send `{}` |
+| `POST /api/admin/keys/encryption` | Add an encryption key: `{"label":"2027","use":true}`; `use` makes it take over |
+| `POST /api/admin/keys/encryption/{id}/assign` | Make it take over; send `{}` |
+| `DELETE /api/admin/keys/encryption/{id}` | Delete it; send `{}` |
 
 ### Authorization-code security and browser clients
 
