@@ -109,6 +109,7 @@ type ReadTx interface {
 	Consent(userID, clientID string) (Consent, error)
 	PasswordReset(hash string) (PasswordReset, error)
 	PendingRegistration(hash string) (PendingRegistration, error)
+	EmailVerification(hash string) (EmailVerification, error)
 	CountAuditEntries(AuditFilter) (int, error)
 	// CountAuditByHour counts matches by whole hours since filter.From, which
 	// must be set. Hours without a match are absent.
@@ -122,6 +123,8 @@ type ReadTx interface {
 // SaveUser on password/email/role/active changes, DeleteUser and
 // DeleteUserSessions invalidate the user's same protocol state as well as sessions.
 // The same user changes delete the user's outstanding password reset links.
+// SaveUser on an email change and DeleteUser also delete the user's email
+// verification links; the other changes keep them.
 // SaveClient must advance UpdatedAt monotonically, even with an unchanged clock.
 // DeleteClient must also delete its registration access token. Registration-token
 // replacement is independent of SaveClient and must not invalidate user grants.
@@ -172,6 +175,9 @@ type Tx interface {
 	SavePendingRegistration(PendingRegistration)
 	DeletePendingRegistrations(email string)
 	PrunePendingRegistrations(now time.Time)
+	SaveEmailVerification(EmailVerification)
+	DeleteEmailVerifications(userID string)
+	PruneEmailVerifications(now time.Time)
 	// The audit log has no update, and PruneAudit is its only delete.
 	AppendAudit(AuditEntry)
 	PruneAudit(before time.Time) (int, error)

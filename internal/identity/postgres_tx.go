@@ -213,6 +213,9 @@ func (p *postgresTx) SaveUser(user User) error {
 		existing.Role != user.Role || existing.Active != user.Active) {
 		p.DeleteUserSessions(user.ID)
 	}
+	if hadOld && existing.Email != user.Email {
+		p.DeleteEmailVerifications(user.ID)
+	}
 	return p.err
 }
 
@@ -225,6 +228,10 @@ func (p *postgresTx) DeleteUser(id string) {
 		return
 	}
 	p.DeleteUserSessions(id)
+	p.DeleteEmailVerifications(id)
+	if p.poisoned() {
+		return
+	}
 	if _, err := p.exec(`DELETE FROM users WHERE id = $1`, id); err != nil {
 		p.fail(err)
 	}
@@ -1910,5 +1917,42 @@ func (p *postgresTx) PrunePendingRegistrations(now time.Time) {
 		return
 	}
 	_, err := p.exec(`DELETE FROM pending_registrations WHERE expires_at <= $1`, now)
+	p.fail(err)
+}
+
+// ---- Email verifications ----
+
+func (p *postgresTx) EmailVerification(hash string) (EmailVerification, error) {
+	var v EmailVerification
+	err := p.queryRow(`SELECT hash, user_id, email, created_at, expires_at FROM email_verifications WHERE hash = $1`, hash).
+		Scan(&v.Hash, &v.UserID, &v.Email, &v.CreatedAt, &v.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return EmailVerification{}, ErrNotFound
+	}
+	return v, err
+}
+
+func (p *postgresTx) SaveEmailVerification(v EmailVerification) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`INSERT INTO email_verifications (hash, user_id, email, created_at, expires_at) VALUES ($1,$2,$3,$4,$5)`,
+		v.Hash, v.UserID, v.Email, v.CreatedAt, v.ExpiresAt)
+	p.fail(err)
+}
+
+func (p *postgresTx) DeleteEmailVerifications(userID string) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`DELETE FROM email_verifications WHERE user_id = $1`, userID)
+	p.fail(err)
+}
+
+func (p *postgresTx) PruneEmailVerifications(now time.Time) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`DELETE FROM email_verifications WHERE expires_at <= $1`, now)
 	p.fail(err)
 }

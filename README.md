@@ -49,7 +49,7 @@ contents. Existing PostgreSQL DSNs remain valid without renaming their databases
 ├── docs/                 # design/implementation plans and reviews
 ├── example-rp/           # standalone OIDC relying-party test harness
 ├── internal/
-│   ├── accountmail/      # password reset and security emails
+│   ├── accountmail/      # password reset, verification and security emails
 │   ├── api/
 │   ├── config/
 │   ├── identity/         # Store interface + FileStore/PostgresStore/MongoStore
@@ -326,6 +326,24 @@ To try it locally, run a test mail server such as Mailpit (`docker run -p 1025:1
 
 PostgreSQL gains a `password_resets` table on the first start after upgrading. Earlier releases do not start against the upgraded database, so back it up first if you may need to downgrade.
 
+## Email verification
+
+Applications can read the `email_verified` claim to see whether a user has proved that they control their address. When [email is configured](#email-and-password-reset), a link can be sent to an existing account at any time:
+
+| Started by | For | Email not verified | Email already verified |
+| --- | --- | --- | --- |
+| Any user, with **Verify email** on their profile page | Themselves | Yes | No |
+| Administrator, with **Send verification email** on a user's detail page | Any other user or administrator | Yes | Yes |
+
+- Opening the link asks the user to sign in, unless they already are. The address is verified only if they are signed in to the account the link was sent for; otherwise the page offers to switch accounts, and the link still works.
+- **Sending a link to a verified address makes it unverified immediately.** It stays unverified until the user opens a link and signs in, even if the email is not delivered or the link expires. Applications that need a verified email may limit the user's access in the meantime. The page warns the administrator first.
+- A link works once, for 24 hours, and only for the address it was sent to. Sending another link replaces it, and changing the email cancels it. Only a hash of the link's token is stored.
+- Sending or using a link does not sign the user out or revoke connected app access. Disabled accounts cannot be sent a link or use one.
+- Each address can be sent 3 links every 15 minutes, whoever asks. Users can send themselves 5 in that time across all addresses, with at most 20 per IP address. Administrators can send 100. Each server process counts these in memory.
+- Administrators can still set **Email verified** by hand, which proves nothing. In `PUT /api/admin/users/{id}`, leaving out `email_verified` keeps the current value, unless the email changes, which clears it. Earlier releases treated a missing value as `false`.
+
+PostgreSQL gains an `email_verifications` table on the first start after upgrading, with the same effect on downgrades as described above.
+
 ## Self-registration
 
 People can create their own accounts when this is turned on. It is off by default, and separate from `oidc.registrationEnabled`, which lets client applications register.
@@ -373,8 +391,11 @@ PostgreSQL gains a `pending_registrations` table on the first start after upgrad
 | `GET /api/auth/session`, `POST /api/auth/logout` | Signed-in user |
 | `GET /api/user/profile`, `PUT /api/user/profile` | Own profile; editable claims and custom attributes |
 | `POST /api/user/profile/password` | Own account; current password required |
+| `POST /api/user/profile/email-verification` | Own account, while its email is not verified; needs email configured; throttled |
+| `POST /api/user/profile/email-verification/confirm` | Signed in to the account the link was sent for; takes the link's `token`; throttled |
 | `GET /api/admin/users`, `POST /api/admin/users` | Admin |
 | `POST /api/admin/users/{id}/password-reset` | Admin; needs email configured; throttled |
+| `POST /api/admin/users/{id}/email-verification` | Admin, for other accounts; needs email configured; throttled |
 | `GET /api/admin/users/{id}`, `PUT /api/admin/users/{id}`, `DELETE /api/admin/users/{id}` | Admin |
 
 The API returns JSON errors with 401 for unauthenticated requests, 403 for unauthorized actions, and 409 for duplicate emails or removal of the last active admin.
@@ -405,6 +426,7 @@ The server keeps a record of security events in all three storage backends. Admi
 | Sign-in | Successful and failed sign-ins, including the password grant; sign-outs; sessions ended by a user or administrator |
 | Users | Created, changed, enabled, disabled, or deleted; role and resource permission changes |
 | Passwords | Changed, reset, or a reset link sent by an administrator; a wrong current password when changing it |
+| Email verification | Links sent, by whom, and whether that made the address unverified; addresses verified with a link |
 | Clients | Created, changed, or deleted; secret rotated; permissions changed; registration tokens issued or revoked |
 | API resources | Created, deleted, enabled, or disabled; scopes changed. Each client and user that loses permissions because of this has an entry of its own |
 | Access | What people answered when an app asked for access, with the scopes; tokens, consents, and authorizations revoked, and tokens the server ended because a code or refresh token was used twice (`token.reuse`) |
@@ -593,7 +615,7 @@ The environment setting is `APP_APP_ENV` (not `APP_ENV`). Examples: `APP_APP_ENV
 
 Profiles support the [OpenID Connect standard claims](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims): name, given/family/middle names, nickname, preferred username, profile/picture/website URLs, email, gender, birthdate, time zone, locale, phone number, and the structured address. `sub` is derived from the immutable account ID; `updated_at` is a server-generated Unix timestamp. Existing accounts remain compatible.
 
-Custom attributes are a separate `custom_attributes` JSON object supporting scalar, array, and object values (up to 50 names within the 16 KB request limit). They never grant application permissions or override standard claims. Supplying editable claims replaces that set; omitting them preserves existing values. Administrators manage email/phone verification flags. Self-service changes to email or phone clear the corresponding verification flag.
+Custom attributes are a separate `custom_attributes` JSON object supporting scalar, array, and object values (up to 50 names within the 16 KB request limit). They never grant application permissions or override standard claims. Supplying editable claims replaces that set; omitting them preserves existing values. Administrators manage email/phone verification flags, and users can [verify their own email](#email-verification). Self-service changes to email or phone clear the corresponding verification flag.
 
 Regular users access only their own profile through `/api/user/profile`; the server derives the target from the session and rejects identity, role, status, and verification fields. All `/api/admin/users` endpoints require admin authorization. Admins retain all self-service capabilities. The Users navigation entry and management routes are hidden/guarded for regular users.
 

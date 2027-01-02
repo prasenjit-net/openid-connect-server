@@ -34,7 +34,9 @@ type LoginResult struct {
 }
 type UserInput struct {
 	*Claims
-	EmailVerified       bool   `json:"email_verified"`
+	// EmailVerified is nil to keep the current value, so that saving an old copy
+	// of a user cannot undo, or repeat, a verification.
+	EmailVerified       *bool  `json:"email_verified"`
 	PhoneNumberVerified bool   `json:"phone_number_verified"`
 	Name                string `json:"name"`
 	Email               string `json:"email"`
@@ -109,7 +111,7 @@ func (s *Service) buildUser(input UserInput, password string) (User, error) {
 	if input.Claims != nil {
 		claims = *input.Claims
 	}
-	return cloneUser(User{Profile: Profile{Claims: claims, EmailVerified: input.EmailVerified, PhoneNumberVerified: input.PhoneNumberVerified, ID: id, Name: input.Name, Email: input.Email, Role: input.Role, Active: input.Active, CreatedAt: now, UpdatedAt: now}, PasswordHash: hash}), nil
+	return cloneUser(User{Profile: Profile{Claims: claims, EmailVerified: input.EmailVerified != nil && *input.EmailVerified, PhoneNumberVerified: input.PhoneNumberVerified, ID: id, Name: input.Name, Email: input.Email, Role: input.Role, Active: input.Active, CreatedAt: now, UpdatedAt: now}, PasswordHash: hash}), nil
 }
 
 // ValidateNewUser reports what Bootstrap would refuse about its input.
@@ -393,7 +395,11 @@ func (s *Service) UpdateUser(ctx context.Context, hash, id string, input UserInp
 		if input.Claims != nil {
 			user.Claims = *input.Claims
 		}
-		user.EmailVerified = input.EmailVerified
+		if input.EmailVerified != nil {
+			user.EmailVerified = *input.EmailVerified
+		} else if user.Email != input.Email {
+			user.EmailVerified = false
+		}
 		user.PhoneNumberVerified = input.PhoneNumberVerified
 		user.Name = input.Name
 		user.Email = input.Email

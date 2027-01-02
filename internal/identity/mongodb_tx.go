@@ -196,6 +196,9 @@ func (m *mongoTx) SaveUser(user User) error {
 		existing.Role != user.Role || existing.Active != user.Active) {
 		m.DeleteUserSessions(user.ID)
 	}
+	if hadOld && existing.Email != user.Email {
+		m.DeleteEmailVerifications(user.ID)
+	}
 	return m.err
 }
 
@@ -208,6 +211,7 @@ func (m *mongoTx) DeleteUser(id string) {
 		return
 	}
 	m.DeleteUserSessions(id)
+	m.DeleteEmailVerifications(id)
 	if m.poisoned() {
 		return
 	}
@@ -2032,5 +2036,47 @@ func (m *mongoTx) PrunePendingRegistrations(now time.Time) {
 		return
 	}
 	_, err := m.deleteMany(m.store.pendingRegistrations, bson.D{{Key: "expiresAt", Value: bson.D{{Key: "$lte", Value: now}}}})
+	m.fail(err)
+}
+
+// ---- Email verifications ----
+
+type emailVerificationDoc struct {
+	Hash      string    `bson:"_id"`
+	UserID    string    `bson:"userId"`
+	Email     string    `bson:"email"`
+	CreatedAt time.Time `bson:"createdAt"`
+	ExpiresAt time.Time `bson:"expiresAt"`
+}
+
+func (m *mongoTx) EmailVerification(hash string) (EmailVerification, error) {
+	var d emailVerificationDoc
+	if err := m.findOne(m.store.emailVerifications, bson.D{{Key: "_id", Value: hash}}).Decode(&d); err != nil {
+		return EmailVerification{}, notFoundOrErr(err)
+	}
+	return EmailVerification(d), nil
+}
+
+func (m *mongoTx) SaveEmailVerification(v EmailVerification) {
+	if m.poisoned() {
+		return
+	}
+	_, err := m.replaceOne(m.store.emailVerifications, bson.D{{Key: "_id", Value: v.Hash}}, emailVerificationDoc(v), options.Replace().SetUpsert(true))
+	m.fail(err)
+}
+
+func (m *mongoTx) DeleteEmailVerifications(userID string) {
+	if m.poisoned() {
+		return
+	}
+	_, err := m.deleteMany(m.store.emailVerifications, bson.D{{Key: "userId", Value: userID}})
+	m.fail(err)
+}
+
+func (m *mongoTx) PruneEmailVerifications(now time.Time) {
+	if m.poisoned() {
+		return
+	}
+	_, err := m.deleteMany(m.store.emailVerifications, bson.D{{Key: "expiresAt", Value: bson.D{{Key: "$lte", Value: now}}}})
 	m.fail(err)
 }

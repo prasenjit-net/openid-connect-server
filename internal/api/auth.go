@@ -42,6 +42,9 @@ type authHandler struct {
 	adminResetLimiter      *loginLimiter
 	registerLimiter        *loginLimiter
 	registerConfirmLimiter *loginLimiter
+	verifySelfLimiter      *loginLimiter
+	verifySendLimiter      *loginLimiter
+	verifyConfirmLimiter   *loginLimiter
 }
 
 const (

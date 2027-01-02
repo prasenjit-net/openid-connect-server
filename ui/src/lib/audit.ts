@@ -12,6 +12,8 @@ export const auditActionLabels: Record<string, string> = {
   "password.change": "Password changed",
   "password.reset_send": "Password reset link sent",
   "password.reset": "Password reset",
+  "email.verification_send": "Email verification link sent",
+  "email.verify": "Email verified",
   "client.create": "Client created",
   "client.update": "Client changed",
   "client.delete": "Client deleted",
