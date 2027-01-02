@@ -25,6 +25,11 @@ export const auditActionLabels: Record<string, string> = {
   "consent.refuse": "Consent refused",
   "consent.revoke": "Consent revoked",
   "authorization.revoke": "Authorization revoked",
+  "resource.create": "API resource created",
+  "resource.update": "API resource scopes changed",
+  "resource.enable": "API resource enabled",
+  "resource.disable": "API resource disabled",
+  "resource.delete": "API resource deleted",
   "signing_key.create": "Signing key created",
   "signing_key.rotate": "Signing key rotated",
 };

@@ -24,8 +24,9 @@ type fileState struct {
 	AppSessions          map[string]AppSession              `json:"appSessions,omitempty"`
 	LogoutDeliveries     map[string]LogoutDelivery          `json:"logoutDeliveries,omitempty"`
 	LogoutInteractions   map[string]LogoutInteraction       `json:"logoutInteractions,omitempty"`
-	OAuthPolicies        map[string]OAuthPolicy             `json:"oauthPolicies,omitempty"`
+	PolicyMap            map[string]OAuthPolicy             `json:"oauthPolicies,omitempty"`
 	UserOAuthAccess      map[string]OAuthAccess             `json:"userOAuthAccess,omitempty"`
+	ResourcesMap         map[string]StoredResource          `json:"oauthResources,omitempty"`
 	RefreshFamilies      map[string]RefreshFamily           `json:"refreshFamilies,omitempty"`
 	RefreshTokens        map[string]RefreshToken            `json:"refreshTokens,omitempty"`
 	InitialTokenMap      map[string]InitialAccessToken      `json:"initialAccessTokens,omitempty"`
@@ -317,7 +318,7 @@ func (s *fileState) SaveClient(c ClientRecord) {
 	s.ClientsMap[c.ID] = cloneClient(c)
 }
 func (s *fileState) DeleteClient(id string) {
-	delete(s.OAuthPolicies, id)
+	delete(s.PolicyMap, id)
 	s.DeleteRegistrationToken(id)
 	s.invalidateClientGrants(id)
 	delete(s.ClientsMap, id)

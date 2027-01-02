@@ -127,7 +127,7 @@ func matchesWords(query string, fields ...string) bool {
 // accesses joins approvals, app sessions and tokens into one entry for each
 // person and app, or service and API, the latest sign-in first.
 func (s *Service) accesses(tx ReadTx, now time.Time, refreshDisabled bool) ([]Access, error) {
-	records, err := activityRecords(tx, now, s.oauthResources)
+	records, err := activityRecords(tx, now, s.Resources(tx))
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +357,7 @@ func (s *Service) PreviewRevocation(ctx context.Context, hash, kind, id string) 
 			return err
 		}
 		now := s.now()
-		before, err := activityRecords(tx, now, s.oauthResources)
+		before, err := activityRecords(tx, now, s.Resources(tx))
 		if err != nil {
 			return err
 		}
@@ -365,7 +365,7 @@ func (s *Service) PreviewRevocation(ctx context.Context, hash, kind, id string) 
 		if err := s.revokeActivity(ctx, tx, hash, kind, id); err != nil {
 			return err
 		}
-		after, err := activityRecords(tx, now, s.oauthResources)
+		after, err := activityRecords(tx, now, s.Resources(tx))
 		if err != nil {
 			return err
 		}
@@ -420,7 +420,7 @@ func (s *Service) ClientsInUse(ctx context.Context, hash string) ([]ClientUse, e
 		if _, err := s.principal(tx, hash, true); err != nil {
 			return err
 		}
-		records, err := activityRecords(tx, s.now(), s.oauthResources)
+		records, err := activityRecords(tx, s.now(), s.Resources(tx))
 		if err != nil {
 			return err
 		}

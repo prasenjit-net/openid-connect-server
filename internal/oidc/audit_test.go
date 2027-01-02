@@ -55,7 +55,7 @@ func inSession(t *testing.T, f *testFixture, session string, action identity.Aud
 func TestPasswordGrantIsAudited(t *testing.T) {
 	f := newTestFixture(t, "https://rp.example/cb")
 	f.svc.Config.PasswordGrantEnabled = true
-	f.svc.Config.Resources = []identity.Resource{{Audience: testAudience, Scopes: []string{"read"}, Enabled: true}}
+	f.idsvc.ConfigureOAuthResources([]identity.Resource{{Audience: testAudience, Scopes: []string{"read"}, Enabled: true}})
 	id, secret := oauthClient(t, f, []string{"password"})
 	permitOAuth(t, f, id, identity.OAuthPolicy{Grants: []string{"password"}, PasswordEnabled: true, DefaultResource: testAudience, Resources: map[string]identity.ResourceScopes{testAudience: {Allowed: []string{"read"}, Default: []string{"read"}}}})
 	form := url.Values{"client_id": {id}, "client_secret": {secret}, "grant_type": {"password"}, "username": {"admin@example.com"}, "password": {"wrong"}}
@@ -65,7 +65,7 @@ func TestPasswordGrantIsAudited(t *testing.T) {
 	form.Set("password", testPassword)
 	expectOAuth(t, oauthCall(f, "/token", form), 400, "invalid_grant") // no access to the resource yet
 	seen = expectAudit(t, f, seen, "user.sign_in failure user admin@example.com > user | correct password, but the grant was refused for client "+id)
-	if err := f.idsvc.SetOAuthAccess(t.Context(), f.adminHash, f.adminID, identity.OAuthAccess{testAudience: {"read"}}, f.svc.Config.Resources); err != nil {
+	if err := f.idsvc.SetOAuthAccess(t.Context(), f.adminHash, f.adminID, identity.OAuthAccess{testAudience: {"read"}}); err != nil {
 		t.Fatal(err)
 	}
 	seen++

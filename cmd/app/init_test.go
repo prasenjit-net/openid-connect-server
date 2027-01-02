@@ -227,6 +227,51 @@ func TestInitProjectOptionsRequireScopedAudience(t *testing.T) {
 	}
 }
 
+func TestInitStoresTheResourceWithTheData(t *testing.T) {
+	oldPath, oldEmail, oldStdin, oldForce, oldDir, oldConfig, oldAudience, oldScopes := initPath, adminEmail, passwordStdin, initForce, dataDir, cfgFile, initAudience, initAudienceScopes
+	t.Cleanup(func() {
+		initPath, adminEmail, passwordStdin, initForce, dataDir, cfgFile, initAudience, initAudienceScopes = oldPath, oldEmail, oldStdin, oldForce, oldDir, oldConfig, oldAudience, oldScopes
+	})
+	initPath, adminEmail, passwordStdin, initForce, dataDir, cfgFile = t.TempDir(), "admin@example.com", true, false, "", ""
+	initAudience, initAudienceScopes = "https://api.example.com", []string{"read"}
+	run := func(audience string) string {
+		t.Helper()
+		initAudience = audience
+		var output bytes.Buffer
+		command := &cobra.Command{}
+		command.SetContext(t.Context())
+		command.SetIn(strings.NewReader("a private admin password\n"))
+		command.SetOut(&output)
+		command.SetErr(&output)
+		if err := runInit(command, nil); err != nil {
+			t.Fatal(err)
+		}
+		return output.String()
+	}
+	run("https://api.example.com")
+	content, err := os.ReadFile(filepath.Join(initPath, "config.yaml"))
+	if err != nil || strings.Contains(string(content), "\n  resources:") || !strings.Contains(string(content), "\noidc:\n  enabled: true") {
+		t.Fatalf("unexpected configuration %s, %v", content, err)
+	}
+	initForce = true
+	if out := run("https://api.example.com"); !strings.Contains(out, "already exists and was not changed") {
+		t.Fatalf("unexpected output %s", out)
+	}
+	run("https://second.example.com")
+	store, err := identity.NewFileStore(filepath.Join(initPath, "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Read(t.Context(), func(tx identity.ReadTx) error {
+		if got := tx.OAuthResources(); len(got) != 2 {
+			t.Errorf("unexpected resources %+v", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInitSkipConfigWritesOnlyStorage(t *testing.T) {
 	oldPath, oldEmail, oldName, oldStdin, oldForce, oldSkip, oldDir, oldConfig := initPath, adminEmail, adminName, passwordStdin, initForce, initSkipConfig, dataDir, cfgFile
 	t.Cleanup(func() {

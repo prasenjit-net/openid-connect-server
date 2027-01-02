@@ -45,12 +45,12 @@ func TestOAuthHTTPRefreshAndMachineLifecycle(t *testing.T) {
 	}
 	rp := create(`{"redirect_uris":["https://rp.example/cb"],"grant_types":["authorization_code","refresh_token"],"token_endpoint_auth_method":"none"}`)
 	id := rp["client_id"].(string)
-	if err = app.identity.SetOAuthPolicy(t.Context(), login.Session.Hash, id, identity.OAuthPolicy{Grants: []string{"refresh_token"}, RefreshEnabled: true}, cfg.OAuth.Resources); err != nil {
+	if err = app.identity.SetOAuthPolicy(t.Context(), login.Session.Hash, id, identity.OAuthPolicy{Grants: []string{"refresh_token"}, RefreshEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	machine := create(`{"grant_types":["client_credentials"],"token_endpoint_auth_method":"client_secret_post"}`)
 	mid := machine["client_id"].(string)
-	if err = app.identity.SetOAuthPolicy(t.Context(), login.Session.Hash, mid, identity.OAuthPolicy{Grants: []string{"client_credentials"}, Resources: map[string]identity.ResourceScopes{"https://api.example": {Allowed: []string{"read"}, Default: []string{"read"}}}, DefaultResource: "https://api.example", IntrospectionEnabled: true, IntrospectionAudiences: []string{"https://api.example"}}, cfg.OAuth.Resources); err != nil {
+	if err = app.identity.SetOAuthPolicy(t.Context(), login.Session.Hash, mid, identity.OAuthPolicy{Grants: []string{"client_credentials"}, Resources: map[string]identity.ResourceScopes{"https://api.example": {Allowed: []string{"read"}, Default: []string{"read"}}}, DefaultResource: "https://api.example", IntrospectionEnabled: true, IntrospectionAudiences: []string{"https://api.example"}}); err != nil {
 		t.Fatal(err)
 	}
 	// Exercise Secure cookies over TLS, matching the browser security contract.

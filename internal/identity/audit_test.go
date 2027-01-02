@@ -349,9 +349,9 @@ func TestSecurityEventsAreRecordedOnceWithoutSecrets(t *testing.T) {
 	secrets = append(secrets, token, SessionHash(token))
 	expect("reset", "password.reset_send "+admin+" > "+user+" | all sessions ended and app access revoked", "password.reset "+user+" > "+user+" | used an emailed link")
 
-	resources := []Resource{{Audience: "https://api.test", Enabled: true, Scopes: []string{"read", "write"}}}
-	must(service.SetOAuthAccess(ctx, a, created.ID, OAuthAccess{"https://api.test": {"read"}}, resources))
-	must(service.SetOAuthAccess(ctx, a, created.ID, OAuthAccess{"https://api.test": {"write"}}, resources))
+	service.ConfigureOAuthResources([]Resource{{Audience: "https://api.test", Enabled: true, Scopes: []string{"read", "write"}}})
+	must(service.SetOAuthAccess(ctx, a, created.ID, OAuthAccess{"https://api.test": {"read"}}))
+	must(service.SetOAuthAccess(ctx, a, created.ID, OAuthAccess{"https://api.test": {"write"}}))
 	expect("user permissions", "user.permissions "+admin+" > "+user+" | https://api.test: +read", "user.permissions "+admin+" > "+user+" | https://api.test: +write -read")
 
 	view, err := service.SaveClient(ctx, a, "", metadata(t, `{"client_name":"Shop","grant_types":["client_credentials"],"token_endpoint_auth_method":"client_secret_basic"}`))
@@ -362,7 +362,7 @@ func TestSecurityEventsAreRecordedOnceWithoutSecrets(t *testing.T) {
 	must(err)
 	secrets = append(secrets, view["client_secret"].(string))
 	expect("client", "client.create "+admin+" > Shop", "client.secret_rotate "+admin+" > Shop")
-	must(service.SetOAuthPolicy(ctx, a, clientID, OAuthPolicy{Grants: []string{"client_credentials"}, Resources: map[string]ResourceScopes{"https://api.test": {Allowed: []string{"read"}}}}, resources))
+	must(service.SetOAuthPolicy(ctx, a, clientID, OAuthPolicy{Grants: []string{"client_credentials"}, Resources: map[string]ResourceScopes{"https://api.test": {Allowed: []string{"read"}}}}))
 	expect("client permissions", "client.permissions "+admin+" > Shop | changed: grants, resources; https://api.test: +read")
 	_, err = service.SaveClient(ctx, a, clientID, metadata(t, `{"client_name":"Store","redirect_uris":["https://app.test/cb"],"token_endpoint_auth_method":"none"}`))
 	must(err)

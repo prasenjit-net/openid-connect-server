@@ -27,6 +27,9 @@ services:
       # Lets anyone who can open the server create a regular account, after
       # confirming their email address. Remove it to turn registration off.
       APP_AUTH_SELFREGISTRATION_ENABLED: "true"
+      APP_OIDC_REGISTRATIONENABLED: "true"
+      APP_OAUTH_REFRESHTOKENSENABLED: "true"
+      APP_OAUTH_PASSWORDGRANTENABLED: "true"
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
     volumes:

@@ -1198,6 +1198,13 @@ func (p *postgresTx) OAuthPolicy(id string) OAuthPolicy {
 // any policy change can widen or narrow what existing tokens/families are
 // entitled to, so they must be re-evaluated from a clean slate.
 func (p *postgresTx) SaveOAuthPolicy(id string, policy OAuthPolicy) {
+	p.ReplaceOAuthPolicy(id, policy)
+	if !p.poisoned() {
+		p.invalidateClientGrants(id)
+	}
+}
+
+func (p *postgresTx) ReplaceOAuthPolicy(id string, policy OAuthPolicy) {
 	if p.poisoned() {
 		return
 	}
@@ -1214,11 +1221,114 @@ func (p *postgresTx) SaveOAuthPolicy(id string, policy OAuthPolicy) {
 			refresh_inspection=$7, refresh_enabled=$8, password_enabled=$9`,
 		id, nzs(policy.Grants), resources, policy.DefaultResource, policy.IntrospectionEnabled, nzs(policy.IntrospectionAudiences), policy.RefreshInspection, policy.RefreshEnabled, policy.PasswordEnabled,
 	)
+	p.fail(err)
+}
+
+func (p *postgresTx) OAuthPolicies() map[string]OAuthPolicy {
+	out := map[string]OAuthPolicy{}
+	rows, err := p.query(`
+		SELECT client_id, grants, resources, default_resource, introspection_enabled, introspection_audiences, refresh_inspection, refresh_enabled, password_enabled
+		FROM oauth_policies`)
 	if err != nil {
+		p.fail(err)
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var policy OAuthPolicy
+		var resources []byte
+		err := rows.Scan(&id, &policy.Grants, &resources, &policy.DefaultResource, &policy.IntrospectionEnabled, &policy.IntrospectionAudiences, &policy.RefreshInspection, &policy.RefreshEnabled, &policy.PasswordEnabled)
+		if err == nil && len(resources) > 0 {
+			err = json.Unmarshal(resources, &policy.Resources)
+		}
+		if err != nil {
+			p.fail(err)
+			return out
+		}
+		out[id] = policy
+	}
+	p.fail(rows.Err())
+	return out
+}
+
+func (p *postgresTx) OAuthAccesses() map[string]OAuthAccess {
+	out := map[string]OAuthAccess{}
+	rows, err := p.query(`SELECT user_id, audience, scopes FROM oauth_access`)
+	if err != nil {
+		p.fail(err)
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, audience string
+		var scopes []string
+		if err := rows.Scan(&id, &audience, &scopes); err != nil {
+			p.fail(err)
+			return out
+		}
+		if out[id] == nil {
+			out[id] = OAuthAccess{}
+		}
+		out[id][audience] = scopes
+	}
+	p.fail(rows.Err())
+	return out
+}
+
+func (p *postgresTx) OAuthResources() []StoredResource {
+	out := []StoredResource{}
+	rows, err := p.query(`SELECT id, audience, scopes, enabled, created_at, updated_at FROM oauth_resources`)
+	if err != nil {
+		p.fail(err)
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r StoredResource
+		if err := rows.Scan(&r.ID, &r.Audience, &r.Scopes, &r.Enabled, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			p.fail(err)
+			return out
+		}
+		out = append(out, r)
+	}
+	p.fail(rows.Err())
+	return out
+}
+
+func (p *postgresTx) SaveOAuthResource(r StoredResource) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`
+		INSERT INTO oauth_resources (id, audience, scopes, enabled, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (id) DO UPDATE SET audience=$2, scopes=$3, enabled=$4, created_at=$5, updated_at=$6`,
+		r.ID, r.Audience, nzs(r.Scopes), r.Enabled, r.CreatedAt, r.UpdatedAt)
+	p.fail(err)
+}
+
+func (p *postgresTx) ReplaceOAuthAccess(id string, access OAuthAccess) {
+	if p.poisoned() {
+		return
+	}
+	if _, err := p.exec(`DELETE FROM oauth_access WHERE user_id = $1`, id); err != nil {
 		p.fail(err)
 		return
 	}
-	p.invalidateClientGrants(id)
+	for audience, scopes := range access {
+		if _, err := p.exec(`INSERT INTO oauth_access (user_id, audience, scopes) VALUES ($1, $2, $3)`, id, audience, nzs(scopes)); err != nil {
+			p.fail(err)
+			return
+		}
+	}
+}
+
+func (p *postgresTx) DeleteOAuthResource(id string) {
+	if p.poisoned() {
+		return
+	}
+	_, err := p.exec(`DELETE FROM oauth_resources WHERE id = $1`, id)
+	p.fail(err)
 }
 
 func (p *postgresTx) OAuthAccess(id string) OAuthAccess {
@@ -1249,18 +1359,9 @@ func (p *postgresTx) OAuthAccess(id string) OAuthAccess {
 // sessions and revoke their tokens/families, narrower than
 // DeleteUserSessions (no session/code/transaction/consent changes).
 func (p *postgresTx) SaveOAuthAccess(id string, access OAuthAccess) {
+	p.ReplaceOAuthAccess(id, access)
 	if p.poisoned() {
 		return
-	}
-	if _, err := p.exec(`DELETE FROM oauth_access WHERE user_id = $1`, id); err != nil {
-		p.fail(err)
-		return
-	}
-	for audience, scopes := range access {
-		if _, err := p.exec(`INSERT INTO oauth_access (user_id, audience, scopes) VALUES ($1, $2, $3)`, id, audience, nzs(scopes)); err != nil {
-			p.fail(err)
-			return
-		}
 	}
 	rows, err := p.query(`SELECT id FROM app_sessions WHERE user_id = $1 AND ended_at IS NULL`, id)
 	if err != nil {

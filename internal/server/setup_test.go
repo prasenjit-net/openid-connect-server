@@ -220,13 +220,20 @@ func TestSetupSettings(t *testing.T) {
 		{"registration": true},
 		{"oidc": true, "audience": "https://api.example.com"},
 		{"oidc": true, "scopes": []string{"read"}},
+		{"oidc": true, "audience": "http://api.example.com", "scopes": []string{"read"}},
+		{"oidc": true, "audience": "https://api.example.com", "scopes": []string{"openid"}},
 	} {
 		rig.expect(t, "POST", "/api/setup", with(bad), 400)
 	}
 	rig.expect(t, "POST", "/api/setup", with(map[string]any{"oidc": true, "audience": "https://api.example.com", "scopes": []string{"read"}}), 204)
 	rig.expect(t, "GET", "/jwks", nil, 200)
-	if got := rig.settings.saved.Resources; len(got) != 1 || !got[0].Enabled {
-		t.Fatalf("unexpected resources %+v", got)
+	if err := rig.store.Read(t.Context(), func(tx identity.ReadTx) error {
+		if got := tx.OAuthResources(); len(got) != 1 || !got[0].Enabled || got[0].Audience != "https://api.example.com" {
+			t.Errorf("unexpected resources %+v", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -1187,10 +1187,13 @@ func (m *mongoTx) OAuthPolicy(id string) OAuthPolicy {
 		}
 		return OAuthPolicy{}
 	}
-	if d.OAuthPolicy == nil {
+	return docToPolicy(d.OAuthPolicy)
+}
+
+func docToPolicy(p *oauthPolicyDoc) OAuthPolicy {
+	if p == nil {
 		return OAuthPolicy{}
 	}
-	p := d.OAuthPolicy
 	return OAuthPolicy{
 		Grants: p.Grants, Resources: p.Resources, DefaultResource: p.DefaultResource,
 		IntrospectionEnabled: p.IntrospectionEnabled, IntrospectionAudiences: p.IntrospectionAudiences,
@@ -1206,6 +1209,13 @@ func (m *mongoTx) OAuthPolicy(id string) OAuthPolicy {
 // requirement since it's keyed independently, but every caller in
 // internal/api only calls this for an existing client).
 func (m *mongoTx) SaveOAuthPolicy(id string, policy OAuthPolicy) {
+	m.ReplaceOAuthPolicy(id, policy)
+	if !m.poisoned() {
+		m.invalidateClientGrants(id)
+	}
+}
+
+func (m *mongoTx) ReplaceOAuthPolicy(id string, policy OAuthPolicy) {
 	if m.poisoned() {
 		return
 	}
@@ -1221,9 +1231,108 @@ func (m *mongoTx) SaveOAuthPolicy(id string, policy OAuthPolicy) {
 	}
 	if res.MatchedCount == 0 {
 		m.fail(ErrNotFound)
+	}
+}
+
+func (m *mongoTx) OAuthPolicies() map[string]OAuthPolicy {
+	out := map[string]OAuthPolicy{}
+	cur, err := m.find(m.store.clients, bson.D{{Key: "oauthPolicy", Value: bson.D{{Key: mongoExists, Value: true}}}}, options.Find().SetProjection(bson.D{{Key: "oauthPolicy", Value: 1}}))
+	if err != nil {
+		m.fail(err)
+		return out
+	}
+	defer cur.close()
+	for cur.next() {
+		var d struct {
+			ID          string          `bson:"_id"`
+			OAuthPolicy *oauthPolicyDoc `bson:"oauthPolicy"`
+		}
+		if err := cur.Decode(&d); err != nil {
+			m.fail(err)
+			return out
+		}
+		out[d.ID] = docToPolicy(d.OAuthPolicy)
+	}
+	m.fail(cur.Err())
+	return out
+}
+
+func (m *mongoTx) OAuthAccesses() map[string]OAuthAccess {
+	out := map[string]OAuthAccess{}
+	cur, err := m.find(m.store.oauthAccess, bson.D{})
+	if err != nil {
+		m.fail(err)
+		return out
+	}
+	defer cur.close()
+	for cur.next() {
+		var d struct {
+			ID     string              `bson:"_id"`
+			Access map[string][]string `bson:"access"`
+		}
+		if err := cur.Decode(&d); err != nil {
+			m.fail(err)
+			return out
+		}
+		out[d.ID] = OAuthAccess(d.Access)
+	}
+	m.fail(cur.Err())
+	return out
+}
+
+type resourceDoc struct {
+	ID        string    `bson:"_id"`
+	Audience  string    `bson:"audience"`
+	Scopes    []string  `bson:"scopes"`
+	Enabled   bool      `bson:"enabled"`
+	CreatedAt time.Time `bson:"createdAt"`
+	UpdatedAt time.Time `bson:"updatedAt"`
+}
+
+func (m *mongoTx) OAuthResources() []StoredResource {
+	out := []StoredResource{}
+	cur, err := m.find(m.store.oauthResources, bson.D{})
+	if err != nil {
+		m.fail(err)
+		return out
+	}
+	defer cur.close()
+	for cur.next() {
+		var d resourceDoc
+		if err := cur.Decode(&d); err != nil {
+			m.fail(err)
+			return out
+		}
+		out = append(out, StoredResource{Resource: Resource{Audience: d.Audience, Scopes: d.Scopes, Enabled: d.Enabled}, ID: d.ID, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt})
+	}
+	m.fail(cur.Err())
+	return out
+}
+
+func (m *mongoTx) SaveOAuthResource(r StoredResource) {
+	if m.poisoned() {
 		return
 	}
-	m.invalidateClientGrants(id)
+	doc := resourceDoc{ID: r.ID, Audience: r.Audience, Scopes: r.Scopes, Enabled: r.Enabled, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	_, err := m.replaceOne(m.store.oauthResources, bson.D{{Key: "_id", Value: r.ID}}, doc, options.Replace().SetUpsert(true))
+	m.fail(err)
+}
+
+func (m *mongoTx) ReplaceOAuthAccess(id string, access OAuthAccess) {
+	if m.poisoned() {
+		return
+	}
+	doc := bson.D{{Key: "_id", Value: id}, {Key: "userId", Value: id}, {Key: "access", Value: map[string][]string(access)}}
+	_, err := m.replaceOne(m.store.oauthAccess, bson.D{{Key: "_id", Value: id}}, doc, options.Replace().SetUpsert(true))
+	m.fail(err)
+}
+
+func (m *mongoTx) DeleteOAuthResource(id string) {
+	if m.poisoned() {
+		return
+	}
+	_, err := m.deleteOne(m.store.oauthResources, bson.D{{Key: "_id", Value: id}})
+	m.fail(err)
 }
 
 func (m *mongoTx) OAuthAccess(id string) OAuthAccess {
@@ -1248,13 +1357,8 @@ func (m *mongoTx) OAuthAccess(id string) OAuthAccess {
 // fileState's whole-map replace semantics), then cascades: end their app
 // sessions and revoke their tokens/families.
 func (m *mongoTx) SaveOAuthAccess(id string, access OAuthAccess) {
+	m.ReplaceOAuthAccess(id, access)
 	if m.poisoned() {
-		return
-	}
-	doc := bson.D{{Key: "_id", Value: id}, {Key: "userId", Value: id}, {Key: "access", Value: map[string][]string(access)}}
-	_, err := m.replaceOne(m.store.oauthAccess, bson.D{{Key: "_id", Value: id}}, doc, options.Replace().SetUpsert(true))
-	if err != nil {
-		m.fail(err)
 		return
 	}
 	cur, err := m.find(m.store.appSessions, bson.D{{Key: "userId", Value: id}, {Key: "endedAt", Value: bson.D{{Key: mongoExists, Value: false}}}}, options.Find().SetProjection(bson.D{{Key: "_id", Value: 1}}))

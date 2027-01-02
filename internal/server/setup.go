@@ -134,6 +134,7 @@ func (s *Setup) complete(ctx context.Context, in api.SetupInput) error {
 		return err
 	}
 	cfg, undo := s.cfg, func() {}
+	var resources []identity.Resource
 	if in.Settings != nil {
 		options, err := setupOptions(*in.Settings)
 		if err != nil {
@@ -142,13 +143,14 @@ func (s *Setup) complete(ctx context.Context, in api.SetupInput) error {
 		if !s.settings.Writable() {
 			return identity.ValidationError("Settings cannot be saved from this page. Change them in the server's configuration.")
 		}
+		resources = options.Resources
 		if cfg, undo, err = s.settings.Save(s.cfg, options); err != nil {
 			return err
 		}
 	}
 	app, err := s.prepare(ctx, cfg)
 	if err == nil {
-		_, err = app.identity.BootstrapAs(ctx, identity.AuditBrowserSetup(), in.Name, in.Email, in.Password)
+		_, err = app.identity.BootstrapAs(ctx, identity.AuditBrowserSetup(), in.Name, in.Email, in.Password, resources...)
 	}
 	if err != nil {
 		undo()
@@ -240,6 +242,9 @@ func setupOptions(in api.SetupSettings) (config.InitProjectOptions, error) {
 	options := config.InitProjectOptions{OIDCEnabled: &in.OIDC, RegistrationEnabled: &in.Registration, RefreshTokensEnabled: &in.RefreshTokens, PasswordGrantEnabled: &in.PasswordGrant}
 	if audience != "" {
 		options.Resources = []identity.Resource{{Audience: audience, Enabled: true, Scopes: in.Scopes}}
+		if err := identity.ValidateResource(options.Resources[0]); err != nil {
+			return config.InitProjectOptions{}, err
+		}
 	}
 	if !in.OIDC && options.EnablesOIDC() {
 		return config.InitProjectOptions{}, identity.ValidationError("These settings need OpenID Connect to be on.")

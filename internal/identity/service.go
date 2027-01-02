@@ -14,13 +14,13 @@ import (
 )
 
 type Service struct {
-	allowLogoutHTTP bool
-	oauthResources  []Resource
-	store           Store
-	ttl             time.Duration
-	dummyHash       string
-	now             func() time.Time
-	initialized     *atomic.Bool // set once a user is known to exist
+	allowLogoutHTTP     bool
+	configuredResources []Resource
+	store               Store
+	ttl                 time.Duration
+	dummyHash           string
+	now                 func() time.Time
+	initialized         *atomic.Bool // set once a user is known to exist
 }
 type Principal struct {
 	User    Profile
@@ -126,8 +126,8 @@ func (s *Service) Bootstrap(ctx context.Context, name, email, password string) (
 }
 
 // BootstrapAs creates the first administrator, or returns ErrInitialized if
-// any user exists.
-func (s *Service) BootstrapAs(ctx context.Context, actor AuditParty, name, email, password string) (Profile, error) {
+// any user exists. It stores the resources in the same transaction.
+func (s *Service) BootstrapAs(ctx context.Context, actor AuditParty, name, email, password string, resources ...Resource) (Profile, error) {
 	user, err := s.buildUser(UserInput{Name: name, Email: email, Role: RoleAdmin, Active: true}, password)
 	if err != nil {
 		return Profile{}, err
@@ -140,6 +140,11 @@ func (s *Service) BootstrapAs(ctx context.Context, actor AuditParty, name, email
 			return err
 		}
 		s.audit(ctx, tx, actor, AuditUserCreate, AuditUser(user.Profile), "first administrator")
+		for _, r := range resources {
+			if _, err := s.addResource(ctx, tx, actor, r); err != nil && !errors.Is(err, ErrResourceExists) {
+				return err
+			}
+		}
 		return nil
 	})
 	return user.Profile, err
@@ -520,14 +525,6 @@ func (s *Service) ChangePassword(ctx context.Context, hash, current, password st
 		s.audit(ctx, tx, AuditUser(u.Profile), AuditPasswordChange, AuditUser(u.Profile), "")
 		return nil
 	})
-}
-
-// ConfigureOAuthResources sets the trusted registry before serving requests.
-func (s *Service) ConfigureOAuthResources(resources []Resource) {
-	s.oauthResources = make([]Resource, len(resources))
-	for i, r := range resources {
-		s.oauthResources[i] = Resource{Audience: r.Audience, Enabled: r.Enabled, Scopes: append([]string{}, r.Scopes...)}
-	}
 }
 
 // ConfigureLogoutURLs is called once at server construction.

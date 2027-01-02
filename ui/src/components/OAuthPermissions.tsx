@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { refreshActivity } from "../lib/activity";
 import { api } from "../lib/api";
 import type { OAuthPolicy, OAuthAccess, OAuthSettings } from "../lib/oauth";
@@ -30,8 +31,8 @@ function ClientPolicyForm({ id, initial, settings, grants, confidential }: { id:
             <Check label="Legacy password grant" disabled={!settings.passwordGrantEnabled || !confidential || !grants.includes("password")} checked={policy.passwordEnabled} onChange={v => update({ passwordEnabled: v, grants: toggle(policy.grants, "password", v) })} />
             <p className="text-xs text-ink-muted">Password grant is disabled by default and prohibited by current OAuth security best practice. Prefer authorization code with PKCE. Enabling this legacy option also requires explicit resource entitlements on the user.</p>
         </fieldset>
-        <fieldset className="form-section"><legend className="form-section-title">API resources and scopes</legend><p className="form-section-description">Allowed scopes cap token requests. Default scopes apply when the request omits scope.</p>
-            {settings.resources.length === 0 && <p className="text-sm text-ink-muted">No API resources configured. Add trusted audiences and scopes to the server's OAuth configuration.</p>}
+        <fieldset className="form-section"><legend className="form-section-title">API resources and scopes</legend><p className="form-section-description">Allowed scopes cap token requests. Default scopes apply when the request omits scope. <Link to="/resources" className="link">Manage API resources</Link></p>
+            {settings.resources.length === 0 && <p className="text-sm text-ink-muted">No API resources yet.</p>}
             {settings.resources.map(r => { const current = policy.resources[r.audience]; return <fieldset key={r.audience} className="min-w-0 rounded-lg border border-line p-4"><legend className="max-w-full break-all px-1 text-sm font-medium">{r.audience}{!r.enabled && " (disabled)"}</legend><Check label="Permit this resource" checked={!!current} onChange={v => { const resources = { ...policy.resources }; if (v) resources[r.audience] = { allowed: [], default: [] }; else delete resources[r.audience]; update({ resources, defaultResource: !v && policy.defaultResource === r.audience ? "" : policy.defaultResource }); }} />{current && <div className="mt-4 grid gap-4 sm:grid-cols-2"><div><h4 className="mb-2 text-xs font-medium text-ink-muted">Allowed scopes</h4>{r.scopes.map(sc => <Check key={sc} label={sc} checked={current.allowed.includes(sc)} onChange={v => update({ resources: { ...policy.resources, [r.audience]: { allowed: toggle(current.allowed, sc, v), default: v ? current.default : current.default.filter(s => s !== sc) } } })} />)}</div><div><h4 className="mb-2 text-xs font-medium text-ink-muted">Default scopes</h4>{current.allowed.map(sc => <Check key={sc} label={sc} checked={current.default.includes(sc)} onChange={v => update({ resources: { ...policy.resources, [r.audience]: { ...current, default: toggle(current.default, sc, v) } } })} />)}</div></div>}</fieldset>; })}
             <label className="flex flex-col gap-1.5 text-sm font-medium">Default resource<select className="input" value={policy.defaultResource} onChange={e => update({ defaultResource: e.target.value })}><option value="">Require resource in each request</option>{Object.keys(policy.resources).map(a => <option key={a}>{a}</option>)}</select></label>
         </fieldset>
@@ -45,7 +46,8 @@ export function UserOAuthPermissions({ id }: { id: string }) {
 function UserAccessForm({ id, initial, settings }: { id: string; initial: OAuthAccess; settings: OAuthSettings }) {
     const [access, setAccess] = useState(initial); const cache = useQueryClient();
     return <SaveForm label="Save resource access" save={async () => { const saved = await api.saveOAuthAccess(id, access); cache.setQueryData(["oauth-access", id], saved); void refreshActivity(cache); }}>
-        {!settings.resources.length && <p className="text-sm text-ink-muted">No API resources configured.</p>}
+        {!settings.resources.length && <p className="text-sm text-ink-muted">No API resources yet.</p>}
+        <Link to="/resources" className="link self-start text-sm">Manage API resources</Link>
         {settings.resources.map(r => <fieldset key={r.audience} className="form-section"><legend className="form-section-title break-all">{r.audience}{!r.enabled && " (disabled)"}</legend><div className="grid gap-3 sm:grid-cols-2">{r.scopes.map(sc => <Check key={sc} label={sc} checked={(access[r.audience] ?? []).includes(sc)} onChange={v => setAccess(a => ({ ...a, [r.audience]: toggle(a[r.audience] ?? [], sc, v) }))} />)}</div></fieldset>)}
     </SaveForm>;
 }

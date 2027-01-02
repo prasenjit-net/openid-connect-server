@@ -82,6 +82,10 @@ type ReadTx interface {
 	LogoutInteraction(string) (LogoutInteraction, error)
 	OAuthPolicy(id string) OAuthPolicy
 	OAuthAccess(id string) OAuthAccess
+	// OAuthPolicies and OAuthAccesses return what is stored, by client and user.
+	OAuthPolicies() map[string]OAuthPolicy
+	OAuthAccesses() map[string]OAuthAccess
+	OAuthResources() []StoredResource
 	RefreshFamily(id string) (RefreshFamily, error)
 	RefreshToken(hash string) (RefreshToken, error)
 	ListRefreshFamilies() []RefreshFamily
@@ -132,6 +136,12 @@ type Tx interface {
 	RemoveSessionCredential(string)
 	SaveOAuthPolicy(id string, policy OAuthPolicy)
 	SaveOAuthAccess(id string, access OAuthAccess)
+	// The Replace methods leave existing grants alone. They are only for taking
+	// permissions away; the caller revokes the tokens that depended on those.
+	ReplaceOAuthPolicy(id string, policy OAuthPolicy)
+	ReplaceOAuthAccess(id string, access OAuthAccess)
+	SaveOAuthResource(StoredResource)
+	DeleteOAuthResource(id string)
 	SaveRefreshFamily(RefreshFamily)
 	SaveRefreshToken(RefreshToken)
 	RevokeRefreshFamily(id string, end Ending)

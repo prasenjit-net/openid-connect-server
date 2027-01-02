@@ -163,7 +163,8 @@ when OIDC is enabled. See [Initial administrator](#initial-administrator) for bo
   at `/data` must be writable by that user.
 - **Configuration:** use `APP_` environment variables, or mount a file with
   `-v "$PWD/config.yaml:/app/config.yaml:ro"`. The file must be readable by user 65532.
-  `oauth.resources` can only be set in a file.
+  `oauth.resources` can only be set in a file, but administrators can add
+  [API resources](#api-resources) in the app.
 - **`--skip-config`:** stops `init` from writing `config.yaml` and `.env`. Do not
   mount a whole project directory at `/app`: values in its generated `.env`,
   such as `APP_APP_ENV=development` and `APP_SERVER_PORT=8080`, override `config.yaml`.
@@ -293,7 +294,7 @@ For a new project, initialization can also write the first OIDC and OAuth settin
   --audience-scope items:read --audience-scope items:write
 ```
 
-These flags enable OIDC when needed and write the chosen values to the generated `config.yaml`. `--password-grant-enabled` enables the legacy password grant. An audience requires one or more `--audience-scope` values because a resource without permitted scopes is invalid. To change an existing configuration, edit `config.yaml` directly; initialization refuses to silently overwrite it.
+These flags enable OIDC when needed and write the chosen values to the generated `config.yaml`, except for the audience. That [API resource](#api-resources) is stored with the server's data, so administrators can change it in the app. `--password-grant-enabled` enables the legacy password grant. An audience requires one or more `--audience-scope` values because a resource without permitted scopes is invalid. To change an existing configuration, edit `config.yaml` directly; initialization refuses to silently overwrite it.
 
 Initialization refuses to modify any existing user store, even with `--force`. The force flag only applies to generated configuration files. Use the Users screen for subsequent accounts. The list loads when you open the page and follows your typing, with role/status filters and 10 results per page. Clicking a user opens a detail screen for editing attributes, role changes, disabling, and confirmed deletion. Returning to search preserves the filters, current page, and results without another request. Add user opens a separate creation screen; saving opens the new user’s detail, and Back returns to search. The last active administrator cannot be demoted, disabled, or deleted.
 
@@ -405,6 +406,7 @@ The server keeps a record of security events in all three storage backends. Admi
 | Users | Created, changed, enabled, disabled, or deleted; role and resource permission changes |
 | Passwords | Changed, reset, or a reset link sent by an administrator; a wrong current password when changing it |
 | Clients | Created, changed, or deleted; secret rotated; permissions changed; registration tokens issued or revoked |
+| API resources | Created, deleted, enabled, or disabled; scopes changed. Each client and user that loses permissions because of this has an entry of its own |
 | Access | What people answered when an app asked for access, with the scopes; tokens, consents, and authorizations revoked, and tokens the server ended because a code or refresh token was used twice (`token.reuse`) |
 | Signing keys | Created by `init` or rotated by `keys rotate` |
 
@@ -819,10 +821,55 @@ oauth:
       scopes: [read, write]
 ```
 
-Resources have exact HTTPS audience identifiers and non-OIDC scope names. They
-are configured by the operator, not created by a token request or dynamic
-registration. Restart after configuration changes. Disabling a resource or
-removing its scopes makes affected tokens inactive during introspection.
+`oauth.resources` is optional. Administrators can also manage API resources in the
+app, as described next.
+
+### API resources
+
+An API resource is an API that clients can request access tokens for. It has an
+exact HTTPS audience, which identifies it, and at least one scope. OpenID Connect
+scopes such as `openid` and `profile` are not allowed. There can be up to 100.
+Token requests and dynamic registration never create one.
+
+Administrators manage them on the **API resources** page. Changes apply
+immediately, also on other servers that share the database:
+
+| Change | Existing access tokens | Permissions of clients and users |
+| --- | --- | --- |
+| Add a scope | Not affected | Not affected; allow the scope for each client that needs it |
+| Remove a scope | Those with the scope are revoked | The scope is removed |
+| Disable | Inactive until it is enabled again or they expire | Kept |
+| Delete | Revoked | Removed, including default resources and introspection audiences |
+
+Before it takes anything away, the page shows which clients and users are affected.
+Nothing else that they have ends, and people stay signed in. Adding a scope or
+creating a resource again does not restore old permissions or tokens. The audience
+cannot be changed, so create a new resource instead.
+
+**Resources in the configuration file** appear on the page as *Managed in
+configuration*. They are read-only there and in the API. Change them in the file
+and restart the server. If an audience is in both places, the file wins, the server
+logs a warning when it starts, and the stored resource is marked as not in use. If
+you remove a resource or scope from the file, permissions for it stop working, and
+disappear from a client or user the next time you save their permissions. If you
+put it back before that, they work again.
+
+To move a resource from the file to the app, remove it from the file, restart, and
+create it on the page. Then set the permissions for it again, because a new resource
+starts without any.
+
+Administrative API (admin session, and CSRF for writes):
+
+- `GET /api/admin/oauth-resources`: all resources, where each is defined (`managed`
+  for the file, `overridden` if the file replaces it), and how many clients and users refer to it
+- `POST /api/admin/oauth-resources` with `audience`, `scopes`, and optionally `enabled`
+- `GET /api/admin/oauth-resources/{id}`: one resource, with the clients and users that refer to it
+- `PUT /api/admin/oauth-resources/{id}` with `scopes`, `enabled`, or both; `scopes` replaces the whole list
+- `DELETE /api/admin/oauth-resources/{id}`
+
+Changing a resource from the file returns 409 with the code `MANAGED_IN_CONFIGURATION`.
+
+### Machine access
 
 Create an **OAuth API access** client without redirects for machine access.
 Register `client_credentials`, then use the **Permissions** tab on client detail to
@@ -915,7 +962,7 @@ be used to bypass a future required interactive authentication policy.
 
 Administrative settings APIs (admin session and CSRF for writes):
 
-- `GET /api/admin/oauth`: configured resources and global grant flags.
+- `GET /api/admin/oauth`: all [API resources](#api-resources) in effect and global grant flags.
 - `GET/PUT /api/admin/clients/{id}/oauth-policy`: client permissions.
 - `GET/PUT /api/admin/users/{id}/oauth-access`: user resource entitlements.
 

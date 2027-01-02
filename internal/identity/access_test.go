@@ -211,7 +211,7 @@ func checkAccess(t *testing.T, store Store) {
 		t.Helper()
 		ids := []string{}
 		if err := store.Read(ctx, func(tx ReadTx) error {
-			records, err := activityRecords(tx, time.Now(), service.oauthResources)
+			records, err := activityRecords(tx, time.Now(), service.configuredResources)
 			for _, r := range records {
 				if r.Status == "active" {
 					ids = append(ids, r.ID)

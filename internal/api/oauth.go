@@ -7,9 +7,10 @@ import (
 )
 
 func (h *authHandler) oauthSettings(w http.ResponseWriter, r *http.Request) {
-	resources := h.cfg.OAuth.Resources
-	if resources == nil {
-		resources = []identity.Resource{}
+	resources, err := h.service.PermittedResources(r.Context(), current(r).Session.Hash)
+	if err != nil {
+		h.failure(w, err)
+		return
 	}
 	respondJSON(w, 200, map[string]any{"resources": resources, "passwordGrantEnabled": h.cfg.OAuth.PasswordGrantEnabled, "refreshTokensEnabled": h.cfg.OAuth.RefreshTokensEnabled, "protocolEnabled": h.cfg.OIDC.Enabled})
 }
@@ -21,7 +22,7 @@ func (h *authHandler) oauthPolicy(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &p) {
 			return
 		}
-		if err := h.service.SetOAuthPolicy(r.Context(), hash, id, p, h.cfg.OAuth.Resources); err != nil {
+		if err := h.service.SetOAuthPolicy(r.Context(), hash, id, p); err != nil {
 			h.failure(w, err)
 			return
 		}
@@ -41,7 +42,7 @@ func (h *authHandler) oauthAccess(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &a) {
 			return
 		}
-		if err := h.service.SetOAuthAccess(r.Context(), hash, id, a, h.cfg.OAuth.Resources); err != nil {
+		if err := h.service.SetOAuthAccess(r.Context(), hash, id, a); err != nil {
 			h.failure(w, err)
 			return
 		}

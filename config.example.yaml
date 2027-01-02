@@ -389,8 +389,10 @@ oauth:
   # Env: APP_OAUTH_PASSWORDGRANTENABLED
   passwordGrantEnabled: false
 
-  # APIs that clients can request access tokens for, up to 100. Then choose which
-  # clients may use them on each client's Permissions tab.
+  # APIs that clients can request access tokens for. This is optional: you can add
+  # them on the API resources page too, without a restart. There, those in this
+  # file are read-only, and win if both have the same audience. Up to 100 in all.
+  # Then choose which clients may use them on each client's Permissions tab.
   #
   #   audience  Unique HTTPS address that identifies the API. No fragment.
   #   enabled   false refuses new tokens and makes existing ones inactive. It is

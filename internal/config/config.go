@@ -388,14 +388,16 @@ func Load(v *viper.Viper) (Config, error) {
 	if cfg.OIDC.RefreshMaxTTL <= 0 || cfg.OIDC.RefreshMaxTTL > 365*24*time.Hour || cfg.OIDC.RefreshInactivityTTL <= 0 || cfg.OIDC.RefreshInactivityTTL > cfg.OIDC.RefreshMaxTTL {
 		return Config{}, fmt.Errorf("refresh lifetimes must be positive, inactivity <= maximum, and maximum <= 8760h")
 	}
-	seenResources := map[string]bool{}
-	if len(cfg.OAuth.Resources) > 100 {
-		return Config{}, fmt.Errorf("at most 100 OAuth resources are supported")
+	if len(cfg.OAuth.Resources) > identity.MaxResources {
+		return Config{}, fmt.Errorf("at most %d OAuth resources are supported", identity.MaxResources)
 	}
+	seenResources := map[string]bool{}
 	for _, r := range cfg.OAuth.Resources {
-		u, e := url.Parse(r.Audience)
-		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || len(r.Audience) > 2048 || seenResources[r.Audience] || !identity.ValidResourceScopes(r.Scopes) || len(r.Scopes) == 0 {
-			return Config{}, fmt.Errorf("OAuth resources require unique HTTPS audience URIs and valid non-OIDC scopes")
+		if err := identity.ValidateResource(r); err != nil {
+			return Config{}, fmt.Errorf("oauth.resources: audience %q: %w", r.Audience, err)
+		}
+		if seenResources[r.Audience] {
+			return Config{}, fmt.Errorf("oauth.resources: audience %q is listed twice", r.Audience)
 		}
 		seenResources[r.Audience] = true
 	}
@@ -481,14 +483,16 @@ func InitProject(dir string, force bool) error {
 
 // InitProjectOptions contains the protocol settings that can be selected by
 // the initialization command. Nil booleans leave the generated example at
-// its documented defaults; a configured OAuth resource is always enabled.
+// its documented defaults.
 type InitProjectOptions struct {
 	// OIDCEnabled turns OIDC on without any of the settings that imply it.
 	OIDCEnabled          *bool
 	RegistrationEnabled  *bool
 	RefreshTokensEnabled *bool
 	PasswordGrantEnabled *bool
-	Resources            []identity.Resource
+	// Resources are not part of the file. Whoever creates the first administrator
+	// stores them with the server's data, where administrators can change them.
+	Resources []identity.Resource
 }
 
 func (o InitProjectOptions) HasSelections() bool {
@@ -551,17 +555,7 @@ func ConfigYAML(options InitProjectOptions) string {
 	}
 	oidc := fmt.Sprintf("oidc:\n  enabled: %t\n  registrationEnabled: %t # token-protected dynamic client registration\n", options.EnablesOIDC(), registration)
 	oauth := fmt.Sprintf("oauth:\n  refreshTokensEnabled: %t\n  passwordGrantEnabled: %t # legacy; contrary to OAuth security BCP\n", refresh, password)
-	if len(options.Resources) > 0 {
-		oauth += "  resources:\n"
-	}
-	for _, resource := range options.Resources {
-		scopes := make([]string, 0, len(resource.Scopes))
-		for _, scope := range resource.Scopes {
-			scopes = append(scopes, strconv.Quote(scope))
-		}
-		oauth += fmt.Sprintf("    - audience: %s\n      enabled: %t\n      scopes: [%s]\n", strconv.Quote(resource.Audience), resource.Enabled, strings.Join(scopes, ", "))
-	}
-	start := "# oidc:\n#   enabled: false\n#   registrationEnabled: false # token-protected dynamic client registration\n#   issuer: https://identity.example.com # defaults to app.url when unset\n#   logoutAllowedCIDRs: [] # optional trusted internal RP networks; never use an unrestricted range\n#   allowedOrigins: [] # exact browser client origins, e.g. [https://app.example.com]\n#   transactionTTL: 10m\n#   codeTTL: 60s\n#   accessTokenTTL: 10m\n#   idTokenTTL: 5m\n#   refreshMaxTTL: 720h\n#   refreshInactivityTTL: 168h\n#   keyRotationInterval: 2160h # 90 days\n#   keyOverlapPeriod: 720h # 30 days\n\n# oauth:\n#   refreshTokensEnabled: false\n#   passwordGrantEnabled: false # legacy; contrary to OAuth security BCP\n#   resources:\n#     - audience: https://api.example.com\n#       enabled: true\n#       scopes: [items:read, items:write]\n"
+	start := "# oidc:\n#   enabled: false\n#   registrationEnabled: false # token-protected dynamic client registration\n#   issuer: https://identity.example.com # defaults to app.url when unset\n#   logoutAllowedCIDRs: [] # optional trusted internal RP networks; never use an unrestricted range\n#   allowedOrigins: [] # exact browser client origins, e.g. [https://app.example.com]\n#   transactionTTL: 10m\n#   codeTTL: 60s\n#   accessTokenTTL: 10m\n#   idTokenTTL: 5m\n#   refreshMaxTTL: 720h\n#   refreshInactivityTTL: 168h\n#   keyRotationInterval: 2160h # 90 days\n#   keyOverlapPeriod: 720h # 30 days\n\n# oauth:\n#   refreshTokensEnabled: false\n#   passwordGrantEnabled: false # legacy; contrary to OAuth security BCP\n#   resources: # read-only on the API resources page, where you can add others\n#     - audience: https://api.example.com\n#       enabled: true\n#       scopes: [items:read, items:write]\n"
 	return strings.Replace(DefaultConfigYAML, start, oidc+"\n"+oauth, 1)
 }
 
@@ -666,7 +660,7 @@ ui:
 # oauth:
 #   refreshTokensEnabled: false
 #   passwordGrantEnabled: false # legacy; contrary to OAuth security BCP
-#   resources:
+#   resources: # read-only on the API resources page, where you can add others
 #     - audience: https://api.example.com
 #       enabled: true
 #       scopes: [items:read, items:write]
