@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestPostgresStoreContract(t *testing.T) {
@@ -23,6 +26,11 @@ func TestPostgresStoreContract(t *testing.T) {
 	defer store.Close()
 	exerciseDatabaseStore(t, store)
 	exerciseDatabaseScenarios(t, store)
+	checkDatabaseSecrets(t, store, func(stored string) (string, error) {
+		var before string
+		err := store.pool.QueryRow(t.Context(), `WITH old AS (SELECT secret FROM clients WHERE id = 'secret-app') UPDATE clients SET secret = CASE WHEN $1 = '' THEN secret ELSE $1 END WHERE id = 'secret-app' RETURNING (SELECT secret FROM old)`, stored).Scan(&before)
+		return before, err
+	})
 }
 
 func TestMongoStoreContract(t *testing.T) {
@@ -37,6 +45,15 @@ func TestMongoStoreContract(t *testing.T) {
 	defer store.Close(context.Background())
 	exerciseDatabaseStore(t, store)
 	exerciseDatabaseScenarios(t, store)
+	checkDatabaseSecrets(t, store, func(stored string) (string, error) {
+		var before clientDoc
+		filter := bson.D{{Key: "_id", Value: "secret-app"}}
+		if err := store.clients.FindOne(t.Context(), filter).Decode(&before); err != nil || stored == "" {
+			return before.Secret, err
+		}
+		_, err := store.clients.UpdateOne(t.Context(), filter, bson.D{{Key: "$set", Value: bson.D{{Key: "secret", Value: stored}}}})
+		return before.Secret, err
+	})
 }
 
 // exerciseDatabaseStore is the baseline contract every backend must
@@ -500,5 +517,37 @@ func checkDatabaseEmailVerification(t *testing.T, store Store) {
 	write(func(tx Tx) error { tx.DeleteEmailVerifications("another-user"); return nil })
 	if exists("verify-other") {
 		t.Fatal("the verification was not deleted")
+	}
+}
+
+// checkDatabaseSecrets uses raw to read what the database holds for the client,
+// and to replace it unless stored is empty.
+func checkDatabaseSecrets(t *testing.T, store Store, raw func(stored string) (string, error)) {
+	t.Helper()
+	const id, secret = "secret-app", "the-client-secret"
+	save := func() {
+		if err := store.Write(t.Context(), func(tx Tx) error {
+			tx.SaveClient(ClientRecord{ID: id, Secret: secret, UpdatedAt: time.Now()})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	if stored, err := raw(""); err != nil || !isSealed(stored) || strings.Contains(stored, secret) {
+		t.Fatalf("the database holds %q, %v", stored, err)
+	}
+	checkClientSecretKeys(t, store, id, secret)
+
+	// Earlier releases stored the secret as it is.
+	if _, err := raw(secret); err != nil {
+		t.Fatal(err)
+	}
+	if counts := secretKeyCounts(t, store); counts[""] != 1 {
+		t.Fatalf("unexpected %v", counts)
+	}
+	checkClientSecretKeys(t, store, id, secret)
+	if stored, err := raw(""); err != nil || !isSealed(stored) {
+		t.Fatalf("still not encrypted: %q, %v", stored, err)
 	}
 }

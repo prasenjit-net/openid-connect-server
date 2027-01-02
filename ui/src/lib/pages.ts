@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
-import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconDatabase, IconFileText, IconLayers, IconMonitor, IconServer, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
+import { IconActivity, IconBolt, IconCheckCircle, IconClock, IconDashboard, IconDatabase, IconFileText, IconKey, IconLayers, IconMonitor, IconServer, IconSliders, IconUser, IconUsers, type IconProps } from "../icons";
 
 type ActivityPath = `/activity/${"access" | "sessions" | "sign-in-requests" | "records"}`;
 
 export interface NavPage {
-  to: "/" | "/clients" | "/resources" | "/users" | "/audit" | "/metadata" | "/settings" | "/sessions" | "/profile" | ActivityPath;
+  to: "/" | "/clients" | "/resources" | "/users" | "/keys" | "/audit" | "/metadata" | "/settings" | "/sessions" | "/profile" | ActivityPath;
   label: string;
   icon: (props: IconProps) => ReactElement;
   /** Other addresses that belong to this page. */
@@ -35,6 +35,7 @@ export const adminPages: (NavPage | NavGroup)[] = [
   { to: "/resources", label: "API resources", icon: IconDatabase },
   { to: "/users", label: "Users", icon: IconUsers, under: "/users/" },
   { id: "activity", label: "Activity", icon: IconActivity, under: "/activity/", pages: activityPages },
+  { to: "/keys", label: "Keys", icon: IconKey },
   { to: "/audit", label: "Audit log", icon: IconFileText },
   { to: "/metadata", label: "Server metadata", icon: IconServer },
   { to: "/settings", label: "Settings", icon: IconSliders },

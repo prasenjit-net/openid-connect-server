@@ -183,7 +183,7 @@ func (s *Service) sendLogout(ctx context.Context, d identity.LogoutDelivery) (in
 	if d.Subject == "" {
 		delete(claims, "sub")
 	}
-	token, e := s.Keys.signTypedAt(now, "logout+jwt", claims)
+	token, e := s.Keys.signLogoutTokenAt(now, claims)
 	if e != nil {
 		return 0, 0, "signing_unavailable"
 	}

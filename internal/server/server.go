@@ -93,6 +93,9 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 		if err != nil {
 			return nil, fmt.Errorf("prepare signing key directory: %w", err)
 		}
+		keys.OnReloadError = func(err error) {
+			logger.Error("the signing keys have changed but cannot be loaded; still using the previous ones", "error", err)
+		}
 		// Load never generates a key: with OIDC enabled, startup must fail
 		// closed on missing/invalid/expired signing material rather than run
 		// with an ephemeral key. Run `init` or `keys rotate` to fix this.

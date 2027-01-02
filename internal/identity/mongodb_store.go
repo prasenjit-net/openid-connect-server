@@ -23,7 +23,7 @@ import (
 type MongoStore struct {
 	client  *mongo.Client
 	db      *mongo.Database
-	secrets *FileStore
+	secrets *SecretKeys
 
 	users                    *mongo.Collection
 	sessions                 *mongo.Collection
@@ -56,7 +56,7 @@ func NewMongoStore(ctx context.Context, uri, database, dataDir string) (*MongoSt
 		client.Disconnect(context.Background())
 		return nil, fmt.Errorf("ping MongoDB: %w", err)
 	}
-	secrets, err := databaseSecretStore(dataDir, "mongodb")
+	secrets, err := databaseSecretKeys(dataDir)
 	if err != nil {
 		client.Disconnect(context.Background())
 		return nil, err
@@ -224,7 +224,7 @@ func (s *MongoStore) withTransaction(ctx context.Context, fn func(*mongoTx) erro
 		SetWriteConcern(writeconcern.Majority())
 
 	_, err = session.WithTransaction(ctx, func(sc context.Context) (any, error) {
-		tx := &mongoTx{mongoOperations: bindMongoOperations(sc), store: s}
+		tx := &mongoTx{mongoOperations: bindMongoOperations(sc), store: s, secrets: secretBox{ctx: sc, keys: s.secrets}}
 		if err := fn(tx); err != nil {
 			return nil, err
 		}
@@ -232,3 +232,4 @@ func (s *MongoStore) withTransaction(ctx context.Context, fn func(*mongoTx) erro
 	}, txnOpts)
 	return err
 }
+func (s *MongoStore) secretKeys() *SecretKeys { return s.secrets }

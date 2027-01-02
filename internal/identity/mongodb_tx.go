@@ -19,9 +19,10 @@ import (
 // it via tx.err, causing the transaction to abort.
 type mongoTx struct {
 	mongoOperations
-	store *MongoStore
-	now   func() time.Time
-	err   error
+	store   *MongoStore
+	secrets secretBox
+	now     func() time.Time
+	err     error
 }
 
 func (m *mongoTx) currentTime() time.Time {
@@ -1040,13 +1041,61 @@ func docToClient(d clientDoc) ClientRecord {
 	return ClientRecord{ID: d.ID, Origin: d.Origin, InitialTokenID: d.InitialTokenID, Metadata: d.Metadata, Secret: d.Secret, IssuedAt: d.IssuedAt, UpdatedAt: time.Unix(0, d.UpdatedAtNS).UTC()}
 }
 
+func (m *mongoTx) openClient(d clientDoc) (ClientRecord, error) {
+	c := docToClient(d)
+	var err error
+	c.Secret, _, err = m.secrets.open(c.ID, c.Secret)
+	return c, err
+}
+
+// storedSecrets returns the secrets as they are in the collection, by client.
+func (m *mongoTx) storedSecrets() map[string]string {
+	out := map[string]string{}
+	cur, err := m.find(m.store.clients, bson.D{{Key: "secret", Value: bson.D{{Key: mongoExists, Value: true}}}}, options.Find().SetProjection(bson.D{{Key: "secret", Value: 1}}))
+	if err != nil {
+		m.fail(err)
+		return out
+	}
+	defer cur.close()
+	for cur.next() {
+		var d clientDoc
+		if err := cur.Decode(&d); err != nil {
+			m.fail(err)
+			return out
+		}
+		if d.Secret != "" {
+			out[d.ID] = d.Secret
+		}
+	}
+	m.fail(cur.Err())
+	return out
+}
+
+func (m *mongoTx) ClientSecretKeys() map[string]int { return countSecretKeys(m.storedSecrets()) }
+
+func (m *mongoTx) ReencryptClientSecrets(string) int {
+	count := 0
+	for id, stored := range m.storedSecrets() {
+		sealed, changed, err := m.secrets.reseal(id, stored)
+		if err == nil && changed {
+			count++
+			_, err = m.updateOne(m.store.clients, bson.D{{Key: "_id", Value: id}, {Key: "secret", Value: stored}}, bson.D{{Key: "$set", Value: bson.D{{Key: "secret", Value: sealed}}}})
+		}
+		if err != nil {
+			m.fail(err)
+			return 0
+		}
+	}
+	return count
+}
+
 func (m *mongoTx) Client(id string) (ClientRecord, error) {
 	var d clientDoc
 	err := m.findOne(m.store.clients, bson.D{{Key: "_id", Value: id}}).Decode(&d)
 	if err != nil {
 		return ClientRecord{}, notFoundOrErr(err)
 	}
-	return docToClient(d), nil
+	return m.openClient(d)
 }
 
 func (m *mongoTx) Clients() []ClientRecord {
@@ -1063,7 +1112,12 @@ func (m *mongoTx) Clients() []ClientRecord {
 			m.fail(err)
 			return nil
 		}
-		out = append(out, docToClient(d))
+		c, err := m.openClient(d)
+		if err != nil {
+			m.fail(err)
+			return nil
+		}
+		out = append(out, c)
 	}
 	if err := cur.Err(); err != nil {
 		m.fail(err)
@@ -1092,7 +1146,12 @@ func (m *mongoTx) SaveClient(c ClientRecord) {
 	if hadOld && !c.UpdatedAt.After(existingUpdatedAt) {
 		c.UpdatedAt = existingUpdatedAt.Add(time.Nanosecond)
 	}
-	doc := clientDoc{ID: c.ID, Origin: c.Origin, InitialTokenID: c.InitialTokenID, Metadata: c.Metadata, Secret: c.Secret, IssuedAt: c.IssuedAt, UpdatedAt: c.UpdatedAt, UpdatedAtNS: c.UpdatedAt.UnixNano()}
+	secret, err := m.secrets.seal(c.ID, c.Secret)
+	if err != nil {
+		m.fail(err)
+		return
+	}
+	doc := clientDoc{ID: c.ID, Origin: c.Origin, InitialTokenID: c.InitialTokenID, Metadata: c.Metadata, Secret: secret, IssuedAt: c.IssuedAt, UpdatedAt: c.UpdatedAt, UpdatedAtNS: c.UpdatedAt.UnixNano()}
 	if hadOld {
 		doc.OAuthPolicy = existing.OAuthPolicy
 	}

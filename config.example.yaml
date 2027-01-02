@@ -366,9 +366,9 @@ oidc:
   # Env: APP_OIDC_REFRESHINACTIVITYTTL
   refreshInactivityTTL: 168h
 
-  # These two currently have no effect: keys are not rotated automatically. Run
-  # `keys rotate` before the signing key expires, then restart the server.
-  # `keys status` shows the expiry date.
+  # These two currently have no effect: keys are not rotated automatically.
+  # Rotate the signing key on the Keys page, or with `keys rotate`, before it
+  # expires. The server needs no restart.
   # Env: APP_OIDC_KEYROTATIONINTERVAL
   keyRotationInterval: 2160h
   # Env: APP_OIDC_KEYOVERLAPPERIOD

@@ -2,8 +2,8 @@ package identity
 
 import "path/filepath"
 
-func databaseSecretStore(dataDir, backend string) (*FileStore, error) {
-	// The sidecar only protects client secrets and never stores identity state.
-	_ = backend
-	return NewFileStore(filepath.Join(dataDir, ".secret-protector"))
+// databaseSecretKeys keeps the keys on disk: in the database, they would protect
+// nothing from someone who can read it.
+func databaseSecretKeys(dataDir string) (*SecretKeys, error) {
+	return newSecretKeys(filepath.Join(dataDir, ".secret-protector"))
 }

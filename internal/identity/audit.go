@@ -47,6 +47,12 @@ const (
 	AuditAuthorizationRevoke     AuditAction = "authorization.revoke"
 	AuditKeyCreate               AuditAction = "signing_key.create"
 	AuditKeyRotate               AuditAction = "signing_key.rotate"
+	AuditKeyAssign               AuditAction = "signing_key.assign"
+	AuditKeyDelete               AuditAction = "signing_key.delete"
+	AuditSecretKeyCreate         AuditAction = "encryption_key.create"
+	AuditSecretKeyRotate         AuditAction = "encryption_key.rotate"
+	AuditSecretKeyAssign         AuditAction = "encryption_key.assign"
+	AuditSecretKeyDelete         AuditAction = "encryption_key.delete"
 	AuditResourceCreate          AuditAction = "resource.create"
 	AuditResourceUpdate          AuditAction = "resource.update"
 	AuditResourceEnable          AuditAction = "resource.enable"
@@ -58,7 +64,8 @@ var auditActions = []AuditAction{
 	AuditSignIn, AuditSignOut, AuditSessionEnd, AuditUserCreate, AuditUserUpdate, AuditUserRole, AuditUserEnable, AuditUserDisable,
 	AuditUserDelete, AuditUserPermissions, AuditPasswordChange, AuditPasswordResetSend, AuditPasswordReset, AuditEmailVerificationSend, AuditEmailVerify, AuditClientCreate,
 	AuditClientUpdate, AuditClientDelete, AuditClientSecret, AuditClientPermissions, AuditRegistrationTokenIssue,
-	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditTokenReuse, AuditConsentGrant, AuditConsentRefuse, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate,
+	AuditRegistrationTokenRevoke, AuditTokenRevoke, AuditTokenReuse, AuditConsentGrant, AuditConsentRefuse, AuditConsentRevoke, AuditAuthorizationRevoke, AuditKeyCreate, AuditKeyRotate, AuditKeyAssign, AuditKeyDelete,
+	AuditSecretKeyCreate, AuditSecretKeyRotate, AuditSecretKeyAssign, AuditSecretKeyDelete,
 	AuditResourceCreate, AuditResourceUpdate, AuditResourceEnable, AuditResourceDisable, AuditResourceDelete,
 }
 
@@ -214,11 +221,11 @@ func (s *Service) AuditSignInFailure(ctx context.Context, user Profile, detail s
 	})
 }
 
-// AuditSigningKey records a key change made while no user is involved. Keys are
-// files, so this cannot share a transaction with the change itself.
-func (s *Service) AuditSigningKey(ctx context.Context, actor AuditParty, action AuditAction, keyID string) error {
+// AuditSigningKey records a change to a key. Keys are files, so this cannot
+// share a transaction with the change itself.
+func (s *Service) AuditSigningKey(ctx context.Context, actor AuditParty, action AuditAction, keyID, label, detail string) error {
 	return s.store.Write(ctx, func(tx Tx) error {
-		s.audit(ctx, tx, actor, action, AuditParty{Kind: "signing_key", ID: keyID}, "")
+		s.audit(ctx, tx, actor, action, AuditParty{Kind: "signing_key", ID: keyID, Name: label}, detail)
 		return nil
 	})
 }

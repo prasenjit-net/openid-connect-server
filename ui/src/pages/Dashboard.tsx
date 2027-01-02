@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions, type LinkProps, Navigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import CopyButton from "../components/CopyButton";
 import Seal from "../components/Seal";
 import SignInChart from "../components/SignInChart";
 import { useAuth } from "../context/AuthContext";
@@ -80,7 +79,7 @@ function NeedsYou({ overview }: { overview: ActivityOverview }) {
   const items: ReactNode[] = [];
   if (!overview.protocolEnabled) items.push(<Item key="off" icon={<IconPower size={20} />} title="OpenID Connect is off" hint="No app can sign anyone in. Set oidc.enabled in the server configuration, then restart." />);
   if (overview.tokenReuse) items.push(<Item key="reuse" icon={<IconShield size={20} />} title={overview.tokenReuse === 1 ? "A refresh token or code was used twice" : `${overview.tokenReuse} refresh tokens or codes were used twice`} hint="In the last 24 hours. A copy may have been stolen, or an app repeated a request. That access has ended." action={<Link to="/audit" search={{ action: "token.reuse", from: new Date(new Date(overview.generatedAt).getTime() - DAY).toISOString() }} className="btn btn-secondary btn-sm">Review</Link>} />);
-  if (daysLeft <= 30) items.push(<Item key="key" icon={<IconKey size={20} />} title={daysLeft < 0 ? "The signing key has expired" : daysLeft === 0 ? "The signing key expires today" : `The signing key expires in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`} hint={<>After that, nobody can sign in to an app. Run <code>keys rotate</code> on the server, then restart it.</>} action={<CopyButton value="openid-connect-server keys rotate" label="command" />} />);
+  if (daysLeft <= 30) items.push(<Item key="key" icon={<IconKey size={20} />} title={daysLeft < 0 ? "The signing key has expired" : daysLeft === 0 ? "The signing key expires today" : `The signing key expires in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`} hint="After that, people cannot sign in to apps. Rotate it to replace it with a new one." action={<Link to="/keys" className="btn btn-secondary btn-sm">Rotate the key</Link>} />);
   for (const client of broken.slice(0, SHOWN)) items.push(<Item key={client.id} icon={<IconAlertTriangle size={20} />} title={`Nobody can sign in to ${client.name}`} hint="Its settings ask for something this server does not support." action={<Link to="/clients/$clientId" params={{ clientId: client.id }} search={{ tab: "setup" }} className="btn btn-secondary btn-sm">Fix the client</Link>} />);
   if (broken.length > SHOWN) items.push(<Item key="more" icon={<IconAlertTriangle size={20} />} title={`${broken.length - SHOWN} more clients have the same problem`} hint="They show “Needs changes” in the client list." action={<Link to="/clients" className="btn btn-secondary btn-sm">See clients</Link>} />);
   if (overview.failedLogouts) items.push(<Item key="logouts" icon={<IconExternal size={20} />} title={overview.failedLogouts === 1 ? "An app missed a sign-out notice" : `${overview.failedLogouts} sign-out notices did not arrive`} hint="In the last 24 hours. People may still be signed in there." action={<Link to="/activity/sessions" search={{ status: "failed" }} className="btn btn-secondary btn-sm">Review</Link>} />);

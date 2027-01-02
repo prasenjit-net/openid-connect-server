@@ -6,6 +6,7 @@ import type { AccessList, AccessPart, ActivityKind, ActivityList, ActivityOvervi
 import { auditParams, type AuditFilters, type AuditList } from "./audit";
 import type { ClientMetadata, ClientList, ClientResult, OIDCClient } from "./clients";
 import type { TransactionView } from "./oidc";
+import type { KeyList, SigningPurpose } from "./keys";
 import type { JsonWebKeySet, ServerMetadata } from "./metadata";
 import type { SignInRequestList } from "./signInRequests";
 export interface UiConfig {
@@ -138,6 +139,18 @@ export const api = {
  createResource: (input: { audience: string; scopes: string[] }) => request<ResourceDetail>("/api/admin/oauth-resources", { method: "POST", body: JSON.stringify(input) }),
  updateResource: (id: string, change: { scopes?: string[]; enabled?: boolean }) => request<ResourceDetail>(`/api/admin/oauth-resources/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(change) }),
  deleteResource: (id: string) => request<void>(`/api/admin/oauth-resources/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
+ keys: (signal?: AbortSignal) => request<KeyList>("/api/admin/keys", { signal }),
+ /** Without purposes, the key is published but signs nothing yet. */
+ createSigningKey: (input: { label: string; purposes: SigningPurpose[] }) => request<{ id: string }>("/api/admin/keys/signing", { method: "POST", body: JSON.stringify(input) }),
+ /** Creates a key that takes over everything that this one does. */
+ rotateSigningKey: (id: string, label: string) => request<{ id: string }>(`/api/admin/keys/signing/${encodeURIComponent(id)}/rotate`, { method: "POST", body: JSON.stringify({ label }) }),
+ assignSigningKey: (id: string, purposes: SigningPurpose[]) => request<{ id: string }>(`/api/admin/keys/signing/${encodeURIComponent(id)}/assign`, { method: "POST", body: JSON.stringify({ purposes }) }),
+ deleteSigningKey: (id: string) => request<void>(`/api/admin/keys/signing/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
+ /** With `use`, it replaces the key in use and all client secrets are encrypted again. */
+ createEncryptionKey: (input: { label: string; use: boolean }) => request<{ id: string }>("/api/admin/keys/encryption", { method: "POST", body: JSON.stringify(input) }),
+ /** Also for the key already in use, to encrypt what is left. */
+ assignEncryptionKey: (id: string) => request<{ id: string }>(`/api/admin/keys/encryption/${encodeURIComponent(id)}/assign`, { method: "POST", body: "{}" }),
+ deleteEncryptionKey: (id: string) => request<void>(`/api/admin/keys/encryption/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
  oauthPolicy: (id: string) => request<OAuthPolicy>(`/api/admin/clients/${encodeURIComponent(id)}/oauth-policy`),
  saveOAuthPolicy: (id: string, policy: OAuthPolicy) => request<OAuthPolicy>(`/api/admin/clients/${encodeURIComponent(id)}/oauth-policy`, { method: "PUT", body: JSON.stringify(policy) }),
  oauthAccess: (id: string) => request<OAuthAccess>(`/api/admin/users/${encodeURIComponent(id)}/oauth-access`),
